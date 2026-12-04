@@ -5,15 +5,20 @@ const MAX_SCALE = 2.5;
 export function createCamera(worldW, worldH) {
   const cam = { x: worldW / 2, y: worldH / 2, scale: 1, viewW: 1, viewH: 1 };
 
-  // минимальный масштаб: мир полностью закрывает экран, краёв не видно
-  const minScale = () => Math.max(cam.viewW / worldW, cam.viewH / worldH);
+  // минимальный масштаб: видна вся карта целиком
+  const minScale = () => Math.min(cam.viewW / worldW, cam.viewH / worldH);
+
+  // если вся ось карты помещается на экране, карта центрируется по ней
+  function clampAxis(c, view, world, scale) {
+    const half = view / (2 * scale);
+    if (2 * half >= world) return world / 2;
+    return Math.min(world - half, Math.max(half, c));
+  }
 
   function clamp() {
     cam.scale = Math.min(MAX_SCALE, Math.max(minScale(), cam.scale));
-    const hw = cam.viewW / (2 * cam.scale);
-    const hh = cam.viewH / (2 * cam.scale);
-    cam.x = Math.min(worldW - hw, Math.max(hw, cam.x));
-    cam.y = Math.min(worldH - hh, Math.max(hh, cam.y));
+    cam.x = clampAxis(cam.x, cam.viewW, worldW, cam.scale);
+    cam.y = clampAxis(cam.y, cam.viewH, worldH, cam.scale);
   }
 
   cam.setView = (w, h) => {

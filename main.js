@@ -1,5 +1,5 @@
 // Точка входа: запуск карты, ввод (мышь, касание, щипок) и цикл отрисовки.
-import { generateMap, WORLD_W, WORLD_H } from './map.js';
+import { generateMap, WORLD_W, WORLD_H, TEX_SIZE } from './map.js';
 import { createRenderer } from './render.js';
 import { createCamera } from './camera.js';
 
@@ -11,7 +11,7 @@ const dpr = Math.min(window.devicePixelRatio || 1, 2);
 let renderer, map;
 try {
   renderer = createRenderer(canvas, WORLD_W, WORLD_H);
-  map = generateMap(Math.min(WORLD_W, renderer.maxTexture), seed);
+  map = generateMap(seed, Math.min(TEX_SIZE, renderer.maxTexture));
   renderer.uploadMap(map.canvas);
 } catch (err) {
   hud.textContent = 'Ошибка: ' + err.message;
@@ -84,7 +84,7 @@ function frame() {
   if (dirty) {
     renderer.draw(cam);
     const c = map.countryAt(cam.x, cam.y);
-    hud.textContent = `${c >= 0 ? map.countries[c].name : 'море'} · ×${cam.scale.toFixed(2)}`;
+    hud.textContent = `${c >= 0 ? map.countries[c].name : 'вне карты'} · ×${cam.scale.toFixed(2)}`;
     dirty = false;
   }
   requestAnimationFrame(frame);
