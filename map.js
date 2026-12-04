@@ -356,5 +356,5 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
   };
 
   const stats = { trees: trees.length, logs: logs.length, stumps: stumps.length };
-  return { canvas, countries, cities, countryAt, stats };
+  return { canvas, countries, cities, countryAt, stats, terrain: { trees, logs, stumps } };
 }

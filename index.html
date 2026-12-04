@@ -5,22 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Dot Empires</title>
 <style>
-  html, body {
-    margin: 0; height: 100%; overflow: hidden;
-    background: #0d1a24; user-select: none; -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent;
-  }
-  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
-  #hud {
-    position: fixed; left: 10px; top: 10px; padding: 6px 10px;
-    font: 14px sans-serif; color: #eef4f8; background: rgba(0, 0, 0, 0.5);
-    border-radius: 8px; pointer-events: none;
-  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1a24; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; }
+  #game { z-index: 0; }
+  #fx { z-index: 1; touch-action: none; }
+  #hud { position: fixed; left: 10px; top: 10px; z-index: 3; max-width: 92vw; padding: 6px 10px; font: 14px sans-serif; color: #eef4f8; background: rgba(0,0,0,.5); border-radius: 8px; pointer-events: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: rgba(0,0,0,.45); }
+  #bar button { font: 15px sans-serif; padding: 8px 12px; border: 0; border-radius: 8px; background: #3a4a5a; color: #fff; }
+  #bar button.on { background: #e5484d; }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
+<canvas id="fx"></canvas>
 <div id="hud">загрузка…</div>
+<div id="bar"></div>
 <script type="module" src="main.js"></script>
 </body>
 </html>
