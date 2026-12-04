@@ -1,5 +1,4 @@
-// Отрисовка карты через WebGL: одна текстура, а камера двигается в шейдере.
-
+// Отрисовка карты через WebGL: местность и слой владений поверх неё. Камера сдвигает обе текстуры.
 const VS = `
 attribute vec2 aPos;
 uniform vec2 uCam;
@@ -14,12 +13,16 @@ void main() {
   vUv = aPos / uWorld;
 }`;
 
+// Слой владений загружен с premultipliedAlpha, поэтому смешивание простое
 const FS = `
 precision mediump float;
-uniform sampler2D uMap;
+uniform sampler2D uBase;
+uniform sampler2D uOver;
 varying vec2 vUv;
 void main() {
-  gl_FragColor = texture2D(uMap, vUv);
+  vec4 b = texture2D(uBase, vUv);
+  vec4 o = texture2D(uOver, vUv);
+  gl_FragColor = vec4(b.rgb * (1.0 - o.a) + o.rgb, 1.0);
 }`;
 
 function compile(gl, type, src) {
@@ -39,39 +42,52 @@ function link(gl) {
   return prog;
 }
 
+function makeTex(gl) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+
 export function createRenderer(canvas, worldW, worldH) {
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
-  if (!gl) throw new Error('WebGL не поддерживается');
-
+  if (!gl) throw new Error('WebGL недоступен');
   const prog = link(gl);
   const aPos = gl.getAttribLocation(prog, 'aPos');
-  const uCam = gl.getUniformLocation(prog, 'uCam');
-  const uScale = gl.getUniformLocation(prog, 'uScale');
-  const uView = gl.getUniformLocation(prog, 'uView');
-  const uWorld = gl.getUniformLocation(prog, 'uWorld');
-
-  // два треугольника, покрывающие весь мир
+  const loc = {
+    uCam: gl.getUniformLocation(prog, 'uCam'),
+    uScale: gl.getUniformLocation(prog, 'uScale'),
+    uView: gl.getUniformLocation(prog, 'uView'),
+    uWorld: gl.getUniformLocation(prog, 'uWorld'),
+    uBase: gl.getUniformLocation(prog, 'uBase'),
+    uOver: gl.getUniformLocation(prog, 'uOver'),
+  };
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
     0, 0, worldW, 0, 0, worldH,
     0, worldH, worldW, 0, worldW, worldH,
   ]), gl.STATIC_DRAW);
-
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  // Размер текстуры не степень двойки: в WebGL1 нужны LINEAR без мипмапов и CLAMP_TO_EDGE
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const texBase = makeTex(gl);
+  const texOver = makeTex(gl);
 
   return {
     maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
 
-    uploadMap(source) {
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    uploadBase(src) {
+      gl.bindTexture(gl.TEXTURE_2D, texBase);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    },
+
+    uploadOver(src) {
+      gl.bindTexture(gl.TEXTURE_2D, texOver);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     },
 
     draw(cam) {
@@ -82,11 +98,16 @@ export function createRenderer(canvas, worldW, worldH) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.enableVertexAttribArray(aPos);
       gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform2f(uCam, cam.x, cam.y);
-      gl.uniform1f(uScale, cam.scale);
-      gl.uniform2f(uView, cam.viewW, cam.viewH);
-      gl.uniform2f(uWorld, worldW, worldH);
-      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform2f(loc.uCam, cam.x, cam.y);
+      gl.uniform1f(loc.uScale, cam.scale);
+      gl.uniform2f(loc.uView, cam.viewW, cam.viewH);
+      gl.uniform2f(loc.uWorld, worldW, worldH);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texBase);
+      gl.uniform1i(loc.uBase, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texOver);
+      gl.uniform1i(loc.uOver, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     },
   };

@@ -27,11 +27,11 @@ const WAVE_POOLS = [
 
 // n — точек в отряде, hp — прочность одной точки, dps — урон одной точки в секунду, dot — радиус точки на экране
 export const TYPES = {
-  infantry:  { name: 'Пехота',     n: 20, hp: 10,  dps: 2.2, range: 70,  speed: 45,  armor: 0,   dot: 4,   cost: 1 },
-  sniper:    { name: 'Снайперы',   n: 6,  hp: 6,   dps: 4.5, range: 200, speed: 32,  armor: 0,   dot: 3.2, cost: 2 },
-  cavalry:   { name: 'Конница',    n: 8,  hp: 14,  dps: 3.2, range: 36,  speed: 105, armor: 0,   dot: 5,   cost: 2 },
-  artillery: { name: 'Артиллерия', n: 3,  hp: 30,  dps: 9,   range: 260, speed: 22,  armor: 0.1, dot: 7,   cost: 3, splash: 45 },
-  tank:      { name: 'Танк',       n: 2,  hp: 120, dps: 10,  range: 110, speed: 38,  armor: 0.5, dot: 9,   cost: 4 },
+  infantry:  { name: 'Пехота',     n: 20, hp: 10,  dps: 2.2, range: 70,  speed: 45,  armor: 0,   dot: 7,   cost: 1 },
+  sniper:    { name: 'Снайперы',   n: 6,  hp: 6,   dps: 4.5, range: 200, speed: 32,  armor: 0,   dot: 5.5, cost: 2 },
+  cavalry:   { name: 'Конница',    n: 8,  hp: 14,  dps: 3.2, range: 36,  speed: 105, armor: 0,   dot: 8,   cost: 2 },
+  artillery: { name: 'Артиллерия', n: 3,  hp: 30,  dps: 9,   range: 260, speed: 22,  armor: 0.1, dot: 10,  cost: 3, splash: 45 },
+  tank:      { name: 'Танк',       n: 2,  hp: 120, dps: 10,  range: 110, speed: 38,  armor: 0.5, dot: 13,  cost: 4 },
 };
 
 export const TOWERS = {

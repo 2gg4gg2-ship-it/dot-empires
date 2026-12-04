@@ -32,6 +32,15 @@ export function createCamera(worldW, worldH) {
     clamp();
   };
 
+  // наводка на точку мира с заданным масштабом (бой, ТД)
+  cam.focus = (wx, wy, scale) => {
+    cam.scale = scale;
+    clamp();
+    cam.x = wx;
+    cam.y = wy;
+    clamp();
+  };
+
   cam.pan = (dx, dy) => {
     cam.x -= dx / cam.scale;
     cam.y -= dy / cam.scale;

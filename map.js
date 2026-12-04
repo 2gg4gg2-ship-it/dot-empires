@@ -1,29 +1,19 @@
-// Квадратная карта: трава, леса, брёвна и пни, сетка провинций и страны.
-// Всё рисуется в текстуру векторно, поэтому деревья и границы чёткие при зуме.
+// Мир: местность (трава, лес, брёвна, пни) и сетка провинций. Владельцев здесь нет: их задаёт strategy.js.
 // Одинаковый seed даёт одинаковую карту.
 
 export const WORLD_W = 2048;
 export const WORLD_H = 2048;
-export const TEX_SIZE = 3072;      // размер текстуры карты в пикселях
+export const TEX_SIZE = 3072;      // размер текстуры местности, px
+export const GRID = 16;            // провинций по стороне: 16 x 16 = 256
 
-const GRID = 16;                   // провинций по стороне: 16 x 16 = 256
-const SP = WORLD_W / GRID;         // шаг сетки в мировых px
-const JIT = SP * 0.3;              // насколько сдвигаются внутренние углы
-const COUNTRY_COUNT = 12;
-const CITIES_PER_COUNTRY = 3;
-const TREE_TRIES = 70;             // попыток посадить дерево на провинцию
+const SP = WORLD_W / GRID;
+const JIT = SP * 0.3;
+const TREE_TRIES = 70;
 const LOG_COUNT = 90;
 const STUMP_COUNT = 45;
 
-const NAMES = ['Велдания', 'Тарсия', 'Кардония', 'Орвения', 'Лиссар', 'Макрена',
-  'Дравия', 'Сельмор', 'Ирвинд', 'Гальтен', 'Ордана', 'Ферания'];
-const COLORS = [[178, 96, 84], [92, 140, 96], [84, 118, 178], [192, 160, 84],
-  [150, 98, 160], [80, 160, 160], [172, 122, 90], [122, 152, 72],
-  [160, 90, 122], [96, 112, 142], [200, 140, 110], [110, 160, 132]];
-
 const clamp01 = v => Math.min(1, Math.max(0, v));
 
-// Генератор случайных чисел (mulberry32): одинаковый seed, одинаковая последовательность
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -34,7 +24,7 @@ function rng(seed) {
   };
 }
 
-// Сглаженный шум (value noise), значения 0..1
+// Сглаженный шум (value noise), 0..1
 function makeNoise(rand) {
   const N = 256;
   const table = Float64Array.from({ length: N * N }, () => rand());
@@ -42,15 +32,13 @@ function makeNoise(rand) {
   return (x, y) => {
     const xi = Math.floor(x), yi = Math.floor(y);
     const u = fade(x - xi), v = fade(y - yi);
-    const x0 = xi & 255, y0 = yi & 255;
-    const x1 = (x0 + 1) & 255, y1 = (y0 + 1) & 255;
+    const x0 = xi & 255, y0 = yi & 255, x1 = (x0 + 1) & 255, y1 = (y0 + 1) & 255;
     const a = table[y0 * N + x0], b = table[y0 * N + x1];
     const c = table[y1 * N + x0], d = table[y1 * N + x1];
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   };
 }
 
-// Прямоугольник со скруглёнными углами (без ctx.roundRect, он есть не везде)
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -61,73 +49,281 @@ function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// Дерево сверху: тень, несколько перекрывающихся крон, блик
-function drawTree(ctx, x, y, r, rand) {
-  ctx.fillStyle = 'rgba(25,35,12,0.3)';
+const TAU = Math.PI * 2;
+
+// мягкое пятно: радиальный градиент от цвета к прозрачному
+function blob(ctx, x, y, r, rgb, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${rgb},${a})`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.ellipse(x + r * 0.3, y + r * 0.4, r * 1.05, r * 0.8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const s = 0.85 + rand() * 0.3;
-  for (let n = 0; n < 4; n++) {
-    const a = rand() * Math.PI * 2, d = rand() * r * 0.4;
-    ctx.fillStyle = `rgb(${Math.round(34 * s)},${Math.round(88 * s)},${Math.round(36 * s)})`;
-    ctx.beginPath();
-    ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, r * (0.62 + rand() * 0.3), 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = 'rgba(190,240,140,0.35)';
-  ctx.beginPath();
-  ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.3, 0, Math.PI * 2);
+  ctx.arc(x, y, r, 0, TAU);
   ctx.fill();
 }
 
-// Бревно: тень, тело, светлая полоса сверху
-function drawLog(ctx, x, y, len, w, ang) {
+function ell(ctx, x, y, rx, ry, rot = 0) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, rot, 0, TAU);
+}
+
+// ---- Кроны: несколько вариантов рисуются один раз в маленькие холсты и кешируются ----
+const SPR = 160;          // сторона спрайта кроны, px
+const CROWN_PX = 58;      // радиус кроны в спрайте, px
+const LEAF = [            // тёмный, средний, светлый, блик
+  ['#234628', '#3a6a35', '#6a9a46', '#9dc068'],
+  ['#284d27', '#41723a', '#729d48', '#a3c46c'],
+  ['#21472b', '#336439', '#5f9461', '#93bf80'],
+  ['#2d5127', '#4a7a37', '#7da34a', '#adc96d'],
+];
+const PINE = [['#1f4634', '#33694a', '#5f9a6c'], ['#24493a', '#3a6f52', '#68a077']];
+
+// лиственное дерево сверху: 6–10 лопастей, свет сверху слева, тень снизу справа, листья внутри
+function leafyCrown(dr, pal, hollow) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = SPR;
+  const c = cv.getContext('2d');
+  const m = SPR / 2;
+  if (hollow) {                                  // в просветах виден ствол и ветви
+    c.strokeStyle = '#5b3d22';
+    c.lineCap = 'round';
+    c.lineWidth = 3.4;
+    for (let b = 0; b < 5; b++) {
+      const a = dr() * TAU;
+      c.beginPath(); c.moveTo(m + 3, m + 3); c.lineTo(m + 3 + Math.cos(a) * 34, m + 3 + Math.sin(a) * 34); c.stroke();
+    }
+    c.fillStyle = '#46301a';
+    c.beginPath(); c.arc(m + 3, m + 3, 7.5, 0, TAU); c.fill();
+  }
+  const n = 6 + Math.floor(dr() * 5);
+  const lobes = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU + dr() * 0.5;
+    const d = hollow ? 24 + dr() * 7 : 10 + dr() * 20;
+    lobes.push({ x: m + Math.cos(a) * d, y: m + Math.sin(a) * d, r: 21 + dr() * 8 });
+  }
+  if (!hollow) lobes.push({ x: m - 2, y: m - 2, r: 29 });
+  lobes.sort((p, q) => p.y - q.y);
+  for (const l of lobes) {
+    c.fillStyle = pal[0]; c.beginPath(); c.arc(l.x + 2, l.y + 3, l.r, 0, TAU); c.fill();
+    c.fillStyle = pal[1]; c.beginPath(); c.arc(l.x, l.y, l.r * 0.93, 0, TAU); c.fill();
+    c.fillStyle = pal[2]; c.beginPath(); c.arc(l.x - l.r * 0.18, l.y - l.r * 0.2, l.r * 0.66, 0, TAU); c.fill();
+    c.globalAlpha = 0.55;
+    c.fillStyle = pal[3]; c.beginPath(); c.arc(l.x - l.r * 0.32, l.y - l.r * 0.34, l.r * 0.3, 0, TAU); c.fill();
+    c.globalAlpha = 0.9;
+    for (let k = 0; k < 9; k++) {                // отдельные листья внутри лопасти
+      const la = dr() * TAU, ld = dr() * l.r * 0.8;
+      c.fillStyle = dr() < 0.5 ? pal[2] : pal[0];
+      ell(c, l.x + Math.cos(la) * ld, l.y + Math.sin(la) * ld, 4.6, 2.7, dr() * Math.PI);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+  }
+  return cv;
+}
+
+// хвойное: звезда из ярусов остроконечных лап
+function pineCrown(dr, pal) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = SPR;
+  const c = cv.getContext('2d');
+  const m = SPR / 2;
+  const layers = [[11, 54, 0], [9, 41, 0.3], [7, 27, 0.6]];
+  layers.forEach(([petals, R, off], li) => {
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * TAU + off + dr() * 0.15;
+      const lit = Math.cos(a + Math.PI * 0.75) > 0.35;
+      c.fillStyle = lit ? pal[Math.min(2, li + 1)] : pal[li];
+      c.beginPath();
+      c.moveTo(m, m);
+      c.quadraticCurveTo(m + Math.cos(a - 0.34) * R * 0.7, m + Math.sin(a - 0.34) * R * 0.7, m + Math.cos(a) * R, m + Math.sin(a) * R);
+      c.quadraticCurveTo(m + Math.cos(a + 0.34) * R * 0.7, m + Math.sin(a + 0.34) * R * 0.7, m, m);
+      c.fill();
+    }
+  });
+  c.fillStyle = pal[2];
+  c.beginPath(); c.arc(m - 3, m - 3, 7, 0, TAU); c.fill();
+  return cv;
+}
+
+function makeCrowns(dr) {
+  const leafy = [];
+  LEAF.forEach(p => { leafy.push(leafyCrown(dr, p, false), leafyCrown(dr, p, true)); });
+  return { leafy, pine: PINE.map(p => pineCrown(dr, p)) };
+}
+
+function drawLog(ctx, x, y, len, w, ang, dr) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(ang);
-  ctx.fillStyle = 'rgba(25,35,12,0.3)';
-  rr(ctx, -len / 2 + 3, -w / 2 + 4, len, w, w / 2);
+  ctx.fillStyle = 'rgba(20,28,8,0.30)';
+  rr(ctx, -len / 2 + 4, -w / 2 + 5, len, w, w * 0.45);
   ctx.fill();
-  ctx.fillStyle = '#7b4f2c';
-  rr(ctx, -len / 2, -w / 2, len, w, w / 2);
+  const g = ctx.createLinearGradient(0, -w / 2, 0, w / 2);
+  g.addColorStop(0, '#a9774a');
+  g.addColorStop(0.35, '#8a5a32');
+  g.addColorStop(1, '#5a3a1e');
+  ctx.fillStyle = g;
+  rr(ctx, -len / 2, -w / 2, len, w, w * 0.45);
   ctx.fill();
-  ctx.fillStyle = '#b07a44';
-  rr(ctx, -len / 2 + 3, -w / 2 + 2, len - 6, w * 0.35, w * 0.17);
-  ctx.fill();
+  ctx.strokeStyle = 'rgba(50,30,14,0.55)';         // кора
+  ctx.lineWidth = 0.9;
+  for (let k = 0; k < 4; k++) {
+    const yy = -w / 2 + w * (0.2 + k * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(-len / 2 + w * 0.5 + dr() * 3, yy);
+    ctx.lineTo(len / 2 - w * 0.6 - dr() * 4, yy + (dr() - 0.5));
+    ctx.stroke();
+  }
+  if (dr() < 0.6) {                                // мох сверху
+    ctx.fillStyle = 'rgba(88,128,44,0.8)';
+    for (let k = 0; k < 3; k++) { ell(ctx, -len / 2 + w + dr() * (len - 2 * w), -w * 0.22, 5 + dr() * 7, 2.4 + dr() * 2); ctx.fill(); }
+  }
+  const ex = len / 2 - w * 0.12;                   // торец с годовыми кольцами
+  ctx.fillStyle = '#4f3118'; ell(ctx, ex, 0, w * 0.31, w * 0.5); ctx.fill();
+  ctx.fillStyle = '#d8a866'; ell(ctx, ex, 0, w * 0.25, w * 0.43); ctx.fill();
+  ctx.strokeStyle = '#9a6b38'; ctx.lineWidth = 0.8;
+  for (const f of [0.75, 0.5, 0.26]) { ell(ctx, ex, 0, w * 0.25 * f, w * 0.43 * f); ctx.stroke(); }
   ctx.restore();
 }
 
-// Пень: тень, срез с кольцами
-function drawStump(ctx, x, y, r) {
-  ctx.fillStyle = 'rgba(25,35,12,0.3)';
-  ctx.beginPath();
-  ctx.arc(x + 3, y + 4, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#7b4f2c';
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#b07a44';
-  ctx.beginPath();
-  ctx.arc(x, y, r * 0.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#4e3018';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(x, y, r * 0.35, 0, Math.PI * 2);
-  ctx.stroke();
+function drawStump(ctx, x, y, r, dr) {
+  ctx.fillStyle = 'rgba(20,28,8,0.30)';
+  ctx.beginPath(); ctx.arc(x + 4, y + 5, r, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#4f3118';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#d9aa67';
+  ctx.beginPath(); ctx.arc(x - 0.5, y - 0.5, r * 0.8, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#a47440';
+  ctx.lineWidth = 0.9;
+  for (const f of [0.62, 0.45, 0.3, 0.16]) { ctx.beginPath(); ctx.arc(x, y, r * f, 0, TAU); ctx.stroke(); }
+  const a = dr() * TAU;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.7); ctx.stroke();
+  ctx.fillStyle = 'rgba(88,128,44,0.8)';
+  ell(ctx, x + r * 0.55, y + r * 0.6, r * 0.45, r * 0.26, 0.7); ctx.fill();
+}
+
+// валун с мхом (оформление: на столкновения не влияет)
+function drawBoulder(ctx, x, y, r, dr) {
+  ctx.fillStyle = 'rgba(20,28,8,0.32)';
+  ell(ctx, x + r * 0.5, y + r * 0.6, r * 1.15, r * 0.8, 0.5); ctx.fill();
+  const pts = [];
+  for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; const d = r * (0.85 + dr() * 0.3); pts.push([x + Math.cos(a) * d, y + Math.sin(a) * d]); }
+  const path = () => { ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); };
+  const g = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+  g.addColorStop(0, '#b4b6b0'); g.addColorStop(0.5, '#868985'); g.addColorStop(1, '#55585a');
+  ctx.fillStyle = g; path(); ctx.fill();
+  ctx.strokeStyle = 'rgba(30,32,30,0.5)'; ctx.lineWidth = 1; path(); ctx.stroke();
+  for (let k = 0; k < 4; k++) blob(ctx, x - r * 0.2 + (dr() - 0.5) * r, y - r * 0.3 + (dr() - 0.5) * r * 0.6, r * (0.35 + dr() * 0.3), '86,128,44', 0.85);
+}
+
+function drawBush(ctx, x, y, r, dr) {
+  ctx.fillStyle = 'rgba(20,28,8,0.28)';
+  ell(ctx, x + r * 0.5, y + r * 0.6, r * 1.3, r * 0.8, 0.5); ctx.fill();
+  for (let i = 0; i < 4; i++) {
+    const bx = x + (dr() - 0.5) * r * 1.3, by = y + (dr() - 0.5) * r, br = r * (0.55 + dr() * 0.25);
+    ctx.fillStyle = '#35602a'; ctx.beginPath(); ctx.arc(bx + 1, by + 1.5, br, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#5a8a3c'; ctx.beginPath(); ctx.arc(bx, by, br * 0.9, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#9cc462'; ctx.beginPath(); ctx.arc(bx - br * 0.3, by - br * 0.3, br * 0.4, 0, TAU); ctx.fill();
+  }
+}
+
+// трава, пятна, песчаные тропы и поляны, мох, штрихи, цветы, камешки
+function paintGround(ctx, dr, grass, forestAt) {
+  ctx.fillStyle = '#8c9b3f';
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  for (let i = 0; i < 650; i++) {                          // крупные светлые и тёмные пятна
+    const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 70 + dr() * 190;
+    const v = grass(x / WORLD_W * 7 + 3, y / WORLD_H * 7 + 3);
+    if (v > 0.5) blob(ctx, x, y, r, '178,192,84', 0.2 + (v - 0.5) * 0.5);
+    else blob(ctx, x, y, r, '88,112,40', 0.18 + (0.5 - v) * 0.5);
+  }
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let p = 0; p < 16; p++) {                           // широкие песчаные тропы с мягкими краями
+    let x = dr() * WORLD_W, y = dr() * WORLD_H, a = dr() * TAU;
+    const w = 34 + dr() * 40;
+    const pts = [[x, y]];
+    for (let s = 0; s < 46; s++) {
+      a += (grass(x / 200 + p * 7, y / 200) - 0.5) * 1.1;
+      x += Math.cos(a) * 55; y += Math.sin(a) * 55;
+      pts.push([x, y]);
+    }
+    const stroke = (lw, col) => {
+      ctx.lineWidth = lw; ctx.strokeStyle = col;
+      ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke();
+    };
+    for (let pass = 0; pass < 6; pass++) stroke(w * (1.7 - pass * 0.14), 'rgba(206,184,120,0.11)');
+    stroke(w * 0.6, 'rgba(190,160,100,0.18)');
+  }
+  for (let i = 0; i < 28; i++) {                           // песчаные поляны
+    const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 90 + dr() * 80;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(dr() * Math.PI); ctx.scale(1, 0.55 + dr() * 0.3);
+    blob(ctx, 0, 0, r, '206,184,120', 0.5); blob(ctx, 0, 0, r * 0.6, '190,160,100', 0.22);
+    ctx.restore();
+  }
+  for (let i = 0; i < 300; i++) {                          // пятна мха
+    const x = dr() * WORLD_W, y = dr() * WORLD_H;
+    for (let k = 0; k < 3; k++) blob(ctx, x + (dr() - 0.5) * 30, y + (dr() - 0.5) * 30, 14 + dr() * 26, '70,110,40', 0.3);
+  }
+  // мелкий шум: бесшовный тайл из случайных точек, перевороты скрывают повтор
+  const T = 128;
+  const tc = document.createElement('canvas');
+  tc.width = T; tc.height = T;
+  const tx = tc.getContext('2d');
+  const ti = tx.createImageData(T, T);
+  for (let i = 0; i < T * T; i++) {
+    const v = dr(), o = i * 4;
+    if (v < 0.2) { ti.data[o] = 205; ti.data[o + 1] = 215; ti.data[o + 2] = 110; ti.data[o + 3] = 70; }
+    else if (v > 0.78) { ti.data[o] = 55; ti.data[o + 1] = 80; ti.data[o + 2] = 28; ti.data[o + 3] = 80; }
+  }
+  tx.putImageData(ti, 0, 0);
+  const TW = 86;
+  for (let y = 0; y < WORLD_H; y += TW) {
+    for (let x = 0; x < WORLD_W; x += TW) {
+      ctx.save();
+      ctx.translate(x + TW / 2, y + TW / 2);
+      ctx.scale(dr() < 0.5 ? -1 : 1, dr() < 0.5 ? -1 : 1);
+      ctx.drawImage(tc, -TW / 2, -TW / 2, TW, TW);
+      ctx.restore();
+    }
+  }
+  // штрихи травы: два цвета, по одному пути на цвет
+  for (const [col, cnt] of [['rgba(197,213,106,0.6)', 5000], ['rgba(70,98,34,0.55)', 5000]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (let i = 0; i < cnt; i++) {
+      const x = dr() * WORLD_W, y = dr() * WORLD_H, h = 3 + dr() * 4, dx = (dr() - 0.5) * 4;
+      ctx.moveTo(x, y); ctx.quadraticCurveTo(x + dx * 0.5, y - h * 0.6, x + dx, y - h);
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(150,150,140,0.9)';                 // мелкие камешки
+  for (let i = 0; i < 900; i++) {
+    const x = dr() * WORLD_W, y = dr() * WORLD_H, rx = 1.5 + dr() * 1.8;
+    ell(ctx, x, y, rx, rx * 0.7, dr() * 3); ctx.fill();
+    ctx.fillStyle = 'rgba(235,235,225,0.7)'; ell(ctx, x - rx * 0.3, y - rx * 0.3, rx * 0.35, rx * 0.25); ctx.fill();
+    ctx.fillStyle = 'rgba(150,150,140,0.9)';
+  }
+  const FL = ['#f3f0e0', '#f6d24a', '#ec7a9c', '#9ab6ff'];   // редкие цветы
+  for (let i = 0, n = 0; i < 3000 && n < 380; i++) {
+    const x = dr() * WORLD_W, y = dr() * WORLD_H;
+    if (forestAt(x, y) > 0.3) continue;
+    n++;
+    ctx.fillStyle = FL[Math.floor(dr() * FL.length)];
+    ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e8b830'; ctx.beginPath(); ctx.arc(x, y, 0.55, 0, TAU); ctx.fill();
+  }
 }
 
 export function generateMap(seed = 12345, texSize = TEX_SIZE) {
   const rand = rng(seed);
-  const noise = makeNoise(rand);     // крупный шум: где лес
-  const detail = makeNoise(rand);    // мелкий шум: неровные края леса
-  const grass = makeNoise(rand);     // шум травы
+  const noise = makeNoise(rand);
+  const detail = makeNoise(rand);
+  const grass = makeNoise(rand);
   const W = GRID + 1;
-  const dist2 = (a, b) => (a.cx - b.cx) ** 2 + (a.cy - b.cy) ** 2;
 
-  // 1. углы сетки: внутренние сдвигаются, края и углы остаются прямыми
+  // 1. углы сетки: внутренние сдвигаются, края остаются прямыми
   const corners = [];
   for (let j = 0; j <= GRID; j++) {
     for (let i = 0; i <= GRID; i++) {
@@ -145,46 +341,19 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
       const q = [corners[j * W + i], corners[j * W + i + 1],
                  corners[(j + 1) * W + i + 1], corners[(j + 1) * W + i]];
       provinces.push({
-        q,
+        index: j * GRID + i, i, j, q,
         cx: (q[0].x + q[1].x + q[2].x + q[3].x) / 4,
         cy: (q[0].y + q[1].y + q[2].y + q[3].y) / 4,
-        shade: 0.94 + rand() * 0.12,
-        country: 0,
       });
     }
   }
 
-  // 3. страны: стартовые провинции как можно дальше друг от друга
-  const seeds = [provinces[Math.floor(rand() * provinces.length)]];
-  while (seeds.length < COUNTRY_COUNT) {
-    let best = null, bestD = -1;
-    for (const p of provinces) {
-      const d = Math.min(...seeds.map(s => dist2(p, s)));
-      if (d > bestD) { bestD = d; best = p; }
-    }
-    seeds.push(best);
-  }
-  const countries = seeds.map((s, i) => ({
-    id: i, name: NAMES[i], color: COLORS[i], seed: s, label: null,
-    weight: 0.85 + rand() * 0.3,
-  }));
-  for (const p of provinces) {
-    let best = 0, bestD = Infinity;
-    countries.forEach((c, i) => {
-      const d = dist2(p, c.seed) * c.weight;
-      if (d < bestD) { bestD = d; best = i; }
-    });
-    p.country = best;
-  }
-
-  // 4. лес: плотность 0..1 в любой точке карты
+  // 3. лес: плотность 0..1 в любой точке карты
   const forestAt = (x, y) => {
     const big = noise(x / WORLD_W * 4, y / WORLD_H * 4);
     const fine = detail(x / WORLD_W * 12, y / WORLD_H * 12);
     return clamp01((0.7 * big + 0.3 * fine - 0.5) / 0.2);
   };
-
-  // деревья: случайные точки внутри провинций, шанс зависит от густоты леса
   const trees = [];
   for (const p of provinces) {
     const [q0, q1, q2, q3] = p.q;
@@ -195,15 +364,12 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
       if (rand() < forestAt(x, y) * 0.9 + 0.02) trees.push({ x, y, r: 9 + rand() * 6 });
     }
   }
-  trees.sort((a, b) => a.y - b.y); // сверху вниз, чтобы нижние деревья перекрывали верхние
+  trees.sort((a, b) => a.y - b.y);
 
-  // брёвна и пни ставятся на открытых местах
   const logs = [];
   for (let t = 0; t < LOG_COUNT * 20 && logs.length < LOG_COUNT; t++) {
     const x = rand() * WORLD_W, y = rand() * WORLD_H;
-    if (forestAt(x, y) < 0.3) {
-      logs.push({ x, y, len: 40 + rand() * 40, w: 12 + rand() * 5, ang: rand() * Math.PI });
-    }
+    if (forestAt(x, y) < 0.3) logs.push({ x, y, len: 40 + rand() * 40, w: 12 + rand() * 5, ang: rand() * Math.PI });
   }
   const stumps = [];
   for (let t = 0; t < STUMP_COUNT * 20 && stumps.length < STUMP_COUNT; t++) {
@@ -211,27 +377,9 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
     if (forestAt(x, y) < 0.3) stumps.push({ x, y, r: 9 + rand() * 4 });
   }
 
-  // 5. трава: маленькая текстура с шумом, растягивается на весь мир
-  const TILE = 256;
-  const gc = document.createElement('canvas');
-  gc.width = TILE;
-  gc.height = TILE;
-  const gctx = gc.getContext('2d');
-  const gi = gctx.createImageData(TILE, TILE);
-  for (let y = 0; y < TILE; y++) {
-    for (let x = 0; x < TILE; x++) {
-      const v = 0.6 * grass(x / TILE * 6, y / TILE * 6) + 0.4 * grass(x / TILE * 24 + 9, y / TILE * 24 + 9);
-      const t = clamp01((v - 0.3) / 0.4);
-      const o = (y * TILE + x) * 4;
-      gi.data[o] = 140 + 40 * t;
-      gi.data[o + 1] = 140 + 42 * t;
-      gi.data[o + 2] = 48 + 22 * t;
-      gi.data[o + 3] = 255;
-    }
-  }
-  gctx.putImageData(gi, 0, 0);
-
-  // 6. рисование в текстуру
+  // 4. текстура местности: всё рисуется один раз; оформление берёт случайные числа из отдельного генератора,
+  // поэтому позиции деревьев, брёвен и пней от него не зависят
+  const dr = rng((seed * 7919 + 17) >>> 0);
   const k = texSize / WORLD_W;
   const canvas = document.createElement('canvas');
   canvas.width = texSize;
@@ -239,122 +387,49 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.imageSmoothingEnabled = true;
+  paintGround(ctx, dr, grass, forestAt);
 
-  ctx.drawImage(gc, 0, 0, WORLD_W, WORLD_H);
-
-  for (const l of logs) drawLog(ctx, l.x, l.y, l.len, l.w, l.ang);
-  for (const s of stumps) drawStump(ctx, s.x, s.y, s.r);
-  for (const t of trees) drawTree(ctx, t.x, t.y, t.r, rand);
-
-  const path = q => {
-    ctx.beginPath();
-    ctx.moveTo(q[0].x, q[0].y);
-    for (let n = 1; n < 4; n++) ctx.lineTo(q[n].x, q[n].y);
-    ctx.closePath();
-  };
-
-  // подкраска стран поверх местности
-  ctx.globalAlpha = 0.22;
-  for (const p of provinces) {
-    const [r, g, b] = countries[p.country].color;
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
-    path(p.q);
-    ctx.fill();
+  for (let i = 0, n = 0; i < 6000 && n < 700; i++) {      // кусты на опушках и полянах
+    const x = dr() * WORLD_W, y = dr() * WORLD_H, f = forestAt(x, y);
+    if (f > 0.55) continue;
+    n++;
+    drawBush(ctx, x, y, 5 + dr() * 4, dr);
   }
-  ctx.globalAlpha = 1;
-
-  // тонкие линии провинций
-  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-  ctx.lineWidth = 1.2;
-  for (const p of provinces) {
-    path(p.q);
-    ctx.stroke();
+  for (let i = 0, n = 0; i < 2000 && n < 24; i++) {       // валуны с мхом
+    const x = dr() * WORLD_W, y = dr() * WORLD_H;
+    if (forestAt(x, y) > 0.25) continue;
+    n++;
+    drawBoulder(ctx, x, y, 8 + dr() * 5, dr);
   }
+  for (const l of logs) drawLog(ctx, l.x, l.y, l.len, l.w, l.ang, dr);
+  for (const s of stumps) drawStump(ctx, s.x, s.y, s.r, dr);
 
-  // границы стран: общие стороны соседних провинций из разных стран
-  ctx.strokeStyle = 'rgba(10,10,18,0.9)';
-  ctx.lineWidth = 6;
-  ctx.lineCap = 'round';
-  const edge = (a, b) => {
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  };
-  for (let j = 0; j < GRID; j++) {
-    for (let i = 0; i < GRID; i++) {
-      const p = provinces[j * GRID + i];
-      if (i + 1 < GRID && provinces[j * GRID + i + 1].country !== p.country) {
-        edge(p.q[1], p.q[2]);
-      }
-      if (j + 1 < GRID && provinces[(j + 1) * GRID + i].country !== p.country) {
-        edge(p.q[3], p.q[2]);
-      }
-    }
+  // деревья: сначала длинные мягкие тени, затем кроны сверху вниз
+  const crowns = makeCrowns(dr);
+  const kind = trees.map(() => dr());
+  for (const t of trees) {
+    ctx.fillStyle = 'rgba(20,30,10,0.16)';
+    ell(ctx, t.x + t.r * 1.1, t.y + t.r * 0.95, t.r * 2.1, t.r * 1.05, 0.62); ctx.fill();
+    ctx.fillStyle = 'rgba(20,30,10,0.14)';
+    ell(ctx, t.x + t.r * 0.8, t.y + t.r * 0.7, t.r * 1.5, t.r * 0.9, 0.62); ctx.fill();
   }
-
-  // рамка всей карты
-  ctx.lineWidth = 10;
-  ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
-
-  // подписи стран: провинция, ближайшая к среднему центру её провинций
-  countries.forEach((c, ci) => {
-    const mine = provinces.filter(p => p.country === ci);
-    if (!mine.length) return;
-    const mx = mine.reduce((s, p) => s + p.cx, 0) / mine.length;
-    const my = mine.reduce((s, p) => s + p.cy, 0) / mine.length;
-    let best = mine[0], bestD = Infinity;
-    for (const p of mine) {
-      const d = (p.cx - mx) ** 2 + (p.cy - my) ** 2;
-      if (d < bestD) { bestD = d; best = p; }
-    }
-    c.label = { x: best.cx, y: best.cy };
+  trees.forEach((t, i) => {
+    const u = kind[i];
+    const img = u < 0.3 ? crowns.pine[Math.floor(u / 0.3 * crowns.pine.length)]
+      : crowns.leafy[Math.floor((u - 0.3) / 0.7 * crowns.leafy.length)];
+    const side = SPR * (t.r * 1.05) / CROWN_PX;
+    ctx.drawImage(img, t.x - side / 2, t.y - side / 2, side, side);
   });
 
-  // города: столица в начальной провинции страны, остальные случайные
-  const cities = [];
-  countries.forEach((c, ci) => {
-    cities.push({ x: c.seed.cx, y: c.seed.cy, country: ci, capital: true });
-    const others = provinces.filter(p => p.country === ci && p !== c.seed);
-    for (let n = 0; n < CITIES_PER_COUNTRY && others.length; n++) {
-      const [p] = others.splice(Math.floor(rand() * others.length), 1);
-      cities.push({ x: p.cx, y: p.cy, country: ci, capital: false });
-    }
-  });
-
-  for (const city of cities) {
-    ctx.beginPath();
-    ctx.arc(city.x, city.y, city.capital ? 16 : 10, 0, Math.PI * 2);
-    ctx.fillStyle = city.capital ? '#ffd45a' : '#f2f2f2';
-    ctx.strokeStyle = '#1b1b1b';
-    ctx.lineWidth = 3;
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  ctx.font = 'bold 72px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillStyle = '#ffffff';
-  for (const c of countries) {
-    if (!c.label) continue;
-    ctx.strokeText(c.name, c.label.x, c.label.y);
-    ctx.fillText(c.name, c.label.x, c.label.y);
-  }
-
-  // страна под точкой мира (-1 = вне карты): ближайшая провинция
-  const countryAt = (wx, wy) => {
-    if (wx < 0 || wy < 0 || wx > WORLD_W || wy > WORLD_H) return -1;
-    let best = provinces[0], bestD = Infinity;
+  // провинция, в которую попадает точка мира (ближайший центр)
+  const provinceAt = (x, y) => {
+    let best = 0, bd = Infinity;
     for (const p of provinces) {
-      const d = (p.cx - wx) ** 2 + (p.cy - wy) ** 2;
-      if (d < bestD) { bestD = d; best = p; }
+      const d = (p.cx - x) ** 2 + (p.cy - y) ** 2;
+      if (d < bd) { bd = d; best = p.index; }
     }
-    return best.country;
+    return best;
   };
 
-  const stats = { trees: trees.length, logs: logs.length, stumps: stumps.length };
-  return { canvas, countries, cities, countryAt, stats, terrain: { trees, logs, stumps } };
+  return { canvas, provinces, terrain: { trees, logs, stumps }, provinceAt, seed };
 }
