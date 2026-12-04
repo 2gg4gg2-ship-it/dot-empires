@@ -135,13 +135,14 @@ export function setSpeed(st, speed) {
   if (st.phase === 'play') st.speed = speed;
 }
 
-export function tick(st, dt) {
+export function tick(st, dt, onDay) {
   if (st.phase !== 'play' || st.speed <= 0) return;
   st.acc += dt * st.speed;
   while (st.acc >= DAY_LENGTH) {
     st.acc -= DAY_LENGTH;
     st.day++;
     if (st.day % EXPAND_EVERY === 0) expand(st);
+    if (onDay) onDay(st.day);
   }
 }
 

@@ -39,6 +39,7 @@ const sim = await load('sim.js');
 const sprites = await load('sprites.js');
 const battle = await load('battle.js');
 const camera = await load('camera.js');
+const econ = await load('economy.js');
 await load('render.js');
 
 // ---- Мир ----
@@ -254,6 +255,68 @@ check('местность: позиции деревьев, брёвен, пне
     const h = crypto.createHash('sha256').update(j).digest('hex').slice(0, 16);
     expect(h === expected[seed][0] && w.terrain.trees.length === expected[seed][1], 'мир ' + seed + ' изменился');
   }
+});
+
+check('экономика: старт — четыре ресурса, ничего не построено, век 1', () => {
+  const e = econ.createEconomy();
+  for (const r of econ.RESOURCES) expect(e.res[r] >= 0, 'отрицательный ресурс ' + r);
+  expect(econ.ORDER.every(k => e.built[k] === 0), 'постройки уже есть');
+  expect(e.age === 1, 'век не 1');
+});
+
+check('экономика: каждая следующая постройка того же вида дороже в 1.5 раза', () => {
+  const e = econ.createEconomy();
+  const c0 = econ.buildCost(e, 'farm');
+  e.built.farm = 1;
+  const c1 = econ.buildCost(e, 'farm');
+  for (const r of Object.keys(c0)) expect(c1[r] === Math.round(c0[r] * 1.5), 'не 1.5x: ' + r);
+});
+
+check('экономика: постройка списывает ресурсы и увеличивает счётчик', () => {
+  const e = econ.createEconomy();
+  const before = { ...e.res };
+  const cost = econ.buildCost(e, 'farm');
+  expect(econ.build(e, 'farm').ok, 'ферма не построилась');
+  for (const r of Object.keys(cost)) expect(e.res[r] === before[r] - cost[r], 'неверное списание ' + r);
+  expect(e.built.farm === 1, 'счётчик не вырос');
+});
+
+check('экономика: без ресурсов строить нельзя, ресурсы не уходят в минус', () => {
+  const e = econ.createEconomy();
+  e.res.gold = 0;
+  const r = econ.build(e, 'market');
+  expect(!r.ok && r.reason.includes('золото'), 'нет причины про золото: ' + r.reason);
+  expect(e.res.gold === 0 && e.res.wood === econ.START_RES.wood, 'ресурсы изменились');
+});
+
+check('экономика: конюшня требует казарму, кузница строится один раз и открывает век 2', () => {
+  const e = econ.createEconomy();
+  e.res = { food: 9999, wood: 9999, gold: 9999, iron: 9999 };
+  expect(!econ.canBuild(e, 'stable').ok, 'конюшня без казармы');
+  expect(econ.build(e, 'barracks').ok, 'казарма не построилась');
+  expect(econ.build(e, 'stable').ok, 'конюшня с казармой не построилась');
+  expect(econ.build(e, 'forge').ok && e.age === 2, 'кузница не открыла век 2');
+  expect(!econ.canBuild(e, 'forge').ok, 'вторая кузница разрешена');
+});
+
+check('экономика: доход в день совпадает с постройками и начисляется', () => {
+  const e = econ.createEconomy();
+  e.built.farm = 2; e.built.market = 1;
+  const inc = econ.dailyIncome(e);
+  expect(inc.food === 8 && inc.gold === 5 && inc.wood === 0 && inc.iron === 0, 'доход не совпал');
+  const before = { ...e.res };
+  econ.stepDay(e);
+  expect(e.res.food === before.food + 8 && e.res.gold === before.gold + 5, 'день не начислил доход');
+});
+
+check('стратегия: тик дня вызывает колбэк на каждый новый день', () => {
+  const m = map.generateMap(7, 256);
+  const st = strategy.createStrategy(7, m.provinces);
+  st.phase = 'play';
+  st.speed = 1;
+  let days = 0;
+  strategy.tick(st, strategy.DAY_LENGTH * 3, () => { days++; });
+  expect(days === 3, 'колбэк вызван ' + days + ' раз вместо 3');
 });
 
 check('камера: наводка на ТД видит спавн и базу', () => {
