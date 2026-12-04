@@ -40,6 +40,7 @@ const sprites = await load('sprites.js');
 const battle = await load('battle.js');
 const camera = await load('camera.js');
 const econ = await load('economy.js');
+const city = await load('city.js');
 await load('render.js');
 
 // ---- Мир ----
@@ -317,6 +318,20 @@ check('стратегия: тик дня вызывает колбэк на ка
   let days = 0;
   strategy.tick(st, strategy.DAY_LENGTH * 3, () => { days++; });
   expect(days === 3, 'колбэк вызван ' + days + ' раз вместо 3');
+});
+
+check('постройки на карте: мест хватает на все постройки и они не совпадают', () => {
+  const slots = city.citySlots(1000, 1000);
+  const total = econ.ORDER.reduce((a, k) => a + econ.BUILDINGS[k].max, 0);
+  expect(slots.length >= total, 'мест ' + slots.length + ' меньше лимита ' + total);
+  const keys = new Set(slots.map(([x, y]) => Math.round(x) + ',' + Math.round(y)));
+  expect(keys.size === slots.length, 'совпадающие места');
+});
+
+check('постройки на карте: отрисовка всех построек не падает', () => {
+  const e = econ.createEconomy();
+  for (const k of econ.ORDER) e.built[k] = econ.BUILDINGS[k].max;
+  city.drawCityBuildings(Stub, e, 1000, 1000);
 });
 
 check('камера: наводка на ТД видит спавн и базу', () => {

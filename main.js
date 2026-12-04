@@ -151,6 +151,9 @@ function isMap() { return mode === 'map' || mode === 'city'; }
 // новый игровой день: начисляем доход столицы
 function onNewDay() { if (econ) stepDay(econ); }
 
+// ключ перерисовки слоя карты: меняется при каждой новой постройке
+function cityKey() { return econ ? ORDER.map(k => econ.built[k]).join(',') : ''; }
+
 function setMode(m) {
   if (m === 'menu') { showScreen('menu'); return; }
   mode = m;
@@ -463,9 +466,9 @@ function frame(now) {
     tick(st, real, onNewDay);
     // в бою и ТД слой владений скрыт: поле чистое, без названий стран поверх отрядов
     const inMap = screen === 'pick' || isMap();
-    const key = inMap ? st.version + ':' + (screen === 'pick' ? selectedProv : -1) : 'tactical';
+    const key = inMap ? st.version + ':' + (screen === 'pick' ? selectedProv : -1) + ':' + cityKey() : 'tactical';
     if (key !== overlayKey) {
-      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selectedProv : -1);
+      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selectedProv : -1, econ ? { econ, capital: st.countries[0].capital } : null);
       else overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
       renderer.uploadOver(overlay);
       overlayKey = key;

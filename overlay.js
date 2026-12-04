@@ -1,11 +1,13 @@
-// Слой владения: цвета стран, границы, выбранная провинция, столицы и подписи.
-// Перерисовывается только при изменении владений, поэтому дешёвый.
+// Слой владения: цвета стран, границы, выбранная провинция, столицы, постройки и подписи.
+// Перерисовывается только при изменении владений или построек, поэтому дешёвый.
 import { WORLD_W, WORLD_H, GRID } from './map.js';
 import { COLORS } from './strategy.js';
+import { drawCityBuildings } from './city.js';
 
 export const OVER_SIZE = 2048;
 
-export function paintOverlay(canvas, st, selected = -1) {
+// city — постройки столицы игрока: { econ, capital } или null
+export function paintOverlay(canvas, st, selected = -1, city = null) {
   const k = canvas.width / WORLD_W;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -61,24 +63,34 @@ export function paintOverlay(canvas, st, selected = -1) {
     ctx.stroke();
   }
 
+  // постройки столицы игрока: до подписей, чтобы название было поверх
+  if (city) {
+    const home = P[city.capital];
+    drawCityBuildings(ctx, city.econ, home.cx, home.cy);
+  }
+
   // столицы и названия стран
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const c of st.countries) {
     const cap = P[c.capital];
-    ctx.beginPath();
-    ctx.arc(cap.cx, cap.cy, c.player ? 20 : 16, 0, Math.PI * 2);
-    ctx.fillStyle = c.player ? '#ffd45a' : '#f4f4f4';
-    ctx.strokeStyle = '#111';
-    ctx.lineWidth = 4;
-    ctx.fill();
-    ctx.stroke();
+    const castle = c.player && city;      // у игрока вместо флажка рисуется замок
+    if (!castle) {
+      ctx.beginPath();
+      ctx.arc(cap.cx, cap.cy, c.player ? 20 : 16, 0, Math.PI * 2);
+      ctx.fillStyle = c.player ? '#ffd45a' : '#f4f4f4';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 4;
+      ctx.fill();
+      ctx.stroke();
+    }
+    const ny = castle ? cap.cy - 130 : cap.cy - 46;
     ctx.font = 'bold 56px system-ui, sans-serif';
     ctx.lineWidth = 12;
     ctx.strokeStyle = 'rgba(0,0,0,0.65)';
-    ctx.strokeText(c.name, cap.cx, cap.cy - 46);
+    ctx.strokeText(c.name, cap.cx, ny);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(c.name, cap.cx, cap.cy - 46);
+    ctx.fillText(c.name, cap.cx, ny);
   }
 
   ctx.strokeStyle = 'rgba(8,10,16,0.9)';
