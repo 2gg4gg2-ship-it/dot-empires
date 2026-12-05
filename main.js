@@ -24,6 +24,21 @@ const cam = createCamera(WORLD_W, WORLD_H);
 const sprites = makeSprites();
 const STEP = 0.1;   // шаг мира в секундах игрового времени
 
+// крупные карточки панели «Стройка» и красное уведомление об ошибке
+{
+  const s = document.createElement('style');
+  s.textContent = `#dock{max-height:200px}
+#tools .tc{width:122px;height:96px;gap:4px}
+#tools .tc svg{width:38px;height:38px}
+#tools .tc>span:not(.price){font-size:14px}
+#tools .price{font-size:14px;padding:3px 9px;border-radius:8px}
+#tools .price svg{width:15px;height:15px}
+#tools .pc{gap:3px;margin:0 3px}
+#bar button{height:48px}
+#toast.bad{background:rgba(196,36,36,.96);color:#fff;font-weight:700}`;
+  document.head.appendChild(s);
+}
+
 let renderer = null;
 try { renderer = createRenderer(canvas, WORLD_W, WORLD_H); } catch (err) { $('btnNew').disabled = true; }
 
@@ -61,12 +76,13 @@ function showScreen(name) {
 }
 
 let toastTimer = 0;
-function toast(text) {
+function toast(text, bad = false) {
   const el = $('toast');
   el.textContent = text;
+  el.classList.toggle('bad', bad);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => el.classList.remove('show'), bad ? 2800 : 2200);
 }
 const randomSeed = () => 1 + Math.floor(Math.random() * 999998);
 
@@ -96,7 +112,7 @@ $('btnCreate').onclick = () => {
   btn.textContent = 'Создаём мир…';
   setTimeout(() => {
     const seed = Math.max(1, Math.min(999999, Math.floor(Number($('seed').value)) || randomSeed()));
-    try { createWorldMap(seed); } catch (err) { toast('Не удалось создать мир: ' + err.message); }
+    try { createWorldMap(seed); } catch (err) { toast('Не удалось создать мир: ' + err.message, true); }
     btn.disabled = false;
     btn.textContent = 'Создать мир';
   }, 40);
@@ -190,7 +206,6 @@ function onTab(k) {
   if (k === 'menu') { openStats(); return; }
   tab = tab === k ? null : k;
   placeKind = null; boxMode = false;
-  if (tab !== 'army') { /* выделение сохраняется */ }
   renderBar(); renderTools(); renderCard();
   $('tools').classList.toggle('show', screen === 'play' && !!tab);
   syncDock();
@@ -233,7 +248,7 @@ function renderTools() {
         : `${svg(k)}<span>${TYPES[k].name}</span><span class="price">${chips(T.cost)}</span>`);
       if (!locked) c.onclick = () => {
         const r = hireSquad(map, econs, W, 0, k, hubId);
-        if (!r.ok) { toast(r.reason); return; }
+        if (!r.ok) { toast(r.reason, true); return; }
         sel = new Set([r.s.id]);
         toast(`${TYPES[k].name}: отряд у казармы`);
         resKey = ''; renderTools();
@@ -257,7 +272,7 @@ function updateAfford() {
   }
 }
 
-// ---------- окошко здания: улучшить / снести ----------
+// ---------- окошко здания: улучшить / снести (здесь и только здесь виден уровень) ----------
 function prodText(kind, lv) {
   if (kind === 'castle') return lv > 1 ? `+${lv - 1} ко всему доходу` : 'без бонуса';
   if (kind === 'barracks') return `отряды до ${3 + 3 * lv} · расход ${Object.entries(zoneUpkeep(kind, lv)).map(([r, v]) => `−${v} ${RES_GEN[r].toLowerCase()}`).join(', ')}`;
@@ -294,7 +309,7 @@ function renderCard(force) {
   const go = box.querySelector('.go');
   if (go) go.onclick = () => {
     const r = upgrade(econ, castle ? { kind: 'castle' } : b);
-    if (!r.ok) { toast(cap1(r.reason)); return; }
+    if (!r.ok) { toast(cap1(r.reason), true); return; }
     toast(`${castle ? 'Замок' : BUILDINGS[b.kind].short}: уровень ${castle ? econ.castle : b.lv}`);
     resKey = ''; renderCard(true); renderTools();
   };
@@ -408,10 +423,10 @@ function onTap(sx, sy) {
     else toast(`${TYPES[foe.type].name} · ${st.countries[foe.owner].name} · ${count(foe)} точек`);
     return;
   }
-  // 2. здания
+  // 2. здания: при выбранной стройке тап рядом со зданием — это попытка поставить новое (покажет «Место занято»)
   const b = buildingAtScreen(econs, cam, sx, sy);
-  if (b) {
-    selB = b; placeKind = null; if (b.owner === 0 && b.kind === 'barracks') hubId = b.id;
+  if (b && !placeKind) {
+    selB = b; if (b.owner === 0 && b.kind === 'barracks') hubId = b.id;
     if (tab === 'build') renderTools();
     renderCard(true);
     return;
@@ -420,14 +435,15 @@ function onTap(sx, sy) {
   for (const c of st.countries) {
     const px = (c.x - cam.x) * cam.scale + cam.viewW / 2, py = (c.y - cam.y) * cam.scale + cam.viewH / 2;
     if (Math.hypot(px - sx, py - sy) < Math.max(24, 50 * cam.scale)) {
-      selB = { kind: 'castle', id: 0, owner: c.id }; placeKind = null; renderTools(); renderCard(true);
+      if (placeKind) { toast('Слишком близко к столице', true); return; }
+      selB = { kind: 'castle', id: 0, owner: c.id }; renderTools(); renderCard(true);
       return;
     }
   }
-  // 4. постройка
+  // 4. постройка: запрещённое место — красное уведомление, ресурсы не списываются
   if (placeKind) {
     const r = placeBuilding(map, st, econs, W, 0, placeKind, wx, wy);
-    if (!r.ok) { toast(r.reason); return; }
+    if (!r.ok) { toast(r.reason, true); return; }
     flash = { x: wx, y: wy, t: performance.now() / 1000 };
     if (placeKind === 'barracks') hubId = r.b.id;
     toast(`${BUILDINGS[placeKind].short} построена`);
@@ -438,7 +454,7 @@ function onTap(sx, sy) {
   const mine = W.squads.filter(s => sel.has(s.id));
   if (mine.length) {
     const n = orderMove(map, W, mine, wx, wy);
-    if (!n) toast('Туда не добраться по суше');
+    if (!n) toast('Туда не добраться по суше', true);
     return;
   }
   selB = null; renderCard();

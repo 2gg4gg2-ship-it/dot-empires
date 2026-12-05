@@ -7,8 +7,12 @@ import {
 } from './economy.js';
 
 const TAU = Math.PI * 2;
-export const BUILD_SPACING = 62;     // минимальное расстояние между зданиями
+export const BUILD_SPACING = 70;     // минимальное расстояние между зданиями
 export const CAPITAL_CLEAR = 78;     // и до замка столицы
+export const CHECK_R = 40;           // вокруг точки стройки не должно быть воды, дороги или моста
+export const BOT_SPACING = 90;       // бот ставит свои здания не ближе друг к другу
+export const BOT_MAX_BUILDINGS = 7;  // и не больше стольких зданий на страну
+const BOT_BUILD_EVERY = [6, 8];      // бот строит не чаще раза в 6–8 игровых дней
 
 // n — точек в отряде, hp — прочность одной точки, dps — урон точки в секунду, dot — радиус точки
 export const TYPES = {
@@ -27,15 +31,32 @@ export function createWorld() {
 
 // ---------- стройка ----------
 
-// Можно ли поставить здание в точку (x, y) стране owner
+const segDist = (x, y, a, b) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
+};
+
+// есть ли дорога (а значит и мост: мосты стоят на дорогах) ближе r от точки
+export function nearRoad(map, x, y, r) {
+  for (const rd of map.terrain.roads || []) {
+    const b = rd.bb;
+    if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) continue;
+    for (let i = 0; i + 1 < rd.pts.length; i++) if (segDist(x, y, rd.pts[i], rd.pts[i + 1]) <= r) return true;
+  }
+  return false;
+}
+
+// Можно ли поставить здание в точку (x, y) стране owner. Ресурсы здесь не трогаются.
 export function placeCheck(map, st, econs, W, owner, x, y) {
   if (x < 24 || y < 24 || x > WORLD_W - 24 || y > WORLD_H - 24) return { ok: false, reason: 'За краем карты' };
   const nav = map.nav, cell = nav.cellOf(x, y);
-  if (!nav.inMain(x, y) || map.land.dist(x, y) > -14) return { ok: false, reason: 'Здесь вода или берег' };
-  if (nav.river[cell] || map.geo.water.nearWater(x, y, 8)) return { ok: false, reason: 'Здесь вода или река' };
+  if (!nav.inMain(x, y)) return { ok: false, reason: 'Здесь вода или берег' };
+  if (nav.river[cell] || map.geo.water.nearWater(x, y, CHECK_R)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
+  if (nearRoad(map, x, y, CHECK_R)) return { ok: false, reason: 'Рядом дорога или мост' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
-  for (const c of W.caps) if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к замку' };
-  for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято' };
+  for (const c of W.caps) if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к столице' };
+  for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
   return { ok: true };
 }
 
@@ -45,11 +66,11 @@ function clearGround(map, W, x, y) {
   let removed = 0;
   for (let i = trees.length - 1; i >= 0; i--) {
     const t = trees[i];
-    if (Math.hypot(t.x - x, t.y - y) < 40 + (t.r || 10) * 0.5) { trees.splice(i, 1); removed++; }
+    if (Math.hypot(t.x - x, t.y - y) < 45 + (t.r || 10) * 0.5) { trees.splice(i, 1); removed++; }
   }
   for (const key of ['logs', 'stumps']) {
     const arr = map.terrain[key];
-    for (let i = arr.length - 1; i >= 0; i--) if (Math.hypot(arr[i].x - x, arr[i].y - y) < 48) arr.splice(i, 1);
+    for (let i = arr.length - 1; i >= 0; i--) if (Math.hypot(arr[i].x - x, arr[i].y - y) < 52) arr.splice(i, 1);
   }
   const c = map.ctx;
   c.save();
@@ -73,7 +94,7 @@ function clearGround(map, W, x, y) {
 
 export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
   const chk = placeCheck(map, st, econs, W, owner, x, y);
-  if (!chk.ok) return chk;
+  if (!chk.ok) return chk;                                  // запрещённое место: ресурсы не списываются
   const econ = econs[owner], cost = buildCost(econ, kind);
   if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
   const b = addBuilding(econ, kind, x, y);
@@ -254,27 +275,33 @@ const BOT_PLANS = [
 const wantOf = (kind, day) => ({ farm: 1 + (day > 6) + (day > 18), sawmill: 1 + (day > 12), market: 1 + (day > 9) + (day > 24), forge: day > 8 ? 1 : 0, barracks: day > 4 ? 1 + (day > 20) : 0 })[kind];
 
 export function botBuildSpot(map, st, econs, W, owner, rand) {
-  const cap = W.caps[owner];
+  const cap = W.caps[owner], mine = econs[owner].buildings;
   for (let t = 0; t < 70; t++) {
-    const a = rand() * TAU, r = 90 + rand() * (150 + Math.min(150, econs[owner].buildings.length * 14));
+    const a = rand() * TAU, r = 100 + rand() * (150 + Math.min(150, mine.length * 14));
     const x = cap.x + Math.cos(a) * r, y = cap.y + Math.sin(a) * r;
+    if (mine.some(b => Math.hypot(b.x - x, b.y - y) < BOT_SPACING)) continue;      // свои здания не ближе 90 px
     if (placeCheck(map, st, econs, W, owner, x, y).ok) return [x, y];
   }
   return null;
 }
 
-// Один день бота: доход, строительство или улучшение, найм, изредка поход на соседа
+// Один день бота: доход, строительство (редко и с лимитом) или улучшение, найм, изредка поход на соседа
 export function botDay(map, st, econs, W, owner, rand, day) {
   const econ = econs[owner];
   stepDay(econ);
   if (rand() < 0.4) return;
   const plan = BOT_PLANS[owner % BOT_PLANS.length];
   let acted = false;
-  for (const kind of plan) {
+  const mayBuild = day >= (econ.nextBuild || 0) && econ.buildings.length < BOT_MAX_BUILDINGS;
+  if (mayBuild) for (const kind of plan) {
     if (kind === 'barracks' && dailyIncome(econ).food < 4) continue;
     if (countKind(econ, kind) < wantOf(kind, day) && canPay(econ, buildCost(econ, kind))) {
       const spot = botBuildSpot(map, st, econs, W, owner, rand);
-      if (spot && placeBuilding(map, st, econs, W, owner, kind, spot[0], spot[1]).ok) { acted = true; break; }
+      if (spot && placeBuilding(map, st, econs, W, owner, kind, spot[0], spot[1]).ok) {
+        acted = true;
+        econ.nextBuild = day + BOT_BUILD_EVERY[0] + Math.floor(rand() * (BOT_BUILD_EVERY[1] - BOT_BUILD_EVERY[0] + 1));
+        break;
+      }
     }
   }
   if (!acted) {

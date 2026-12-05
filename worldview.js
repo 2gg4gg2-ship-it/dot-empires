@@ -1,13 +1,15 @@
 // Отрисовка зданий и отрядов поверх общей карты (холст fx, экранные координаты).
-// Спрайты зданий берутся из buildings.js и кэшируются; анимации (лопасти, дым, флаги) рисуются
-// только у крупных зданий в кадре.
+// Спрайты зданий (2.5D, с двором и тенью) берутся из buildings.js и кэшируются; анимации (лопасти, дым, огонь, флаги)
+// рисуются только у крупных зданий в кадре и только при приближении (LOD). Плашек с уровнем на карте нет:
+// уровень показывает окошко здания (main.js).
 import { KINDS } from './buildings.js';
 import { COLORS } from './strategy.js';
 import { TYPES, count } from './world.js';
 
-export const BUILD_W = 96;     // размер здания на карте в мировых единицах
-const MIN_PX = 26;             // при отдалении здание не мельче этого
-const SPR = 256;               // сторона кэш-спрайта
+export const BUILD_W = 170;    // сторона спрайта здания в мировых единицах (было 96)
+const MIN_PX = 44;             // при отдалении здание не мельче этого
+const SPR = 320;               // сторона кэш-спрайта
+const ANIM_ZOOM = 0.55;        // ниже этого масштаба анимации отключены
 const cache = new Map();
 
 function sprite(kind, lv) {
@@ -28,6 +30,51 @@ function sprite(kind, lv) {
 const rgb = (o, a = 1) => `rgba(${COLORS[o % COLORS.length].join(',')},${a})`;
 export const sizePx = cam => Math.max(MIN_PX, BUILD_W * cam.scale);
 
+export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
+  const S = sizePx(cam), half = S / 2, k0 = S / 200;
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const list = [];
+  for (const e of econs) for (const b of e.buildings) {
+    const sx = (b.x - cam.x) * cam.scale + cam.viewW / 2, sy = (b.y - cam.y) * cam.scale + cam.viewH / 2;
+    if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) continue;   // отсечение по экрану
+    list.push({ b, sx, sy });
+  }
+  list.sort((a, c) => a.sy - c.sy);
+  let anims = 0;
+  for (const { b, sx, sy } of list) {
+    ctx.drawImage(sprite(b.kind, b.lv), sx - half, sy - half, S, S);
+    // тонкое кольцо по краю двора в цвете страны: видно, чьё здание
+    ctx.lineWidth = Math.max(1.5, S * 0.012); ctx.strokeStyle = rgb(b.owner, 0.85);
+    ctx.beginPath(); ctx.ellipse(sx, sy + 6 * k0, 94 * k0, 62 * k0, 0, 0, 6.3); ctx.stroke();
+    if (cam.scale >= ANIM_ZOOM && anims < 24) {
+      anims++;
+      ctx.save();
+      ctx.translate(sx, sy); ctx.scale(k0, k0);
+      KINDS[b.kind].anim(ctx, b.lv, t, rgb(b.owner));
+      ctx.restore();
+    }
+    if (selected && selected.id === b.id && selected.kind === b.kind && selected.owner === b.owner) {
+      ctx.save();
+      ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 24; ctx.lineWidth = 3;
+      ctx.strokeStyle = '#4aa8ff'; ctx.shadowColor = '#4aa8ff'; ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.ellipse(sx, sy + 6 * k0, 100 * k0, 68 * k0, 0, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (flash) {   // вспышка на только что построенном месте
+    const a = Math.max(0, 1 - (t - flash.t) * 1.6);
+    if (a > 0) {
+      const sx = (flash.x - cam.x) * cam.scale + cam.viewW / 2, sy = (flash.y - cam.y) * cam.scale + cam.viewH / 2;
+      ctx.strokeStyle = `rgba(255,236,150,${a})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(sx, sy, half * (0.4 + (1 - a) * 0.8), 0, 6.3); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// ---------- отряды ----------
+
 function pill(ctx, x, y, text, color, font = 11) {
   ctx.font = `800 ${font}px system-ui, sans-serif`;
   const w = ctx.measureText(text).width + 10;
@@ -38,55 +85,6 @@ function pill(ctx, x, y, text, color, font = 11) {
   ctx.fillStyle = '#fff3c4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, x, y + 0.5);
 }
-
-export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
-  const S = sizePx(cam), half = S / 2;
-  ctx.save();
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const list = [];
-  for (const e of econs) for (const b of e.buildings) {
-    const sx = (b.x - cam.x) * cam.scale + cam.viewW / 2, sy = (b.y - cam.y) * cam.scale + cam.viewH / 2;
-    if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) continue;
-    list.push({ b, sx, sy });
-  }
-  list.sort((a, c) => a.sy - c.sy);
-  let anims = 0;
-  for (const { b, sx, sy } of list) {
-    // подставка в цвете страны: видно, чьё здание
-    ctx.fillStyle = 'rgba(0,0,0,.22)';
-    ctx.beginPath(); ctx.ellipse(sx + 3, sy + half * 0.62, half * 0.85, half * 0.4, 0, 0, 6.3); ctx.fill();
-    ctx.lineWidth = Math.max(2, S * 0.04); ctx.strokeStyle = rgb(b.owner, 0.9);
-    ctx.beginPath(); ctx.ellipse(sx, sy + half * 0.5, half * 0.8, half * 0.42, 0, 0, 6.3); ctx.stroke();
-    ctx.drawImage(sprite(b.kind, b.lv), sx - half, sy - half, S, S);
-    if (S >= 46 && anims < 24) {
-      anims++;
-      const R = KINDS[b.kind].R, k = S / (R * 2);
-      ctx.save();
-      ctx.translate(sx, sy); ctx.scale(k, k);
-      KINDS[b.kind].anim(ctx, b.lv, t);
-      ctx.restore();
-    }
-    if (S >= 34) pill(ctx, sx, sy - half * 0.92, 'Ур.' + b.lv, rgb(b.owner));
-    if (selected && selected.id === b.id && selected.kind === b.kind && selected.owner === b.owner) {
-      ctx.save();
-      ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 24; ctx.lineWidth = 3;
-      ctx.strokeStyle = '#4aa8ff'; ctx.shadowColor = '#4aa8ff'; ctx.shadowBlur = 10;
-      ctx.beginPath(); ctx.ellipse(sx, sy, half * 0.95, half * 0.85, 0, 0, 6.3); ctx.stroke();
-      ctx.restore();
-    }
-  }
-  if (flash) {   // вспышка на только что построенном месте
-    const a = Math.max(0, 1 - (t - flash.t) * 1.6);
-    if (a > 0) {
-      const sx = (flash.x - cam.x) * cam.scale + cam.viewW / 2, sy = (flash.y - cam.y) * cam.scale + cam.viewH / 2;
-      ctx.strokeStyle = `rgba(255,236,150,${a})`; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(sx, sy, half * (0.5 + (1 - a) * 0.9), 0, 6.3); ctx.stroke();
-    }
-  }
-  ctx.restore();
-}
-
-// ---------- отряды ----------
 
 function dotAt(ctx, x, y, r, col) {
   ctx.fillStyle = 'rgba(0,0,0,.28)';
@@ -172,7 +170,7 @@ export function buildingAtScreen(econs, cam, sx, sy) {
   let best = null, bd = Infinity;
   for (const e of econs) for (const b of e.buildings) {
     const d = Math.hypot((b.x - cam.x) * cam.scale + cam.viewW / 2 - sx, (b.y - cam.y) * cam.scale + cam.viewH / 2 - sy);
-    if (d < S * 0.48 && d < bd) { bd = d; best = b; }
+    if (d < S * 0.34 && d < bd) { bd = d; best = b; }
   }
   return best;
 }
