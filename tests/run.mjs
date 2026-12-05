@@ -334,6 +334,35 @@ check('постройки на карте: отрисовка всех пост�
   city.drawCityBuildings(Stub, e, 1000, 1000);
 });
 
+check('вода: море, реки и озёра не накрывают деревья, брёвна и пни', () => {
+  for (const seed of [1, 2, 3, 12345]) {
+    const w = map.generateMap(seed, 256);
+    const { trees, logs, stumps } = w.terrain;
+    for (const t of trees) {
+      for (const [dx, dy] of [[0, 0], [t.r, 0], [-t.r, 0], [0, t.r], [0, -t.r], [t.r * 0.7, t.r * 0.7], [-t.r * 0.7, -t.r * 0.7]]) {
+        expect(!w.isWater(t.x + dx, t.y + dy), 'дерево в воде, мир ' + seed);
+      }
+    }
+    for (const q of stumps) expect(!w.isWater(q.x, q.y), 'пень в воде, мир ' + seed);
+    for (const l of logs) {
+      for (const f of [-0.5, 0, 0.5]) expect(!w.isWater(l.x + Math.cos(l.ang) * l.len * f, l.y + Math.sin(l.ang) * l.len * f), 'бревно в воде, мир ' + seed);
+    }
+  }
+});
+
+check('вода: на карте есть озёра и водоёмы занимают заметную часть', () => {
+  const w = map.generateMap(12345, 256);
+  expect(w.water.lakes.length >= 1, 'нет озёр');
+  let wet = 0;
+  for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) if (w.isWater((i + 0.5) * 32, (j + 0.5) * 32)) wet++;
+  expect(wet >= 40, 'воды слишком мало: ' + wet + ' из 4096 клеток');
+});
+
+check('вода: один и тот же seed даёт ту же воду', () => {
+  const a = map.generateMap(5, 256), b = map.generateMap(5, 256);
+  expect(JSON.stringify(a.water) === JSON.stringify(b.water), 'вода различается');
+});
+
 check('камера: наводка на ТД видит спавн и базу', () => {
   const cam = camera.createCamera(2048, 2048);
   cam.setView(390, 844);

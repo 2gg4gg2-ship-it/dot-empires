@@ -71,12 +71,12 @@ function ell(ctx, x, y, rx, ry, rot = 0) {
 const SPR = 160;          // сторона спрайта кроны, px
 const CROWN_PX = 58;      // радиус кроны в спрайте, px
 const LEAF = [            // тёмный, средний, светлый, блик
-  ['#234628', '#3a6a35', '#6a9a46', '#9dc068'],
-  ['#284d27', '#41723a', '#729d48', '#a3c46c'],
-  ['#21472b', '#336439', '#5f9461', '#93bf80'],
-  ['#2d5127', '#4a7a37', '#7da34a', '#adc96d'],
+  ['#1f4d22', '#37802f', '#69b23f', '#a4d95c'],
+  ['#24552a', '#3f8a35', '#74b845', '#b0df68'],
+  ['#1d4b2c', '#2f7a3c', '#5fae55', '#9fd77a'],
+  ['#2a5524', '#4a8c32', '#82b840', '#bde26a'],
 ];
-const PINE = [['#1f4634', '#33694a', '#5f9a6c'], ['#24493a', '#3a6f52', '#68a077']];
+const PINE = [['#1d4a35', '#2f7550', '#5ea872'], ['#21503d', '#367c58', '#6cb283']];
 
 // лиственное дерево сверху: 6–10 лопастей, свет сверху слева, тень снизу справа, листья внутри
 function leafyCrown(dr, pal, hollow) {
@@ -105,6 +105,7 @@ function leafyCrown(dr, pal, hollow) {
   if (!hollow) lobes.push({ x: m - 2, y: m - 2, r: 29 });
   lobes.sort((p, q) => p.y - q.y);
   for (const l of lobes) {
+    c.fillStyle = '#122a16'; c.beginPath(); c.arc(l.x + 2, l.y + 3, l.r + 3.2, 0, TAU); c.fill();   // тёмная обводка лопасти
     c.fillStyle = pal[0]; c.beginPath(); c.arc(l.x + 2, l.y + 3, l.r, 0, TAU); c.fill();
     c.fillStyle = pal[1]; c.beginPath(); c.arc(l.x, l.y, l.r * 0.93, 0, TAU); c.fill();
     c.fillStyle = pal[2]; c.beginPath(); c.arc(l.x - l.r * 0.18, l.y - l.r * 0.2, l.r * 0.66, 0, TAU); c.fill();
@@ -139,6 +140,7 @@ function pineCrown(dr, pal) {
       c.quadraticCurveTo(m + Math.cos(a - 0.34) * R * 0.7, m + Math.sin(a - 0.34) * R * 0.7, m + Math.cos(a) * R, m + Math.sin(a) * R);
       c.quadraticCurveTo(m + Math.cos(a + 0.34) * R * 0.7, m + Math.sin(a + 0.34) * R * 0.7, m, m);
       c.fill();
+      c.strokeStyle = '#122a16'; c.lineWidth = 3; c.stroke();
     }
   });
   c.fillStyle = pal[2];
@@ -228,43 +230,330 @@ function drawBush(ctx, x, y, r, dr) {
   }
 }
 
-// трава, пятна, песчаные тропы и поляны, мох, штрихи, цветы, камешки
-function paintGround(ctx, dr, grass, forestAt) {
-  ctx.fillStyle = '#8c9b3f';
-  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-  for (let i = 0; i < 650; i++) {                          // крупные светлые и тёмные пятна
-    const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 70 + dr() * 190;
-    const v = grass(x / WORLD_W * 7 + 3, y / WORLD_H * 7 + 3);
-    if (v > 0.5) blob(ctx, x, y, r, '178,192,84', 0.2 + (v - 0.5) * 0.5);
-    else blob(ctx, x, y, r, '88,112,40', 0.18 + (0.5 - v) * 0.5);
+// ---- Вода: море по краю мира, реки и озёра. Вода обходит деревья, брёвна и пни, поэтому их позиции не меняются ----
+const BEACH = 16;          // ширина пляжа
+const RIVER_HW = 13;       // полуширина реки
+const SAMPLES = 257;       // отсчётов береговой линии на сторону
+const STEP = WORLD_W / (SAMPLES - 1);
+
+// e: 0 верх, 1 низ, 2 лево, 3 право; s — вдоль края, d — вглубь карты
+function edgePoint(e, s, d) {
+  if (e === 0) return [s, d];
+  if (e === 1) return [s, WORLD_H - d];
+  if (e === 2) return [d, s];
+  return [WORLD_W - d, s];
+}
+function edgeCoords(e, x, y) {
+  if (e === 0) return [x, y];
+  if (e === 1) return [x, WORLD_H - y];
+  if (e === 2) return [y, x];
+  return [y, WORLD_W - x];
+}
+
+// расстояние от точки до ближайшего объекта (дерево, пень, бревно) за вычетом его радиуса
+function makeGap(trees, logs, stumps) {
+  const CS = 64, N = Math.ceil(WORLD_W / CS) + 1;
+  const cells = Array.from({ length: N * N }, () => []);
+  const add = (x, y, r) => {
+    const i = Math.floor(x / CS), j = Math.floor(y / CS);
+    if (i >= 0 && j >= 0 && i < N && j < N) cells[j * N + i].push(x, y, r);
+  };
+  for (const t of trees) add(t.x, t.y, t.r);
+  for (const q of stumps) add(q.x, q.y, q.r);
+  for (const l of logs) {
+    const n = Math.max(2, Math.round(l.len / (l.w * 0.6)));
+    for (let i = 0; i < n; i++) {
+      const f = (i / (n - 1) - 0.5) * (l.len - l.w);
+      add(l.x + Math.cos(l.ang) * f, l.y + Math.sin(l.ang) * f, l.w * 0.6 + 2);
+    }
   }
+  return (x, y, reach = 60) => {
+    const i0 = Math.max(0, Math.floor((x - reach) / CS)), i1 = Math.min(N - 1, Math.floor((x + reach) / CS));
+    const j0 = Math.max(0, Math.floor((y - reach) / CS)), j1 = Math.min(N - 1, Math.floor((y + reach) / CS));
+    let best = Infinity;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const a = cells[j * N + i];
+        for (let q = 0; q < a.length; q += 3) {
+          const d = Math.hypot(a[q] - x, a[q + 1] - y) - a[q + 2];
+          if (d < best) best = d;
+        }
+      }
+    }
+    return best;
+  };
+}
+
+// глубина моря вдоль каждого края: волнистая, но не ближе чем BEACH до ближайшего дерева
+function makeCoast(detail, gap) {
+  const out = [];
+  for (let e = 0; e < 4; e++) {
+    const target = new Float64Array(SAMPLES), room = new Float64Array(SAMPLES);
+    for (let i = 0; i < SAMPLES; i++) {
+      const s = i * STEP;
+      target[i] = 20 + 85 * clamp01((detail(s / 220 + e * 7.3, 3.1 + e) - 0.3) / 0.4);
+      let a = 0;
+      for (let d = 0; d <= 180; d += 6) {
+        const [x, y] = edgePoint(e, s, d);
+        if (gap(x, y, 40) < 4) break;
+        a = d;
+      }
+      room[i] = a;
+    }
+    const w = new Float64Array(SAMPLES);
+    for (let i = 0; i < SAMPLES; i++) {
+      let m = Infinity, t = 0, c = 0;
+      for (let j = Math.max(0, i - 2); j <= Math.min(SAMPLES - 1, i + 2); j++) m = Math.min(m, room[j]);
+      for (let j = Math.max(0, i - 3); j <= Math.min(SAMPLES - 1, i + 3); j++) { t += target[j]; c++; }
+      const v = Math.min(t / c, m - BEACH - 2);
+      w[i] = Math.max(0, v);
+    }
+    // плавные заливы: глубина меняется не быстрее 3.5 ед. на шаг (только уменьшаем, поэтому деревья по-прежнему не задеты)
+    for (let i = 1; i < SAMPLES; i++) w[i] = Math.min(w[i], w[i - 1] + 3.5);
+    for (let i = SAMPLES - 2; i >= 0; i--) w[i] = Math.min(w[i], w[i + 1] + 3.5);
+    out.push(w);
+  }
+  return out;
+}
+
+function coastDepth(coast, e, s) {
+  const f = Math.min(SAMPLES - 1.001, Math.max(0, s / STEP));
+  const i = Math.floor(f), t = f - i;
+  return coast[e][i] * (1 - t) + coast[e][i + 1] * t;
+}
+
+function segDist(x, y, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+  return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
+}
+
+function inPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function makeLake(wr, cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU, rr = r * (0.82 + 0.36 * wr());
+    pts.push([cx + Math.cos(a) * rr * 1.1, cy + Math.sin(a) * rr * 0.9]);
+  }
+  return { cx, cy, r, pts };
+}
+
+// озеро можно ставить, если вокруг нет деревьев, брёвен и пней
+function lakeFits(gap, cx, cy, r) {
+  return gap(cx, cy, r * 1.3 + 40) >= r * 1.3 + 14;
+}
+
+// реки идут от моря или от озера-родника, огибают деревья и заканчиваются озером
+function makeRivers(wr, noise, coast, gap, lakes) {
+  const rivers = [];
+  const startAng = [Math.PI / 2, -Math.PI / 2, 0, Math.PI];
+  const near = (x, y) => rivers.some(rv => rv.pts.some((p, i) => i > 4 && Math.hypot(p[0] - x, p[1] - y) < 45));
+  const lakeNear = (x, y, r) => lakes.some(l => Math.hypot(l.cx - x, l.cy - y) < l.r + r + 40);
+  for (let attempt = 0; attempt < 400 && rivers.length < 5; attempt++) {
+    let x, y, ang, startLake = null;
+    if (attempt % 2 === 0) {
+      const e = Math.floor(wr() * 4);
+      const s = 200 + wr() * (WORLD_W - 400);
+      const w = coastDepth(coast, e, s);
+      if (w < 24) continue;
+      [x, y] = edgePoint(e, s, w * 0.5);
+      ang = startAng[e];
+    } else {
+      x = 160 + wr() * (WORLD_W - 320);
+      y = 160 + wr() * (WORLD_H - 320);
+      if (gap(x, y, 90) < 60 || lakeNear(x, y, 30)) continue;
+      ang = wr() * TAU;
+      startLake = makeLake(wr, x, y, 28);
+    }
+    const pts = [[x, y]];
+    for (let i = 0; i < 120; i++) {
+      const target = ang + (noise(x / 170 + attempt * 3.1, y / 170) - 0.5) * 0.9;
+      let moved = false;
+      for (const dev of [0, 0.3, -0.3, 0.6, -0.6, 0.95, -0.95]) {
+        const a = target + dev;
+        const nx = x + Math.cos(a) * 12, ny = y + Math.sin(a) * 12;
+        if (nx < 60 || ny < 60 || nx > WORLD_W - 60 || ny > WORLD_H - 60) continue;
+        if (gap(nx, ny, 60) < RIVER_HW + 10 || near(nx, ny)) continue;
+        x = nx; y = ny; ang = ang * 0.6 + a * 0.4;
+        pts.push([x, y]);
+        moved = true;
+        break;
+      }
+      if (!moved) break;
+    }
+    const disp = Math.hypot(x - pts[0][0], y - pts[0][1]);
+    if (pts.length < 16 || disp < 120 || disp < 0.55 * (pts.length - 1) * 12) continue;
+    if (startLake) lakes.push(startLake);
+    for (const r of [34, 26, 20]) {
+      if (lakeFits(gap, x, y, r) && !lakeNear(x, y, r)) { lakes.push(makeLake(wr, x, y, r)); break; }
+    }
+    rivers.push({ pts, hw: RIVER_HW });
+  }
+  return rivers;
+}
+
+function makeWater(wr, noise, gap) {
+  const coast = makeCoast(noise, gap);
+  const lakes = [];
+  const rivers = makeRivers(wr, noise, coast, gap, lakes);
+  for (let attempt = 0; attempt < 1500 && lakes.length < 12; attempt++) {
+    const r = 22 + wr() * 38;
+    const x = 200 + wr() * (WORLD_W - 400), y = 200 + wr() * (WORLD_H - 400);
+    if (!lakeFits(gap, x, y, r)) continue;
+    if (lakes.some(l => Math.hypot(l.cx - x, l.cy - y) < l.r + r + 60)) continue;
+    if (rivers.some(rv => rv.pts.some(p => Math.hypot(p[0] - x, p[1] - y) < r + 60))) continue;
+    lakes.push(makeLake(wr, x, y, r));
+  }
+  const isWater = (x, y) => {
+    for (let e = 0; e < 4; e++) {
+      const [s, d] = edgeCoords(e, x, y);
+      if (d >= 0 && s >= 0 && s <= WORLD_W && d <= coastDepth(coast, e, s)) return true;
+    }
+    for (const rv of rivers) {
+      for (let i = 0; i + 1 < rv.pts.length; i++) if (segDist(x, y, rv.pts[i], rv.pts[i + 1]) <= rv.hw) return true;
+    }
+    for (const l of lakes) if (inPoly(x, y, l.pts)) return true;
+    return false;
+  };
+  return { coast, rivers, lakes, isWater };
+}
+
+// сглаженная ломаная: квадратичные кривые через середины звеньев
+function smoothPath(ctx, pts) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+  }
+  const l = pts[pts.length - 1];
+  ctx.lineTo(l[0], l[1]);
+}
+function strokeLine(ctx, pts, lw, col) {
+  smoothPath(ctx, pts);
+  ctx.lineWidth = lw;
+  ctx.strokeStyle = col;
+  ctx.stroke();
+}
+function lakePath(ctx, pts) {
+  const n = pts.length;
+  const mid = i => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2];
+  const m0 = mid(0);
+  ctx.beginPath();
+  ctx.moveTo(m0[0], m0[1]);
+  for (let i = 1; i <= n; i++) {
+    const m = mid(i);
+    ctx.quadraticCurveTo(pts[i % n][0], pts[i % n][1], m[0], m[1]);
+  }
+  ctx.closePath();
+}
+
+function paintWater(ctx, water) {
+  const { coast, rivers, lakes } = water;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (let p = 0; p < 16; p++) {                           // широкие песчаные тропы с мягкими краями
-    let x = dr() * WORLD_W, y = dr() * WORLD_H, a = dr() * TAU;
-    const w = 34 + dr() * 40;
-    const pts = [[x, y]];
-    for (let s = 0; s < 46; s++) {
-      a += (grass(x / 200 + p * 7, y / 200) - 0.5) * 1.1;
-      x += Math.cos(a) * 55; y += Math.sin(a) * 55;
-      pts.push([x, y]);
+  // участки моря вдоль каждого края
+  const runs = [];
+  for (let e = 0; e < 4; e++) {
+    const w = coast[e];
+    let i = 0;
+    while (i < SAMPLES) {
+      if (w[i] < 1.5) { i++; continue; }
+      let j = i;
+      while (j + 1 < SAMPLES && w[j + 1] >= 1.5) j++;
+      if (j > i) {
+        const run = [], inner = [];
+        for (let q = i; q <= j; q++) {
+          run.push(edgePoint(e, q * STEP, w[q]));
+          inner.push(edgePoint(e, q * STEP, Math.max(0, w[q] - 12)));
+        }
+        runs.push({ e, i, j, run, inner });
+      }
+      i = j + 1;
     }
-    const stroke = (lw, col) => {
-      ctx.lineWidth = lw; ctx.strokeStyle = col;
-      ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke();
-    };
-    for (let pass = 0; pass < 6; pass++) stroke(w * (1.7 - pass * 0.14), 'rgba(206,184,120,0.11)');
-    stroke(w * 0.6, 'rgba(190,160,100,0.18)');
   }
-  for (let i = 0; i < 28; i++) {                           // песчаные поляны
-    const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 90 + dr() * 80;
+  // 1. песчаный пляж моря
+  for (const r of runs) {
+    strokeLine(ctx, r.run, BEACH * 2 + 8, '#eadba6');
+    strokeLine(ctx, r.run, BEACH * 2 - 4, '#d6c288');
+  }
+  // 2. реки: берег, тёмный контур, вода, светлая середина, блики течения
+  for (const rv of rivers) {
+    const hw = rv.hw;
+    strokeLine(ctx, rv.pts, hw * 2 + 18, '#e0cd94');
+    strokeLine(ctx, rv.pts, hw * 2 + 9, '#bca66a');
+    strokeLine(ctx, rv.pts, hw * 2 + 4, '#17445e');
+    strokeLine(ctx, rv.pts, hw * 2, '#2d82b4');
+    strokeLine(ctx, rv.pts, hw * 1.1, 'rgba(96,184,218,0.8)');
+    ctx.setLineDash([9, 16]);
+    strokeLine(ctx, rv.pts, 1.8, 'rgba(255,255,255,0.55)');
+    ctx.setLineDash([]);
+  }
+  // 3. озёра
+  for (const l of lakes) {
+    lakePath(ctx, l.pts);
+    ctx.lineWidth = 26; ctx.strokeStyle = '#e0cd94'; ctx.stroke();
+    ctx.lineWidth = 15; ctx.strokeStyle = '#bca66a'; ctx.stroke();
+    ctx.fillStyle = '#1f68a0';
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    lakePath(ctx, l.pts); ctx.lineWidth = 44; ctx.strokeStyle = 'rgba(72,164,204,0.55)'; ctx.stroke();
+    lakePath(ctx, l.pts); ctx.lineWidth = 20; ctx.strokeStyle = 'rgba(126,208,228,0.6)'; ctx.stroke();
+    ctx.restore();
+    lakePath(ctx, l.pts); ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(16,58,88,0.85)'; ctx.stroke();
+    lakePath(ctx, l.pts); ctx.lineWidth = 3.6; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+  }
+  // 4. вода моря: глубина, линии волн и пена прибоя; накрывает устья рек
+  for (const r of runs) {
+    const o0 = edgePoint(r.e, r.i * STEP, -40), o1 = edgePoint(r.e, r.j * STEP, -40);
+    smoothPath(ctx, r.run);
+    ctx.lineTo(o1[0], o1[1]);
+    ctx.lineTo(o0[0], o0[1]);
+    ctx.closePath();
+    ctx.fillStyle = '#1b5a8a';
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    strokeLine(ctx, r.run, 120, 'rgba(46,128,176,0.55)');
+    strokeLine(ctx, r.run, 66, 'rgba(72,164,204,0.55)');
+    strokeLine(ctx, r.run, 30, 'rgba(126,208,228,0.6)');
+    ctx.setLineDash([18, 14]);
+    strokeLine(ctx, r.inner, 1.8, 'rgba(255,255,255,0.4)');
+    ctx.setLineDash([]);
+    ctx.restore();
+    strokeLine(ctx, r.run, 7, 'rgba(16,58,88,0.85)');
+    strokeLine(ctx, r.run, 3.6, 'rgba(255,255,255,0.92)');
+  }
+}
+
+// ---- Земля: трава трёх оттенков, поляны, мох, мелкий шум, пучки травы, камешки, цветы ----
+function paintGround(ctx, dr, grass, forestAt) {
+  ctx.fillStyle = '#5d8233';
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  for (let i = 0; i < 700; i++) {                          // крупные светлые и тёмные пятна
+    const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 60 + dr() * 190;
+    const v = grass(x / WORLD_W * 7 + 3, y / WORLD_H * 7 + 3);
+    if (v > 0.5) blob(ctx, x, y, r, '124,166,70', 0.22 + (v - 0.5) * 0.6);
+    else blob(ctx, x, y, r, '63,98,36', 0.2 + (0.5 - v) * 0.6);
+  }
+  for (let i = 0; i < 16; i++) {                           // поляны утоптанной земли с мягкими краями
+    const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 70 + dr() * 70;
     ctx.save(); ctx.translate(x, y); ctx.rotate(dr() * Math.PI); ctx.scale(1, 0.55 + dr() * 0.3);
-    blob(ctx, 0, 0, r, '206,184,120', 0.5); blob(ctx, 0, 0, r * 0.6, '190,160,100', 0.22);
+    blob(ctx, 0, 0, r, '205,175,110', 0.5); blob(ctx, 0, 0, r * 0.6, '186,152,88', 0.25);
     ctx.restore();
   }
   for (let i = 0; i < 300; i++) {                          // пятна мха
     const x = dr() * WORLD_W, y = dr() * WORLD_H;
-    for (let k = 0; k < 3; k++) blob(ctx, x + (dr() - 0.5) * 30, y + (dr() - 0.5) * 30, 14 + dr() * 26, '70,110,40', 0.3);
+    for (let k = 0; k < 3; k++) blob(ctx, x + (dr() - 0.5) * 30, y + (dr() - 0.5) * 30, 14 + dr() * 26, '58,104,40', 0.3);
   }
   // мелкий шум: бесшовный тайл из случайных точек, перевороты скрывают повтор
   const T = 128;
@@ -274,8 +563,8 @@ function paintGround(ctx, dr, grass, forestAt) {
   const ti = tx.createImageData(T, T);
   for (let i = 0; i < T * T; i++) {
     const v = dr(), o = i * 4;
-    if (v < 0.2) { ti.data[o] = 205; ti.data[o + 1] = 215; ti.data[o + 2] = 110; ti.data[o + 3] = 70; }
-    else if (v > 0.78) { ti.data[o] = 55; ti.data[o + 1] = 80; ti.data[o + 2] = 28; ti.data[o + 3] = 80; }
+    if (v < 0.2) { ti.data[o] = 175; ti.data[o + 1] = 205; ti.data[o + 2] = 100; ti.data[o + 3] = 60; }
+    else if (v > 0.78) { ti.data[o] = 40; ti.data[o + 1] = 70; ti.data[o + 2] = 28; ti.data[o + 3] = 80; }
   }
   tx.putImageData(ti, 0, 0);
   const TW = 86;
@@ -288,13 +577,17 @@ function paintGround(ctx, dr, grass, forestAt) {
       ctx.restore();
     }
   }
-  // штрихи травы: два цвета, по одному пути на цвет
-  for (const [col, cnt] of [['rgba(197,213,106,0.6)', 5000], ['rgba(70,98,34,0.55)', 5000]]) {
-    ctx.strokeStyle = col; ctx.lineWidth = 0.9;
+  // пучки травы из трёх травинок: светлые и тёмные, по одному пути на цвет
+  ctx.lineCap = 'round';
+  for (const [col, cnt] of [['rgba(190,216,110,0.7)', 2600], ['rgba(40,72,26,0.75)', 2600]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = 1.1;
     ctx.beginPath();
     for (let i = 0; i < cnt; i++) {
-      const x = dr() * WORLD_W, y = dr() * WORLD_H, h = 3 + dr() * 4, dx = (dr() - 0.5) * 4;
-      ctx.moveTo(x, y); ctx.quadraticCurveTo(x + dx * 0.5, y - h * 0.6, x + dx, y - h);
+      const x = dr() * WORLD_W, y = dr() * WORLD_H, h = 3.5 + dr() * 4;
+      for (let b = -1; b <= 1; b++) {
+        ctx.moveTo(x + b * 1.6, y);
+        ctx.quadraticCurveTo(x + b * 2.6, y - h * 0.6, x + b * 4 + (dr() - 0.5) * 2, y - h);
+      }
     }
     ctx.stroke();
   }
@@ -313,6 +606,75 @@ function paintGround(ctx, dr, grass, forestAt) {
     ctx.fillStyle = FL[Math.floor(dr() * FL.length)];
     ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill();
     ctx.fillStyle = '#e8b830'; ctx.beginPath(); ctx.arc(x, y, 0.55, 0, TAU); ctx.fill();
+  }
+}
+
+// ---- Дороги: грунтовые, между поселениями; широкие, с мягкими краями, колеями и камешками ----
+function offsetLine(pts, d) {
+  return pts.map((p, i) => {
+    const q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)];
+    const dx = q[0] - o[0], dy = q[1] - o[1], l = Math.hypot(dx, dy) || 1;
+    return [p[0] - dy / l * d, p[1] + dx / l * d];
+  });
+}
+
+function paintRoads(ctx, dr, grass, forestAt, isWater, gap) {
+  const towns = [];
+  for (let i = 0; i < 600 && towns.length < 10; i++) {
+    const x = 160 + dr() * (WORLD_W - 320), y = 160 + dr() * (WORLD_H - 320);
+    if (forestAt(x, y) > 0.3 || isWater(x, y) || gap(x, y, 60) < 30) continue;
+    if (towns.some(t => Math.hypot(t[0] - x, t[1] - y) < 320)) continue;
+    towns.push([x, y]);
+  }
+  for (const [x, y] of towns) {                            // площадка у поселения
+    blob(ctx, x, y, 80, '205,172,104', 0.8);
+    blob(ctx, x, y, 46, '222,194,130', 0.5);
+  }
+  const links = [];                                        // каждая новая дорога идёт к ближайшему уже соединённому
+  const joined = [0];
+  while (joined.length < towns.length) {
+    let best = null;
+    for (const a of joined) {
+      for (let b = 0; b < towns.length; b++) {
+        if (joined.includes(b)) continue;
+        const d = Math.hypot(towns[a][0] - towns[b][0], towns[a][1] - towns[b][1]);
+        if (!best || d < best.d) best = { a, b, d };
+      }
+    }
+    links.push(best);
+    joined.push(best.b);
+  }
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const { a, b, d } of links) {
+    const A = towns[a], B = towns[b];
+    const n = Math.max(4, Math.round(d / 22));
+    const nx = -(B[1] - A[1]) / d, ny = (B[0] - A[0]) / d;
+    const amp = 55 * (0.5 + dr()), ph = dr() * 100;
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const off = (grass(t * 5 + ph, ph * 0.3) - 0.5) * 2 * amp * Math.sin(Math.PI * t);
+      pts.push([A[0] + (B[0] - A[0]) * t + nx * off, A[1] + (B[1] - A[1]) * t + ny * off]);
+    }
+    const w = 26 + dr() * 8;
+    strokeLine(ctx, pts, w + 18, 'rgba(120,92,48,0.28)');       // мягкий край
+    strokeLine(ctx, pts, w + 8, 'rgba(150,118,64,0.55)');
+    strokeLine(ctx, pts, w + 2.5, 'rgba(78,56,28,0.6)');        // тёмная кромка
+    strokeLine(ctx, pts, w, '#c9a96b');
+    strokeLine(ctx, pts, w * 0.55, 'rgba(230,208,152,0.7)');    // светлая середина
+    ctx.setLineDash([34, 8]);
+    strokeLine(ctx, offsetLine(pts, w * 0.22), 2, 'rgba(110,80,40,0.65)');   // колеи
+    strokeLine(ctx, offsetLine(pts, -w * 0.22), 2, 'rgba(110,80,40,0.65)');
+    ctx.setLineDash([]);
+    for (let i = 1; i < pts.length - 1; i++) {                  // камешки и комья у обочины
+      if (dr() < 0.55) {
+        const side = dr() < 0.5 ? 1 : -1;
+        const o = offsetLine(pts, side * (w / 2 + 2 + dr() * 5))[i];
+        ctx.fillStyle = dr() < 0.5 ? '#8a7a5a' : '#a49272';
+        ell(ctx, o[0], o[1], 1.6 + dr() * 1.6, 1.2 + dr()); ctx.fill();
+      }
+    }
   }
 }
 
@@ -377,6 +739,11 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
     if (forestAt(x, y) < 0.3) stumps.push({ x, y, r: 9 + rand() * 4 });
   }
 
+  // 3б. вода: геометрия считается заранее и использует отдельный генератор, чтобы не сдвинуть деревья
+  const water = makeWater(rng((seed * 104729 + 31) >>> 0), detail, makeGap(trees, logs, stumps));
+  const gap = makeGap(trees, logs, stumps);
+  const dry = (x, y, r) => !water.isWater(x, y) && !water.isWater(x + r, y) && !water.isWater(x - r, y) && !water.isWater(x, y + r) && !water.isWater(x, y - r);
+
   // 4. текстура местности: всё рисуется один раз; оформление берёт случайные числа из отдельного генератора,
   // поэтому позиции деревьев, брёвен и пней от него не зависят
   const dr = rng((seed * 7919 + 17) >>> 0);
@@ -388,16 +755,18 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.imageSmoothingEnabled = true;
   paintGround(ctx, dr, grass, forestAt);
+  paintRoads(ctx, dr, grass, forestAt, water.isWater, gap);
+  paintWater(ctx, water);
 
   for (let i = 0, n = 0; i < 6000 && n < 700; i++) {      // кусты на опушках и полянах
     const x = dr() * WORLD_W, y = dr() * WORLD_H, f = forestAt(x, y);
-    if (f > 0.55) continue;
+    if (f > 0.55 || !dry(x, y, 8)) continue;
     n++;
     drawBush(ctx, x, y, 5 + dr() * 4, dr);
   }
   for (let i = 0, n = 0; i < 2000 && n < 24; i++) {       // валуны с мхом
     const x = dr() * WORLD_W, y = dr() * WORLD_H;
-    if (forestAt(x, y) > 0.25) continue;
+    if (forestAt(x, y) > 0.25 || !dry(x, y, 14)) continue;
     n++;
     drawBoulder(ctx, x, y, 8 + dr() * 5, dr);
   }
@@ -431,5 +800,5 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
     return best;
   };
 
-  return { canvas, provinces, terrain: { trees, logs, stumps }, provinceAt, seed };
+  return { canvas, provinces, terrain: { trees, logs, stumps }, water: { coast: water.coast, rivers: water.rivers, lakes: water.lakes }, isWater: water.isWater, provinceAt, seed };
 }
