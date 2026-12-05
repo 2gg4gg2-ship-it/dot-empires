@@ -1,17 +1,21 @@
 // Мир на общей карте: здания в любой точке своих земель, отряды точек, поиск пути по суше и дорогам,
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
 import { WORLD_W, WORLD_H } from './map.js';
-import { branchFor, drawBranch } from './roads.js';
+import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
+import { dropBank } from './water.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, stepDay, levelCap,
 } from './economy.js';
 
 const TAU = Math.PI * 2;
-export const BUILD_SPACING = 42;     // минимальное расстояние между зданиями
-export const CAPITAL_CLEAR = 96;     // и до замка столицы
-export const CHECK_R = 24;           // вокруг точки стройки не должно быть воды, дороги или моста
-export const BOT_SPACING = 90;       // бот ставит свои здания не ближе друг к другу
+export const BUILD_SPACING = 13;     // минимальное расстояние между зданиями
+export const CAPITAL_CLEAR = 26;     // и до замка столицы
+export const WATER_CLEAR = 22;       // отступ от реки, озера и моря
+export const ROAD_CLEAR = BUILD_ZONE; // тракт не заходит в круг постройки
+export const PATH_CLEAR = 10;        // новое здание не встаёт поверх чужой тропинки
+export const BOT_SPACING = 15;       // бот ставит свои здания не ближе друг к другу
+export const BOT_RING = [35, 85];    // кольцо деревни вокруг замка
 export const BOT_MAX_BUILDINGS = 7;  // и не больше стольких зданий на страну
 const BOT_BUILD_EVERY = [6, 8];      // бот строит не чаще раза в 6–8 игровых дней
 
@@ -27,7 +31,7 @@ export const count = s => (s.hp > 0 ? Math.max(1, Math.ceil(s.hp / TYPES[s.type]
 const SPEED_K = 1.5;   // карта большая: отряды идут быстрее, чем в тестовом бою
 
 export function createWorld() {
-  return { squads: [], nextSquad: 1, caps: [], baseDirty: false, treesDirty: false };
+  return { squads: [], nextSquad: 1, caps: [], treeBoxes: [] };
 }
 
 // ---------- стройка ----------
@@ -39,8 +43,8 @@ const segDist = (x, y, a, b) => {
 };
 
 // есть ли дорога (а значит и мост: мосты стоят на дорогах) ближе r от точки
-export function nearRoad(map, x, y, r) {
-  for (const rd of map.terrain.roads || []) {
+export function nearRoad(map, x, y, r, list = map.terrain.roads) {
+  for (const rd of list || []) {
     const b = rd.bb;
     if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) continue;
     for (let i = 0; i + 1 < rd.pts.length; i++) if (segDist(x, y, rd.pts[i], rd.pts[i + 1]) <= r) return true;
@@ -53,8 +57,9 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (x < 24 || y < 24 || x > WORLD_W - 24 || y > WORLD_H - 24) return { ok: false, reason: 'За краем карты' };
   const nav = map.nav, cell = nav.cellOf(x, y);
   if (!nav.inMain(x, y)) return { ok: false, reason: 'Здесь вода или берег' };
-  if (nav.river[cell] || map.geo.water.nearWater(x, y, CHECK_R)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
-  if (nearRoad(map, x, y, CHECK_R)) return { ok: false, reason: 'Рядом дорога или мост' };
+  if (nav.river[cell] || map.geo.water.nearWater(x, y, WATER_CLEAR)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
+  if (nearRoad(map, x, y, ROAD_CLEAR)) return { ok: false, reason: 'Рядом дорога или мост' };
+  if (nearRoad(map, x, y, PATH_CLEAR, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит тропинка' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
   for (const c of W.caps) if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к столице' };
   for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
@@ -67,30 +72,30 @@ function clearGround(map, W, x, y) {
   let removed = 0;
   for (let i = trees.length - 1; i >= 0; i--) {
     const t = trees[i];
-    if (Math.hypot(t.x - x, t.y - y) < 45 + (t.r || 10) * 0.5) { trees.splice(i, 1); removed++; }
+    if (Math.hypot(t.x - x, t.y - y) < 10 + (t.r || 4) * 0.5) { trees.splice(i, 1); removed++; }
   }
   for (const key of ['logs', 'stumps']) {
     const arr = map.terrain[key];
-    for (let i = arr.length - 1; i >= 0; i--) if (Math.hypot(arr[i].x - x, arr[i].y - y) < 52) arr.splice(i, 1);
+    for (let i = arr.length - 1; i >= 0; i--) if (Math.hypot(arr[i].x - x, arr[i].y - y) < 11) arr.splice(i, 1);
   }
-  const c = map.ctx;
-  c.save();
-  const g = c.createRadialGradient(x, y, 8, x, y, 54);
-  g.addColorStop(0, 'rgba(150,122,74,0.96)');
-  g.addColorStop(0.62, 'rgba(136,114,66,0.86)');
-  g.addColorStop(1, 'rgba(126,128,64,0)');
-  c.fillStyle = g;
-  c.beginPath(); c.ellipse(x, y, 56, 50, 0, 0, TAU); c.fill();
-  let a = (Math.round(x * 31 + y * 17) >>> 0) || 1;
-  const r = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
-  for (let i = 0; i < 46; i++) {
-    const ang = r() * TAU, d = Math.sqrt(r()) * 44;
-    c.fillStyle = r() > 0.5 ? 'rgba(104,82,46,0.45)' : 'rgba(196,170,114,0.4)';
-    c.beginPath(); c.arc(x + Math.cos(ang) * d, y + Math.sin(ang) * d * 0.9, 0.8 + r() * 1.6, 0, TAU); c.fill();
-  }
-  c.restore();
-  W.baseDirty = true;
-  if (removed) W.treesDirty = true;
+  map.paint([x - 12, y - 12, x + 12, y + 12], c => {
+    c.save(); c.translate(x, y); c.scale(0.2, 0.2);
+    const g = c.createRadialGradient(0, 0, 8, 0, 0, 54);
+    g.addColorStop(0, 'rgba(150,122,74,0.96)');
+    g.addColorStop(0.62, 'rgba(136,114,66,0.86)');
+    g.addColorStop(1, 'rgba(126,128,64,0)');
+    c.fillStyle = g;
+    c.beginPath(); c.ellipse(0, 0, 56, 50, 0, 0, TAU); c.fill();
+    let a = (Math.round(x * 31 + y * 17) >>> 0) || 1;
+    const r = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
+    for (let i = 0; i < 46; i++) {
+      const ang = r() * TAU, d = Math.sqrt(r()) * 44;
+      c.fillStyle = r() > 0.5 ? 'rgba(104,82,46,0.45)' : 'rgba(196,170,114,0.4)';
+      c.beginPath(); c.arc(Math.cos(ang) * d, Math.sin(ang) * d * 0.9, 0.8 + r() * 1.6, 0, TAU); c.fill();
+    }
+    c.restore();
+  });
+  if (removed) W.treeBoxes.push([x - 20, y - 20, x + 20, y + 20]);
 }
 
 export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
@@ -100,8 +105,20 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
   if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
   const b = addBuilding(econ, kind, x, y);
   clearGround(map, W, x, y);
-  const to = branchFor(map.terrain.roads || [], x, y);       // ответвление от главного тракта к постройке
-  if (to) drawBranch(map.ctx, [x, y], to);
+  const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
+  const path = planBranch(map.terrain, [x, y], W.caps.map(c => [c.x, c.y]), others, map.geo);
+  if (path) {
+    map.terrain.paths.push(path);
+    const trees = map.terrain.trees;                        // тропинка не прячется под кронами
+    for (let i = trees.length - 1; i >= 0; i--) {
+      const q = trees[i];
+      if (q.x < path.bb[0] - TREE_GAP || q.x > path.bb[2] + TREE_GAP || q.y < path.bb[1] - TREE_GAP || q.y > path.bb[3] + TREE_GAP) continue;
+      if (path.pts.some(p => Math.hypot(p[0] - q.x, p[1] - q.y) < TREE_GAP)) trees.splice(i, 1);
+    }
+    W.treeBoxes.push([path.bb[0] - 20, path.bb[1] - 20, path.bb[2] + 20, path.bb[3] + 20]);
+    map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
+    dropBank(map, [path], 2.5);
+  }
   return { ok: true, b };
 }
 
@@ -199,9 +216,9 @@ export function hireSquad(map, econs, W, owner, type, hubId = 0) {
   const hub = hubs.find(b => b.id === hubId) || hubs.sort((a, b) => Math.hypot(a.x - cap.x, a.y - cap.y) - Math.hypot(b.x - cap.x, b.y - cap.y))[0];
   pay(econ, T.cost);
   const nav = map.nav, seed = W.nextSquad * 97;
-  let x = hub.x, y = hub.y + 34;
+  let x = hub.x, y = hub.y + 12;
   for (let k = 0; k < 16; k++) {
-    const a = seed + k * 2.4, r = 40 + (k % 4) * 8;
+    const a = seed + k * 2.4, r = 12 + (k % 4) * 3;
     const px = hub.x + Math.cos(a) * r, py = hub.y + Math.sin(a) * r;
     if (passableAt(nav, px, py)) { x = px; y = py; break; }
   }
@@ -214,7 +231,7 @@ export function hireSquad(map, econs, W, owner, type, hubId = 0) {
 export function orderMove(map, W, squads, x, y) {
   let ok = 0;
   squads.forEach((s, i) => {
-    const ring = i ? 22 * Math.sqrt(i) : 0, a = i * 2.4;
+    const ring = i ? 10 * Math.sqrt(i) : 0, a = i * 2.4;
     const tx = x + Math.cos(a) * ring, ty = y + Math.sin(a) * ring;
     const p = findPath(map.nav, s.x, s.y, tx, ty);
     if (p) { s.path = p; s.pi = 0; s.dest = { x: p[p.length - 1][0], y: p[p.length - 1][1] }; ok++; }
@@ -280,9 +297,9 @@ const wantOf = (kind, day) => ({ farm: 1 + (day > 6) + (day > 18), sawmill: 1 + 
 export function botBuildSpot(map, st, econs, W, owner, rand) {
   const cap = W.caps[owner], mine = econs[owner].buildings;
   for (let t = 0; t < 70; t++) {
-    const a = rand() * TAU, r = 100 + rand() * (150 + Math.min(150, mine.length * 14));
+    const a = rand() * TAU, r = BOT_RING[0] + rand() * (BOT_RING[1] - BOT_RING[0]);
     const x = cap.x + Math.cos(a) * r, y = cap.y + Math.sin(a) * r;
-    if (mine.some(b => Math.hypot(b.x - x, b.y - y) < BOT_SPACING)) continue;      // свои здания не ближе 90 px
+    if (mine.some(b => Math.hypot(b.x - x, b.y - y) < BOT_SPACING)) continue;      // свои здания не вплотную
     if (placeCheck(map, st, econs, W, owner, x, y).ok) return [x, y];
   }
   return null;

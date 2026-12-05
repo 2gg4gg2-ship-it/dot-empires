@@ -1,25 +1,31 @@
-// Дороги между столицами: остовное дерево + 2–3 перекрёстных звена, поиск пути в обход воды,
-// сплайн Катмулла–Рома с лёгким шумом, деревянные мосты через реки. Узкий грунтовый тракт.
+// Дороги между столицами: остовное дерево + 2–3 перекрёстных звена. Маршруты A* сливаются в общий граф
+// трактов, граф сглаживается целиком (релаксация + Чайкин) и рисуется в два прохода, поэтому на развилках нет швов.
 import { strokeLine } from './water.js';
 
 const CELL = 8;
-export const ROAD_W = 9;
+const ROAD_COST = 0.25;          // по уже проложенному тракту идти дёшево: дороги сливаются
+export const BRIDGE_GAP = 140;   // ближе этого второй мост через ту же реку не строится
+export const CASTLE_WATER = 55; // отступ центра замка от любой воды
+export const ROAD_W = 2.4;
+const RS = ROAD_W / 9;          // масштаб мелких деталей дороги
 
 export function makeNav(W, land, water) {
-  const n = W / CELL, pass = new Uint8Array(n * n), river = new Uint8Array(n * n);
+  const n = W / CELL, pass = new Uint8Array(n * n), river = new Uint8Array(n * n), wet = new Uint8Array(n * n);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const x = (i + 0.5) * CELL, y = (j + 0.5) * CELL;
       pass[j * n + i] = land.dist(x, y) < -9 && !water.nearLake(x, y, 10) ? 1 : 0;
     }
   }
-  for (const rv of water.rivers) {
+  for (const [ri, rv] of water.rivers.entries()) {
     rv.pts.forEach((p, k) => {
       const r = rv.w[k] + 5;
       for (let y = p[1] - r; y <= p[1] + r; y += CELL / 2) {
         for (let x = p[0] - r; x <= p[0] + r; x += CELL / 2) {
           const i = (x / CELL) | 0, j = (y / CELL) | 0;
-          if (i >= 0 && j >= 0 && i < n && j < n) river[j * n + i] = 1;
+          if (i < 0 || j < 0 || i >= n || j >= n) continue;
+          river[j * n + i] = 1;
+          if (Math.hypot((i + 0.5) * CELL - p[0], (j + 0.5) * CELL - p[1]) <= Math.max(6.5, rv.w[k] + 3)) wet[j * n + i] = ri + 1;   // само русло
         }
       }
     });
@@ -40,9 +46,9 @@ export function makeNav(W, land, water) {
     if (list.length > size) { size = list.length; main = id; }
   }
   const cellOf = (x, y) => Math.min(n - 1, Math.max(0, (y / CELL) | 0)) * n + Math.min(n - 1, Math.max(0, (x / CELL) | 0));
-  const canSettle = (x, y) => comp[cellOf(x, y)] === main && land.dist(x, y) < -24 && !water.nearWater(x, y, 16);
+  const canSettle = (x, y) => comp[cellOf(x, y)] === main && !water.nearWater(x, y, CASTLE_WATER);   // море, реки и озёра
   const inMain = (x, y) => comp[cellOf(x, y)] === main;   // клетка главного материка
-  return { n, pass, river, cellOf, canSettle, inMain, road: new Uint8Array(n * n) };
+  return { n, pass, river, wet, cellOf, canSettle, inMain, road: new Uint8Array(n * n) };
 }
 
 function astar(nav, from, to, cost) {
@@ -79,25 +85,14 @@ function astar(nav, from, to, cost) {
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
       const i = x + a, j = y + b, q = j * n + i;
       if ((!a && !b) || i < 0 || j < 0 || i >= n || j >= n || !nav.pass[q]) continue;
+      if (a && b && nav.wet[y * n + i] && nav.wet[j * n + x]) continue;      // не проскакивать реку по диагонали
       const v = g[c] + Math.hypot(a, b) * cost(q, i, j);
-      if (v < g[q]) { g[q] = v; prev[q] = c; push([v + Math.hypot(i - tx, j - ty) * 0.6, q]); }
+      if (v < g[q]) { g[q] = v; prev[q] = c; push([v + Math.hypot(i - tx, j - ty) * ROAD_COST, q]); }
     }
   }
   if (!Number.isFinite(g[to])) return null;
   const out = [to];
   while (out[0] !== from) out.unshift(prev[out[0]]);
-  return out;
-}
-
-const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
-function spline(P) {
-  const out = [];
-  for (let i = 0; i + 1 < P.length; i++) {
-    const a = P[Math.max(0, i - 1)], b = P[i], c = P[i + 1], d = P[Math.min(P.length - 1, i + 2)];
-    const m = Math.max(2, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / 6));
-    for (let k = 0; k < m; k++) out.push([cr(a[0], b[0], c[0], d[0], k / m), cr(a[1], b[1], c[1], d[1], k / m)]);
-  }
-  out.push(P[P.length - 1]);
   return out;
 }
 
@@ -129,7 +124,7 @@ function bridgesOf(pts, rivers) {
     const diff = Math.atan2(Math.sin(ang - nrm), Math.cos(ang - nrm));
     ang = nrm + Math.max(-0.35, Math.min(0.35, diff));
     const span = Math.hypot(pts[run[run.length - 1].i][0] - pts[run[0].i][0], pts[run[run.length - 1].i][1] - pts[run[0].i][1]);
-    out.push({ x: pts[i][0], y: pts[i][1], ang, ri: m.hit.r, len: Math.max(m.hit.hw + 10, Math.min(30, span / 2 + 6)) });
+    out.push({ x: pts[i][0], y: pts[i][1], ang, ri: m.hit.r, len: Math.max(m.hit.hw + 3, Math.min(30, span / 2 + 2)) });
     run = [];
   };
   pts.forEach((p, i) => { const hit = riverHit(rivers, p); if (hit) run.push({ i, hit }); else flush(); });
@@ -137,9 +132,101 @@ function bridgesOf(pts, rivers) {
   return out;
 }
 
-// дорога начинается и кончается у внешнего конца деревянного моста замка (под центром замка ей не место)
-const GATE = 66;
-const gateOf = c => [c[0], c[1] + GATE];
+// ---------- замки и постройки как препятствия ----------
+const CASTLE_HALF = 12.7;                 // от центра замка до частокола (замок ур. 1)
+const BRIDGE_END = 13.4;                  // внешний край деревянного моста у южных ворот (под самым настилом)
+export const CASTLE_ZONE = CASTLE_HALF + 12;   // запретный прямоугольник: частокол + 12 px
+export const EXIT_LEN = 18;               // прямой выход из ворот строго вниз
+export const ROAD_WIDE = 18;             // тракты держатся от стен ещё дальше (кроме южного выхода)
+export const TREE_GAP = 14;              // деревья не ближе этого к полотну
+export const BUILD_ZONE = 18;             // круг-препятствие вокруг постройки
+export const PAD = { rx: 8.2, ry: 5.8, dy: 1.2 };   // земляная площадка постройки
+
+export const gateOf = c => [c[0], c[1] + BRIDGE_END];
+export const exitOf = c => [c[0], c[1] + BRIDGE_END + EXIT_LEN];
+export const inCastleZone = (c, x, y, grow = 0) => Math.abs(x - c[0]) < CASTLE_ZONE + grow && Math.abs(y - c[1]) < CASTLE_ZONE + grow;
+
+// выталкивает точку из запретного прямоугольника замка на ближайшую сторону
+function pushOut(p, caps) {
+  for (const c of caps) {
+    if (!inCastleZone(c, p[0], p[1])) continue;
+    const dx = p[0] - c[0], dy = p[1] - c[1], Z = CASTLE_ZONE + 0.3;
+    if (Math.abs(dx) > Math.abs(dy)) return [c[0] + Math.sign(dx || 1) * Z, p[1]];
+    return [p[0], c[1] + Math.sign(dy || 1) * Z];
+  }
+  return p;
+}
+// точки ломаной не дальше step друг от друга
+function resample(pts, step) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+  }
+  return out;
+}
+const straight = c => resample([gateOf(c), exitOf(c)], 3);
+
+// зона, куда не заходят тракты: сверху и с боков шире, снизу — до конца прямого выхода из ворот
+const SIDE = CASTLE_ZONE + ROAD_WIDE, SOUTH = BRIDGE_END + EXIT_LEN - 0.5;
+const CORNER = 22;                          // углы зоны скруглены, чтобы тракт огибал замок дугой
+const MIDY = (SOUTH - SIDE) / 2, HALFH = (SOUTH + SIDE) / 2;
+// расстояние до границы зоны (меньше нуля — внутри) и направление наружу
+function zoneGap(c, x, y) {
+  const dx = x - c[0], dy = y - c[1] - MIDY, qx = Math.abs(dx) - (SIDE - CORNER), qy = Math.abs(dy) - (HALFH - CORNER);
+  if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy); return [l - CORNER, Math.sign(dx) * qx / l, Math.sign(dy) * qy / l]; }
+  return qx > qy ? [qx - CORNER, Math.sign(dx || 1), 0] : [qy - CORNER, 0, Math.sign(dy || 1)];
+}
+export const inRoadZone = (c, x, y, grow = 0) => zoneGap(c, x, y)[0] < grow;
+function pushRoad(p, caps) {
+  for (const c of caps) {
+    const [d, nx, ny] = zoneGap(c, p[0], p[1]);
+    if (d < 0) return [p[0] + nx * (0.3 - d), p[1] + ny * (0.3 - d)];
+  }
+  return p;
+}
+// скругление углов (Чайкин), первая и последняя точки остаются на месте
+function chaikin(line, times = 2) {
+  for (let k = 0; k < times; k++) {
+    if (line.length < 3) break;
+    const out = [line[0]];
+    for (let i = 0; i + 1 < line.length; i++) {
+      const p = line[i], q = line[i + 1];
+      if (i) out.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25]);
+      if (i + 2 < line.length) out.push([p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]);
+    }
+    out.push(line[line.length - 1]);
+    line = out;
+  }
+  return line;
+}
+const boundsOf = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+
+// кратчайшая цепочка узлов по графу трактов
+function walk(adj, pos, from, to) {
+  const g = new Map([[from, 0]]), prev = new Map(), open = new Set([from]), done = new Set();
+  while (open.size) {
+    let c = null;
+    for (const k of open) if (c === null || g.get(k) < g.get(c)) c = k;
+    if (c === to) break;
+    open.delete(c); done.add(c);
+    for (const q of adj.get(c)) {
+      if (done.has(q)) continue;
+      const v = g.get(c) + Math.hypot(pos.get(q)[0] - pos.get(c)[0], pos.get(q)[1] - pos.get(c)[1]);
+      if (!g.has(q) || v < g.get(q)) { g.set(q, v); prev.set(q, c); open.add(q); }
+    }
+  }
+  if (!g.has(to)) return null;
+  const out = [to];
+  while (out[0] !== from) out.unshift(prev.get(out[0]));
+  return out;
+}
+const link = (adj, a, b) => {
+  if (a === b) return;
+  if (!adj.has(a)) adj.set(a, new Set());
+  if (!adj.has(b)) adj.set(b, new Set());
+  adj.get(a).add(b); adj.get(b).add(a);
+};
 
 export function planRoads(nav, caps, { land, water, noise, forestAt }) {
   const d = (a, b) => Math.hypot(caps[a][0] - caps[b][0], caps[a][1] - caps[b][1]);
@@ -159,36 +246,119 @@ export function planRoads(nav, caps, { land, water, noise, forestAt }) {
   rest.sort((p, q) => d(...p) - d(...q));
   links.push(...rest.slice(0, caps.length > 6 ? 3 : 2));   // перекрёстные тракты
 
-  const roads = [];
+  // 1. маршруты A*: проложенное дёшево, рядом с проложенным дорого (иначе тракты идут впритык), второй мост рядом запрещён
+  nav.road.fill(0);
+  const { n } = nav, beside = new Uint8Array(n * n), crossings = [], pos = new Map(), adj = new Map(), alias = new Map(), found = [];
+  const cellXY = q => [(q % n + 0.5) * CELL, ((q / n | 0) + 0.5) * CELL];
+  const stems = caps.map((c, i) => {                       // прямой выход вниз: фиксированные узлы у каждого замка
+    const E = exitOf(c), keys = ['e' + i];
+    pos.set('e' + i, E);
+    for (const [name, dy] of [['m', 8], ['n', 16]]) {
+      const p = [E[0], E[1] + dy], q = nav.cellOf(...p);
+      if (!nav.pass[q] || nav.wet[q]) break;
+      pos.set(name + i, p); keys.push(name + i); alias.set(q, name + i);
+    }
+    return keys;
+  });
   for (const [a, b] of links) {
-    const path = astar(nav, nav.cellOf(...caps[a]), nav.cellOf(...caps[b]), (q, i, j) => {
-      const x = i * CELL, y = j * CELL;
-      let c = 1 + 2.2 * noise(x / 70, y / 70) + 0.4 * forestAt(x, y);
+    const A = pos.get(stems[a].at(-1)), B = pos.get(stems[b].at(-1));
+    const path = astar(nav, nav.cellOf(...A), nav.cellOf(...B), (q, i, j) => {
+      const x = (i + 0.5) * CELL, y = (j + 0.5) * CELL;
+      if (caps.some(k => inRoadZone(k, x, y, 2))) return 400;                 // замок объезжаем стороной
+      if (nav.road[q]) return ROAD_COST;
+      let c = 1 + 1.4 * noise(x / 70, y / 70) + 0.4 * forestAt(x, y);
       if (land.dist(x, y) > -30) c += 1.5;
-      if (nav.river[q]) c += 9;
-      return nav.road[q] ? 0.6 : c;
+      if (beside[q]) c += 2.2;
+      if (nav.river[q]) c += 2;
+      const r = nav.wet[q];
+      if (r) c += crossings.some(o => o[2] === r && Math.hypot(o[0] - x, o[1] - y) < BRIDGE_GAP) ? 600 : 9;
+      return c;
     });
     if (!path) continue;
-    for (const q of path) nav.road[q] = 1;
-    const cellXY = q => [(q % nav.n + 0.5) * CELL, ((q / nav.n | 0) + 0.5) * CELL];
-    const inner = path.filter(q => { const [x, y] = cellXY(q); return Math.hypot(x - caps[a][0], y - caps[a][1]) > 84 && Math.hypot(x - caps[b][0], y - caps[b][1]) > 84; });
-    let pts = null;
-    for (const [every, jit] of [[7, 9], [5, 4], [3, 0], [1, 0]]) {
-      const ctrl = [gateOf(caps[a])];
-      for (let k = every; k < inner.length - every / 2; k += every) {
-        const x = (inner[k] % nav.n + 0.5) * CELL, y = (((inner[k] / nav.n) | 0) + 0.5) * CELL;
-        ctrl.push([x + (noise(x / 23, y / 23) - 0.5) * 2 * jit, y + (noise(y / 23 + 9, x / 23) - 0.5) * 2 * jit]);
-      }
-      ctrl.push(gateOf(caps[b]));
-      pts = spline(ctrl);
-      if (pts.every(p => land.dist(p[0], p[1]) < -2 && !water.nearLake(p[0], p[1], 2))) break;
-    }
-    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    roads.push({
-      a, b, pts, w: ROAD_W, hw: 8, bridges: bridgesOf(pts, water.rivers),
-      bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+    const keys = path.slice(1, -1).map(q => {
+      if (alias.has(q)) return alias.get(q);
+      pos.set(q, cellXY(q));
+      return q;
     });
+    const full = [...stems[a], ...keys, ...[...stems[b]].reverse()];
+    for (let i = 1; i < full.length; i++) link(adj, full[i - 1], full[i]);
+    for (const q of path) {
+      if (nav.wet[q] && !nav.road[q]) crossings.push([...cellXY(q), nav.wet[q]]);
+      nav.road[q] = 1;
+      for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const k = q + dj * n + di; if (k >= 0 && k < n * n) beside[k] = 1; }
+    }
+    found.push([a, b]);
   }
+
+  // 2. граф: убираем треугольники из соседних диагоналей и всё, по чему не идёт ни один кратчайший маршрут
+  const len = (a, b) => Math.hypot(pos.get(a)[0] - pos.get(b)[0], pos.get(a)[1] - pos.get(b)[1]);
+  for (const [a, set] of adj) for (const b of [...set]) {
+    if ([...set].some(c => c !== b && adj.get(b).has(c) && len(a, b) > len(a, c) && len(a, b) > len(b, c))) { set.delete(b); adj.get(b).delete(a); }
+  }
+  const net = new Map(), routes = [];
+  for (const [a, b] of found) {
+    const r = walk(adj, pos, 'e' + a, 'e' + b);
+    if (!r) continue;
+    for (let i = 1; i < r.length; i++) link(net, r[i - 1], r[i]);
+    routes.push({ a, b, keys: r });
+  }
+
+  // 3. релаксация всего графа разом: лесенка сетки и прямые углы превращаются в плавные дуги
+  const wetHome = new Map([...net.keys()].map(k => [k, nav.wet[nav.cellOf(...pos.get(k))]]));
+  const ok = (k, p) => land.dist(p[0], p[1]) < -3 && !water.nearLake(p[0], p[1], 3) && (wetHome.get(k) || !nav.wet[nav.cellOf(...p)]);
+  for (let it = 0; it < 14; it++) {
+    for (const [k, set] of net) {
+      if (typeof k === 'string' && k[0] === 'e') continue;
+      const p = pos.get(k);
+      let x = 0, y = 0;
+      for (const q of set) { x += pos.get(q)[0]; y += pos.get(q)[1]; }
+      const next = pushRoad([(p[0] + x / set.size) / 2, (p[1] + y / set.size) / 2], caps);
+      if (ok(k, next)) pos.set(k, next);
+    }
+  }
+
+  // 4. цепочки между развилками: каждый участок существует в единственном экземпляре
+  const chains = [], seg = new Map();
+  const ek = (a, b) => a + '>' + b;
+  for (const [s, set] of net) {
+    if (set.size === 2) continue;
+    for (const first of set) {
+      if (seg.has(ek(s, first))) continue;
+      const keys = [s, first];
+      while (net.get(keys.at(-1)).size === 2) keys.push([...net.get(keys.at(-1))].find(q => q !== keys.at(-2)));
+      const pts = resample(chaikin(keys.map(k => pos.get(k))).map(p => pushRoad(p, caps)), 3).map(p => pushRoad(p, caps));
+      for (let it = 0; it < 40; it++) {                        // разглаживаем мелкие ступеньки; концы участка на месте
+        for (let i = 1; i + 1 < pts.length; i++) {
+          const next = pushRoad([(pts[i - 1][0] + 2 * pts[i][0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * pts[i][1] + pts[i + 1][1]) / 4], caps);
+          if (land.dist(next[0], next[1]) < -3 && !water.nearLake(next[0], next[1], 3)) pts[i] = next;
+        }
+      }
+      const chain = { pts, w: ROAD_W, bb: boundsOf(pts) };
+      chains.push(chain);
+      for (let i = 1; i < keys.length; i++) {
+        seg.set(ek(keys[i - 1], keys[i]), { chain, fwd: true, first: i === 1 });
+        seg.set(ek(keys[i], keys[i - 1]), { chain, fwd: false, first: i === keys.length - 1 });
+      }
+    }
+  }
+
+  const roads = routes.map(({ a, b, keys }) => {
+    const pts = straight(caps[a]);
+    for (let i = 1; i < keys.length; i++) {
+      const s = seg.get(ek(keys[i - 1], keys[i]));
+      if (s.first) pts.push(...(s.fwd ? s.chain.pts : [...s.chain.pts].reverse()).slice(1));
+    }
+    pts.push(...straight(caps[b]).reverse().slice(1));
+    return { a, b, pts, w: ROAD_W, hw: 2.4, bridges: [], bb: boundsOf(pts) };
+  });
+  const lines = [...chains, ...[...new Set(roads.flatMap(r => [r.a, r.b]))].map(i => { const pts = straight(caps[i]); return { pts, w: ROAD_W, bb: boundsOf(pts) }; })];
+  nav.road.fill(0);
+  for (const l of lines) {
+    l.bridges = bridgesOf(l.pts, water.rivers);
+    for (const p of resample(l.pts, 3)) nav.road[nav.cellOf(p[0], p[1])] = 1;
+  }
+  for (const r of roads) r.bridges = bridgesOf(r.pts, water.rivers);
+  roads.lines = lines;
   return roads;
 }
 
@@ -198,60 +368,174 @@ const offset = (pts, d) => pts.map((p, i) => {
   return [p[0] - dy / l * d, p[1] + dx / l * d];
 });
 
+const EDGE = [[2.1, 'rgba(40,34,20,0.30)'], [1.55, 'rgba(40,30,18,0.5)'], [1.18, '#2b2014']];
+const FILL = [[1, '#4a3b2a'], [0.74, '#54432f'], [0.4, '#5c4a34']];
+// проход 1: только тёмные обводки всех линий
+function drawEdges(ctx, lines) {
+  for (const [k, col] of EDGE) for (const l of lines) strokeLine(ctx, l.pts, l.w * k, col);
+}
+// проход 2: заливка всех линий, затем колеи. Цвета непрозрачные, поэтому участок можно перерисовывать повторно
+function drawFills(ctx, lines) {
+  for (const [k, col] of FILL) for (const l of lines) strokeLine(ctx, l.pts, l.w * k, col);
+  for (const l of lines) {
+    const pts = l.at ? l.pts.slice(0, -2) : l.pts;             // колея тропинки не пересекает тракт
+    if (pts.length > 1) for (const s of [-1, 1]) strokeLine(ctx, offset(pts, s * l.w * 0.23), (l.at ? 0.8 : 0.9) * RS, '#2d2216');
+  }
+  for (const l of lines) if (l.at) yardFade(ctx, l);
+}
+// конец тропинки у постройки растворяется в земле двора
+function yardFade(ctx, l) {
+  let k = 1, d = 0;
+  while (k < l.pts.length - 1 && d < 9) { d += Math.hypot(l.pts[k][0] - l.pts[k - 1][0], l.pts[k][1] - l.pts[k - 1][1]); k++; }
+  const a = l.pts[0], b = l.pts[k - 1];
+  for (const [wk, al] of [[2.3, 0.45], [1.3, 0.75]]) {
+    const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
+    g.addColorStop(0, `rgba(138,114,68,${al})`); g.addColorStop(0.35, `rgba(134,110,66,${al * 0.8})`); g.addColorStop(1, 'rgba(126,104,62,0)');
+    strokeLine(ctx, l.pts.slice(0, k), l.w * wk, g);
+  }
+}
+
 export function drawRoads(ctx, roads, rand) {
   ctx.lineCap = ctx.lineJoin = 'round';
-  // слои идут сразу по всем дорогам, поэтому слияния и развилки без швов
-  for (const [k, col] of [[2.1, 'rgba(40,34,20,0.30)'], [1.55, 'rgba(40,30,18,0.5)'], [1.18, '#2b2014'], [1, '#4a3b2a'], [0.74, '#54432f'], [0.4, '#5c4a34']]) {
-    for (const r of roads) strokeLine(ctx, r.pts, r.w * k, col);
-  }
-  for (const r of roads) {
-    for (const s of [-1, 1]) strokeLine(ctx, offset(r.pts, s * r.w * 0.23), 0.9, 'rgba(24,16,10,0.75)');   // колеи
+  const lines = roads.lines;
+  drawEdges(ctx, lines);
+  drawFills(ctx, lines);
+  for (const r of lines) {
     r.pts.forEach((p, i) => {
       if (i % 2) return;
       const x = p[0] + (rand() - 0.5) * r.w * 0.8, y = p[1] + (rand() - 0.5) * r.w * 0.8;
       ctx.fillStyle = rand() < 0.5 ? '#6a6658' : '#3e3424';
-      ctx.beginPath(); ctx.arc(x, y, 0.5 + rand() * 0.8, 0, 7); ctx.fill();
-      if (rand() < 0.7) {                                    // трава, наползающая на обочину
-        const side = rand() < 0.5 ? -1 : 1, q = offset(r.pts.slice(Math.max(0, i - 1), i + 2), side * r.w * 0.66)[i ? 1 : 0];
-        ctx.strokeStyle = rand() < 0.5 ? '#243a18' : '#3a5026'; ctx.lineWidth = 0.9;
-        ctx.beginPath(); ctx.moveTo(q[0] - 2, q[1] - 2.5); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0] + 2, q[1] - 3); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, (0.5 + rand() * 0.8) * RS, 0, 7); ctx.fill();
+      if (rand() < 0.35) {                                    // трава на обочине
+        const side = rand() < 0.5 ? -1 : 1, q = offset(r.pts.slice(Math.max(0, i - 1), i + 2), side * r.w * 0.85)[i ? 1 : 0];
+        ctx.strokeStyle = rand() < 0.5 ? '#243a18' : '#3a5026'; ctx.lineWidth = 0.9 * RS;
+        ctx.beginPath(); ctx.moveTo(q[0] - 2 * RS, q[1] - 2.5 * RS); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0] + 2 * RS, q[1] - 3 * RS); ctx.stroke();
       }
     });
   }
+  drawBridges(ctx, lines.flatMap(r => r.bridges), ROAD_W);
+}
+
+function drawBridges(ctx, list, w) {
   const drawn = [];
-  for (const r of roads) for (const b of r.bridges) {
-    if (drawn.some(o => o.ri === b.ri && Math.hypot(o.x - b.x, o.y - b.y) < 28)) continue;
+  for (const b of list) {
+    if (drawn.some(o => o.ri === b.ri && Math.hypot(o.x - b.x, o.y - b.y) < 20)) continue;
     drawn.push(b);
-    const L = b.len, h = r.w / 2 + 2.5;
+    const L = b.len, h = w / 2 + 0.8;
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(b.ang);
-    ctx.fillStyle = 'rgba(8,30,50,0.4)'; ctx.fillRect(-L, -h + 3, L * 2, h * 2 + 1);
+    ctx.fillStyle = 'rgba(6,20,28,0.45)'; ctx.fillRect(-L, -h + 0.9, L * 2, h * 2 + 0.3);
     ctx.fillStyle = '#1e130a'; ctx.fillRect(-L, -h, L * 2, h * 2);
-    for (let x = -L + 0.6, k = 0; x < L - 2; x += 3.4, k++) { ctx.fillStyle = k % 2 ? '#523825' : '#3E2A1C'; ctx.fillRect(x, -h + 1, 2.7, h * 2 - 2); }
+    for (let x = -L + 0.2, k = 0; x < L - 0.7; x += 1.2, k++) { ctx.fillStyle = k % 2 ? '#6a4a30' : '#523825'; ctx.fillRect(x, -h + 0.3, 0.95, h * 2 - 0.6); }
     for (const s of [-1, 1]) {
-      ctx.fillStyle = '#5c3f20'; ctx.fillRect(-L - 1, s * h - 1, L * 2 + 2, 2);
+      ctx.fillStyle = '#7a5530'; ctx.fillRect(-L - 0.3, s * h - 0.3, L * 2 + 0.6, 0.6);
       ctx.fillStyle = '#2f1f0e';
-      for (let x = -L; x <= L + 0.1; x += L / 2) ctx.fillRect(x - 1.4, s * h - 1.8, 2.8, 3.6);
+      for (let x = -L; x <= L + 0.1; x += L / 2) ctx.fillRect(x - 0.45, s * h - 0.6, 0.9, 1.2);
     }
     ctx.restore();
   }
 }
 
-// ответвление к новой постройке: ближайшая точка любой дороги, путь с лёгким изгибом (детерминированный по координатам)
-export function branchFor(roads, x, y) {
-  let best = null, bd = Infinity;
-  for (const r of roads) for (const p of r.pts) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = p; } }
-  return bd > 26 && bd < 900 ? best : null;
+// ---------- тропинка к постройке ----------
+// Поиск по мелкой сетке от постройки до ближайшей точки сети дорог и тропинок. Замки и чужие постройки обходятся,
+// тропинка кончается у края земляной площадки. Возвращает { pts, bridges, bb } или null.
+const FINE = 3, REACH = 170;
+const PAD_IN = 4.5;      // тропинка заходит внутрь площадки, под постройку
+
+export function planBranch({ roads, paths }, from, caps, others, { land, water }) {
+  const [bx, by] = from, n = Math.ceil(REACH * 2 / FINE), ox = bx - REACH, oy = by - REACH;
+  const at = i => [ox + (i % n + 0.5) * FINE, oy + (((i / n) | 0) + 0.5) * FINE];
+  const cellOf = (x, y) => { const i = Math.floor((x - ox) / FINE), j = Math.floor((y - oy) / FINE); return i < 0 || j < 0 || i >= n || j >= n ? -1 : j * n + i; };
+  const goal = new Map();
+  for (const r of [...roads, ...paths]) for (const p of r.pts) {
+    const c = cellOf(p[0], p[1]);
+    if (c >= 0 && !caps.some(k => inCastleZone(k, p[0], p[1], -0.5))) goal.set(c, p);
+  }
+  if (!goal.size) return null;
+  const bridges = [...(roads.lines || []), ...paths].flatMap(l => l.bridges);
+  const deck = new Set();                                     // клетки уже проложенной сети: по ним можно и через реку
+  for (const r of [...roads, ...paths]) for (const p of resample(r.pts, 2)) { const c = cellOf(p[0], p[1]); if (c >= 0) deck.add(c); }
+  for (const zone of [BUILD_ZONE, 13, 10]) {                  // тесная деревня: круг препятствия чуть меньше
+    const cost = new Float32Array(n * n).fill(-1);            // -1 — ещё не считали, 0 — нельзя
+    const price = i => {
+      if (cost[i] >= 0) return cost[i];
+      const [x, y] = at(i);
+      let c = 1;
+      if (caps.some(k => inCastleZone(k, x, y, 1))) c = 0;
+      else if (others.some(o => Math.hypot(o[0] - x, o[1] - y) < zone)) c = 0;
+      else if (land.dist(x, y) > -4 || water.nearLake(x, y, 3)) c = 0;
+      else if (water.isWater(x, y)) {                         // новый мостик — только если рядом нет готового
+        const hit = riverHit(water.rivers, [x, y]);
+        c = deck.has(i) ? 1 : hit && bridges.some(b => b.ri === hit.r && Math.hypot(b.x - x, b.y - y) < BRIDGE_GAP) ? 0 : 14;
+      }
+      return (cost[i] = c);
+    };
+    const g = new Float32Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1), done = new Uint8Array(n * n);
+    const start = cellOf(bx, by), heap = [[0, start]];
+    const push = e => { let i = heap.push(e) - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= e[0]) break; heap[i] = heap[p]; i = p; } heap[i] = e; };
+    const pop = () => {
+      const top = heap[0], e = heap.pop();
+      if (heap.length) {
+        let i = 0;
+        for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= e[0]) break; heap[i] = heap[c]; i = c; }
+        heap[i] = e;
+      }
+      return top;
+    };
+    g[start] = 0;
+    let end = -1;
+    while (heap.length) {
+      const c = pop()[1];
+      if (done[c]) continue;
+      done[c] = 1;
+      if (goal.has(c)) { end = c; break; }
+      const x = c % n, y = (c / n) | 0;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        const i = x + a, j = y + b, q = j * n + i;
+        if ((!a && !b) || i < 0 || j < 0 || i >= n || j >= n) continue;
+        const k = price(q);
+        if (!k) continue;
+        const v = g[c] + Math.hypot(a, b) * k;
+        if (v < g[q]) { g[q] = v; prev[q] = c; push([v, q]); }
+      }
+    }
+    if (end < 0) continue;
+    const cells = [];
+    for (let c = end; c >= 0; c = prev[c]) cells.push(c);
+    cells.reverse();
+    const raw = [from, ...cells.slice(1, -1).map(at), goal.get(end)];
+    // спрямление: отрезок годится, если не задевает запретные клетки и не идёт по воде
+    const clear = (p, q) => resample([p, q], 1.5).every(s => { const c = cellOf(s[0], s[1]); return c >= 0 && (Math.hypot(s[0] - bx, s[1] - by) < 4 || price(c) === 1); });
+    let line = [raw[0]];
+    for (let i = 0; i < raw.length - 1;) {
+      let j = Math.min(raw.length - 1, i + 12);
+      while (j > i + 1 && !clear(raw[i], raw[j])) j--;
+      line.push(raw[j]); i = j;
+    }
+    line = chaikin(resample(line, 14));                        // скругление углов
+    const inPad = p => ((p[0] - bx) / (PAD.rx - PAD_IN)) ** 2 + ((p[1] - by - PAD.dy) / (PAD.ry - PAD_IN * 0.7)) ** 2 < 1;
+    const dense = resample(line.map(p => pushOut(p, caps)), 1);
+    const first = dense.findIndex(p => !inPad(p));
+    if (first < 0) return null;
+    const pts = dense.slice(first).filter((_, i, a) => i % 2 === 0 || i === a.length - 1);
+    if (pts.length < 2) return null;
+    const fresh = bridgesOf(pts, water.rivers).filter(b => !bridges.some(o => o.ri === b.ri && Math.hypot(o.x - b.x, o.y - b.y) < 30));
+    return { pts, at: from, w: ROAD_W * 0.62, bridges: fresh, bb: boundsOf(pts) };
+  }
+  return null;
 }
-export function drawBranch(ctx, from, to) {
-  const L = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
-  const h = Math.abs(Math.sin(from[0] * 12.9898 + from[1] * 78.233) * 43758.5453) % 1;
-  const mx = (from[0] + to[0]) / 2 - (to[1] - from[1]) / L * (h - 0.5) * L * 0.3;
-  const my = (from[1] + to[1]) / 2 + (to[0] - from[0]) / L * (h - 0.5) * L * 0.3;
-  const pts = spline([from, [mx, my], to]);
-  const w = ROAD_W * 0.62;
+
+// новая тропинка на уже запечённом фоне: сначала её обводка, затем заново заливка всей сети в этом окне
+export function drawBranch(ctx, path, { roads, paths }) {
+  const [x0, y0, x1, y1] = path.bb, box = [x0 - 6, y0 - 6, x1 + 6, y1 + 6];
+  const near = l => l.bb[2] >= box[0] - 3 && l.bb[0] <= box[2] + 3 && l.bb[3] >= box[1] - 3 && l.bb[1] <= box[3] + 3;
+  const lines = [...(roads.lines || []), ...paths].filter(near);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(box[0], box[1], box[2] - box[0], box[3] - box[1]); ctx.clip();
   ctx.lineCap = ctx.lineJoin = 'round';
-  for (const [k, col] of [[2.1, 'rgba(40,34,20,0.30)'], [1.55, 'rgba(40,30,18,0.5)'], [1.18, '#2b2014'], [1, '#4a3b2a'], [0.74, '#54432f'], [0.4, '#5c4a34']]) strokeLine(ctx, pts, w * k, col);
-  for (const s of [-1, 1]) strokeLine(ctx, offset(pts, s * w * 0.23), 0.8, 'rgba(24,16,10,0.75)');   // колеи
+  drawEdges(ctx, [path]);
+  drawFills(ctx, lines);
+  for (const l of lines) drawBridges(ctx, l.bridges, l.w);
+  ctx.restore();
 }

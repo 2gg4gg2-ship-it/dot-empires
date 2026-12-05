@@ -3,7 +3,7 @@ import { GRID } from './map.js';
 
 export const DAY_LENGTH = 2.5;        // реальных секунд на игровой день при скорости 1
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
-export const CAPITAL_MIN_DIST = 250;  // минимальное расстояние между столицами
+export const CAPITAL_MIN_DIST = 190;  // минимальное расстояние между столицами: деревни (радиус до 85) не слипаются
 export const CLAIM_RADIUS = 330;      // стартовые владения вокруг столицы
 export const MIN_BOTS = 5;
 export const MAX_BOTS = 7;

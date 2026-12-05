@@ -7,40 +7,43 @@ import { COLORS } from './strategy.js';
 import { TYPES, count } from './world.js';
 import { drawMuddyGround, grimGrade, applyWeatheringAndMoss, featherEllipse, edgeDressing } from './texture.js';
 
-export const BUILD_W = 85;     // сторона спрайта здания в мировых единицах (было 170): здание вдвое меньше, замок крупнее
-const MIN_PX = 24;             // при отдалении здание не мельче этого
-const SPR = 320;               // сторона кэш-спрайта
-const ANIM_ZOOM = 0.55;        // ниже этого масштаба анимации отключены
+export const BUILD_W = 17;     // сторона спрайта здания в мировых единицах (было 85: в 5 раз меньше)
+const MIN_PX = 6;              // при отдалении здание не мельче этого
+const SPR = 320;               // логическая сторона спрайта
+const TIERS = [48, 96, 192, 384, 512];   // спрайт перерисовывается векторами под размер на экране
+const tierOf = px => TIERS.find(t => t >= px) || TIERS[TIERS.length - 1];
+const ANIM_PX = 18;            // анимации и лопасти — когда здание на экране не меньше этого
 const cache = new Map();
 const shCache = new Map();
 // мягкая тень: силуэт спрайта, размытый, rgba(0,0,0,0.35); рисуется со сдвигом вправо-вниз
 function shadowOf(kind, lv) {
   const key = kind + lv; let cv = shCache.get(key);
   if (!cv) {
-    const src = sprite(kind, lv);
-    cv = document.createElement('canvas'); cv.width = cv.height = SPR;
+    const src = sprite(kind, lv, 192);
+    cv = document.createElement('canvas'); cv.width = cv.height = 192;
     const q = cv.getContext('2d');
-    q.filter = 'blur(3px)'; q.drawImage(src, 0, 0); q.filter = 'none';
-    q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(0,0,0,0.35)'; q.fillRect(0, 0, SPR, SPR);
+    q.filter = 'blur(2px)'; q.drawImage(src, 0, 0); q.filter = 'none';
+    q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(0,0,0,0.35)'; q.fillRect(0, 0, 192, 192);
     shCache.set(key, cv);
   }
   return cv;
 }
 
-function sprite(kind, lv) {
-  const key = kind + lv;
+function sprite(kind, lv, px) {
+  const size = tierOf(px), key = kind + lv + ':' + size;
   let cv = cache.get(key);
   if (!cv) {
-    const R = KINDS[kind].R, k = SPR / (R * 2);
+    const R = KINDS[kind].R, k = size / (R * 2);
     cv = document.createElement('canvas');
-    cv.width = cv.height = SPR;
+    cv.width = cv.height = size;
     const c = cv.getContext('2d');
     c.scale(k, k); c.translate(R, R);
     featherEllipse(c, 0, 14, 92, 64, q => drawMuddyGround(q, 0, 14, 92, 64, kind.length * 5 + lv));   // разбитая площадка с мягким краем
     edgeDressing(c, 0, 14, 92, 64, kind.length * 9 + lv);          // трава, кочки и камни по кромке
     KINDS[kind].draw(c, lv);
     c.setTransform(1, 0, 0, 1, 0, 0);
-    grimGrade(c, SPR, SPR, kind.length + lv);                       // тёмная десатурированная суровая гамма
+    grimGrade(c, size, size, kind.length + lv);                     // тёмная десатурированная суровая гамма
+    c.setTransform(size / SPR, 0, 0, size / SPR, 0, 0);
     applyWeatheringAndMoss(c, SPR, SPR, kind.length * 3 + lv);      // потёки, мох, шум
     cache.set(key, cv);
   }
@@ -65,11 +68,8 @@ export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
   let anims = 0;
   for (const { b, sx, sy } of list) {
     ctx.drawImage(shadowOf(b.kind, b.lv), sx - half + S * 0.05, sy - half + S * 0.06, S, S);
-    ctx.drawImage(sprite(b.kind, b.lv), sx - half, sy - half, S, S);
-    // тонкое кольцо по краю двора в цвете страны: видно, чьё здание
-    ctx.lineWidth = Math.max(1.5, S * 0.012); ctx.strokeStyle = rgb(b.owner, 0.55);
-    ctx.beginPath(); ctx.ellipse(sx, sy + 6 * k0, 94 * k0, 62 * k0, 0, 0, 6.3); ctx.stroke();
-    if (cam.scale >= ANIM_ZOOM && anims < 24) {
+    ctx.drawImage(sprite(b.kind, b.lv, S * dpr), sx - half, sy - half, S, S);
+    if (S >= ANIM_PX && anims < 40) {
       anims++;
       ctx.save();
       ctx.translate(sx, sy); ctx.scale(k0, k0);
@@ -78,7 +78,7 @@ export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
     }
     if (selected && selected.id === b.id && selected.kind === b.kind && selected.owner === b.owner) {
       ctx.save();
-      ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 24; ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 24; ctx.lineWidth = 2;
       ctx.strokeStyle = '#4aa8ff'; ctx.shadowColor = '#4aa8ff'; ctx.shadowBlur = 10;
       ctx.beginPath(); ctx.ellipse(sx, sy + 6 * k0, 100 * k0, 68 * k0, 0, 0, 6.3); ctx.stroke();
       ctx.restore();
@@ -89,7 +89,7 @@ export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
     if (a > 0) {
       const sx = (flash.x - cam.x) * cam.scale + cam.viewW / 2, sy = (flash.y - cam.y) * cam.scale + cam.viewH / 2;
       ctx.strokeStyle = `rgba(255,236,150,${a})`; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(sx, sy, half * (0.4 + (1 - a) * 0.8), 0, 6.3); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx, sy, Math.max(14, half) * (0.4 + (1 - a) * 0.8), 0, 6.3); ctx.stroke();
     }
   }
   ctx.restore();
@@ -118,17 +118,19 @@ function dotAt(ctx, x, y, r, col) {
   ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.32, r * 0.32, 0, 6.3); ctx.fill();
 }
 
-export const squadRadiusPx = (s, cam) => Math.max(14, Math.sqrt(count(s)) * Math.max(2.4, Math.min(8, TYPES[s.type].dot * cam.scale * 1.1)) * 1.5);
+const dotPx = (type, cam) => Math.max(1.5, Math.min(11, TYPES[type].dot * cam.scale * 0.28));   // радиус точки на экране
+const badgeK = cam => Math.max(0.6, Math.min(1, 0.55 + cam.scale * 0.2));                       // значок над отрядом
+export const squadRadiusPx = (s, cam) => Math.max(8, Math.sqrt(count(s)) * dotPx(s.type, cam) * 1.5);
 
 export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const list = [...W.squads].sort((a, b) => a.y - b.y);
   for (const s of list) {
-    const T = TYPES[s.type], n = count(s);
+    const n = count(s);
     const sx = (s.x - cam.x) * cam.scale + cam.viewW / 2, sy = (s.y - cam.y) * cam.scale + cam.viewH / 2;
     if (sx < -80 || sy < -80 || sx > cam.viewW + 80 || sy > cam.viewH + 80) continue;
-    const r = Math.max(2.4, Math.min(8, T.dot * cam.scale * 1.1));        // радиус точки на экране
+    const r = dotPx(s.type, cam);
     const gap = r * 2.5, per = Math.max(1, Math.round(Math.sqrt(n * 1.4)));
     const rows = Math.ceil(n / per), cs = Math.cos(s.face), sn = Math.sin(s.face);
     const col = rgb(s.owner), mine = s.owner === 0;
@@ -162,11 +164,13 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       ctx.beginPath(); ctx.arc(ex, ey, 3 + Math.abs(Math.sin(t * 17)) * 3, 0, 6.3); ctx.fill();
     }
     const top = sy - squadRadiusPx(s, cam) - 4;                             // плашка: значок рода войск и число точек
-    const icon = sprites.icon(s.type, mine ? 0 : 1);
+    const icon = sprites.icon(s.type, mine ? 0 : 1), bk = badgeK(cam);
+    ctx.save(); ctx.translate(sx, top); ctx.scale(bk, bk); ctx.translate(-sx, -top);
     ctx.drawImage(icon, sx - 17, top - 26, 34, 25.5);
     ctx.lineWidth = 2; ctx.strokeStyle = col;
     ctx.beginPath(); ctx.roundRect(sx - 17, top - 26, 34, 25.5, 6); ctx.stroke();
     pill(ctx, sx + 20, top - 7, String(n), col, 10);
+    ctx.restore();
     if (s.hp < s.maxHp) {
       const f = s.hp / s.maxHp, w = 34;
       ctx.fillStyle = 'rgba(8,10,6,.75)'; ctx.fillRect(sx - w / 2, top + 1, w, 4);
@@ -188,11 +192,11 @@ export function squadAtScreen(W, cam, sx, sy, owner = -1) {
 }
 
 export function buildingAtScreen(econs, cam, sx, sy) {
-  const S = sizePx(cam);
+  const R = Math.max(14, sizePx(cam) * 0.5);        // палец: не меньше 14 px; из соседних берётся ближайшее
   let best = null, bd = Infinity;
   for (const e of econs) for (const b of e.buildings) {
     const d = Math.hypot((b.x - cam.x) * cam.scale + cam.viewW / 2 - sx, (b.y - cam.y) * cam.scale + cam.viewH / 2 - sy);
-    if (d < S * 0.34 && d < bd) { bd = d; best = b; }
+    if (d < R && d < bd) { bd = d; best = b; }
   }
-  return best;
+  return best && { b: best, score: bd / R };
 }

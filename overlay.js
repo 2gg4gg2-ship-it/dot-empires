@@ -1,7 +1,5 @@
-// Слой владения делится на два холста:
-//  fill — цвета стран (полупрозрачная заливка). Рисуется поверх местности, но под водой: шейдер не красит воду;
-//  top  — линии провинций, границы, выбранная провинция, постройки, столицы и названия. Рисуется поверх воды.
-// Перерисовывается только при изменении владений или построек, поэтому дешёвый.
+// Слой владения: полупрозрачная заливка цветами стран (только суша, воду шейдер не красит).
+// Перерисовывается только при изменении владений. Границы рисует render.js, выбор столицы — main.js.
 import { WORLD_W, GRID } from './map.js';
 import { COLORS } from './strategy.js';
 
@@ -28,16 +26,12 @@ export function borderSegments(st) {
   return out;
 }
 
-export const borderWidth = zoom => Math.max(1.2, 2.2 / zoom);   // в пикселях мира
+export const borderWidth = zoom => Math.max(0.35, 2.2 / zoom);   // в пикселях мира
 
-// cities — города на карте: [{ city, x, y, player, color }] или null
-// topCv — необязательный отдельный холст для верхнего слоя; без него всё рисуется на fillCv
-export function paintOverlay(fillCv, st, selected = null, cities = null, topCv = fillCv) {
+export function paintOverlay(fillCv, st) {
   const fctx = prepare(fillCv);
-  const tctx = topCv === fillCv ? fctx : prepare(topCv);
   const P = st.provinces;
-
-  // 1. заливка владений: одна заливка на страну (все её провинции одним контуром), поэтому швов между клетками нет
+  // заливка владений: одна заливка на страну (все её провинции одним контуром), поэтому швов между клетками нет
   const owned = new Map();
   for (const p of P) {
     const o = st.owner[p.index];
@@ -56,19 +50,4 @@ export function paintOverlay(fillCv, st, selected = null, cities = null, topCv =
     fctx.fillStyle = `rgba(${r},${g},${b},0.20)`;
     fctx.fill();
   }
-
-  // 2. линии провинций не рисуются; границы стран и названия рисуются отдельно, с учётом зума
-  let ctx;
-
-  ctx = tctx;
-  // 4. место будущей столицы: кольцо в точке касания
-  if (selected && selected.x !== undefined) {
-    for (const [w, col] of [[12, '#0a0c12'], [6, '#ffd45a']]) {
-      ctx.strokeStyle = col; ctx.lineWidth = w;
-      ctx.beginPath(); ctx.arc(selected.x, selected.y, 28, 0, Math.PI * 2); ctx.stroke();
-    }
-  }
-
-  // 5. замки столиц рисует city.js на холсте fx (чёткий спрайт для всех стран)
-
 }

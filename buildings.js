@@ -58,7 +58,6 @@ function paved(c, cx, cy, rx, ry, seed) {
   let row = 0;
   for (let y = cy - ry; y < cy + ry; y += 6, row++) for (let x = cx - rx - (row % 2 ? 4 : 0); x < cx + rx; x += 9) { c.fillStyle = cols[(r() * 4) | 0]; c.fillRect(x + 0.4, y + 0.4, 8, 5); }
   c.restore();
-  ell(c, cx, cy, rx, ry, null, 1);
 }
 
 // Слой 2: общая тень всех объёмов (рисуется на временном холсте без наложений, затем один раз с прозрачностью 0.35)

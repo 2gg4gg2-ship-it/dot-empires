@@ -1,6 +1,6 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, TEX_SIZE } from './map.js';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_PX } from './map.js';
 import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS } from './strategy.js';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepDay, zoneOutput, zoneUpkeep, buildCost, canPay, armyCap,
@@ -8,13 +8,14 @@ import {
 } from './economy.js';
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count } from './world.js';
 import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './worldview.js';
-import { drawCastles } from './city.js';
+import { drawCastles, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { seaBytes } from './land.js';
 import { createRenderer } from './render.js';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
+import { createWaterFx } from './waterfx.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -41,12 +42,15 @@ const STEP = 0.1;   // шаг мира в секундах игрового вр
 }
 
 let renderer = null;
-try { renderer = createRenderer(canvas, WORLD_W, WORLD_H); } catch (err) { $('btnNew').disabled = true; }
+try { renderer = createRenderer(canvas, WORLD_W, WORLD_H, CHUNK_PX); } catch (err) { $('btnNew').disabled = true; }
 
 let map = null, st = null, W = null;
 let econs = [];            // экономика каждой страны: индекс = номер страны, 0 — игрок
 let botRand = Math.random;
-let overlay = null, overlayTop = null, overlayKey = '';
+let overlay = null, overlayKey = '';
+let waterFx = null;
+// пикселей чанка на единицу мира: на слабых телефонах меньше, чтобы хватило памяти
+const CHUNK_RES = (navigator.deviceMemory || 8) <= 4 ? 1.5 : 2;
 let screen = 'menu';       // menu | newgame | pick | play
 let tab = null;            // null | build | army — нижняя панель поверх карты
 let placeKind = null;      // выбранное для постройки здание
@@ -55,8 +59,8 @@ let hubId = 0;             // казарма, где нанимаем
 let sel = new Set();       // выбранные отряды
 let boxMode = false, box = null;
 let flash = null;
-let selected = null, pickKey = 0;
-let acc = 0, last = performance.now(), lastBase = 0, savedSpeed = 1;
+let selected = null;
+let acc = 0, last = performance.now(), lastBake = 0, savedSpeed = 1;
 
 // ---------- экраны ----------
 function showScreen(name) {
@@ -68,7 +72,6 @@ function showScreen(name) {
   set('hud', name === 'pick' || name === 'play');
   set('speed', name === 'play');
   set('dock', name === 'play');
-  set('mini', name === 'play');
   set('bar', name === 'play');
   set('tools', name === 'play' && !!tab);
   document.body.classList.toggle('in-game', name === 'pick' || name === 'play');
@@ -122,18 +125,20 @@ $('btnCreate').onclick = () => {
 
 function createWorldMap(seed) {
   if (!renderer) throw new Error('WebGL недоступен');
-  map = generateMap(seed, Math.min(TEX_SIZE, renderer.maxTexture));
-  buildMini();
-  renderer.uploadBase(map.canvas);
+  map = generateMap(seed, CHUNK_RES);
+  waterFx = createWaterFx(map);
+  renderer.reset();
   renderer.uploadMask(map.mask);
   renderer.uploadSea(seaBytes(map.land), map.land.size);
-  renderer.uploadTrees(map.terrain.trees, map.atlas);
+  renderer.uploadAtlas(map.atlas);
+  renderer.updateTrees(map.terrain.trees);
   st = createStrategy(seed, map.provinces, map.canSettle);
   econs = [];
   W = null;
   overlay = document.createElement('canvas'); overlay.width = overlay.height = OVER_SIZE;
-  overlayTop = document.createElement('canvas'); overlayTop.width = overlayTop.height = OVER_SIZE;
   overlayKey = '';
+  renderer.uploadFill(overlay);
+  for (const c of map.chunks) renderer.bake(c);             // фон запекается один раз
   selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false;
   cam.fit();
   $('btnCapital').disabled = true;
@@ -146,8 +151,8 @@ function createWorldMap(seed) {
 $('btnCapital').onclick = () => {
   if (!selected || !pickCapital(st, selected)) return;
   foundRoads(map, st.countries.map(c => [c.x, c.y]));
-  renderer.uploadBase(map.canvas);
-  renderer.uploadTrees(map.terrain.trees, map.atlas);
+  renderer.updateTrees(map.terrain.trees);
+  for (const c of map.chunks) renderer.bake(c);             // дороги вошли в фон
   econs = st.countries.map((c, i) => createEconomy(i, c.name));
   W = createWorld();
   W.caps = st.countries.map(c => ({ x: c.x, y: c.y }));
@@ -155,6 +160,7 @@ $('btnCapital').onclick = () => {
   botRand = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   renderBar(); renderTools();
   showScreen('play');
+  cam.focus(st.countries[0].x, st.countries[0].y, 2.5);
   toast('Столица основана. Открой «Стройка» внизу.');
 };
 
@@ -409,9 +415,8 @@ function onTap(sx, sy) {
   if (screen === 'pick') {
     const ok = map.canSettle(wx, wy);
     selected = ok ? { x: wx, y: wy } : null;
-    pickKey++;
     $('btnCapital').disabled = !ok;
-    $('pickHint').textContent = ok ? 'Основать столицу здесь?' : 'Здесь нельзя: нужна суша материка, не у самой воды.';
+    $('pickHint').textContent = ok ? 'Основать столицу здесь?' : 'Здесь нельзя: нужна суша материка, подальше от воды.';
     return;
   }
   if (screen !== 'play') return;
@@ -426,22 +431,17 @@ function onTap(sx, sy) {
     else toast(`${TYPES[foe.type].name} · ${st.countries[foe.owner].name} · ${count(foe)} точек`);
     return;
   }
-  // 2. здания: при выбранной стройке тап рядом со зданием — это попытка поставить новое (покажет «Место занято»)
-  const b = buildingAtScreen(econs, cam, sx, sy);
-  if (b && !placeKind) {
-    selB = b; if (b.owner === 0 && b.kind === 'barracks') hubId = b.id;
-    if (tab === 'build') renderTools();
-    renderCard(true);
-    return;
-  }
-  // 3. замок столицы
-  for (const c of st.countries) {
-    const px = (c.x - cam.x) * cam.scale + cam.viewW / 2, py = (c.y - cam.y) * cam.scale + cam.viewH / 2;
-    if (Math.hypot(px - sx, py - sy) < Math.max(30, 62 * cam.scale)) {
-      if (placeKind) { toast('Слишком близко к столице', true); return; }
-      selB = { kind: 'castle', id: 0, owner: c.id }; renderTools(); renderCard(true);
+  // 2. здания и замки: из того, что под пальцем, берётся то, к чьему центру тап относительно ближе.
+  // При выбранной стройке тап — это всегда попытка поставить здание (занятое место проверит placeBuilding)
+  if (!placeKind) {
+    const b = buildingAtScreen(econs, cam, sx, sy), c = castleAtScreen(sx, sy);
+    if (b && (!c || b.score < c.score)) {
+      selB = b.b; if (selB.owner === 0 && selB.kind === 'barracks') hubId = selB.id;
+      if (tab === 'build') renderTools();
+      renderCard(true);
       return;
     }
+    if (c) { selB = { kind: 'castle', id: 0, owner: c.id }; renderTools(); renderCard(true); return; }
   }
   // 4. постройка: запрещённое место — красное уведомление, ресурсы не списываются
   if (placeKind) {
@@ -465,6 +465,29 @@ function onTap(sx, sy) {
   toast(c ? `${c.name}${c.player ? ' · это вы' : ''}` : 'Ничья земля');
 }
 
+// замок под пальцем: радиус растёт с зумом, но не меньше 22 px; из соседних берётся ближайший
+function castleAtScreen(sx, sy) {
+  let best = null, bs = 1;
+  for (const c of st.countries) {
+    const R = Math.max(22, castleSizePx(cam, econs[c.id].castle) * 0.5);
+    const px = (c.x - cam.x) * cam.scale + cam.viewW / 2, py = (c.y - cam.y) * cam.scale + cam.viewH / 2;
+    const score = Math.hypot(px - sx, py - sy) / R;
+    if (score < bs) { bs = score; best = c; }
+  }
+  return best && { id: best.id, score: bs };
+}
+
+// место будущей столицы: кольцо в точке касания
+function drawPick() {
+  const x = (selected.x - cam.x) * cam.scale + cam.viewW / 2, y = (selected.y - cam.y) * cam.scale + cam.viewH / 2;
+  const r = Math.max(11, 18 * cam.scale);
+  fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const [w, col] of [[6, '#0a0c12'], [3, '#ffd45a']]) {
+    fxc.strokeStyle = col; fxc.lineWidth = w;
+    fxc.beginPath(); fxc.arc(x, y, r, 0, Math.PI * 2); fxc.stroke();
+  }
+}
+
 // ---------- HUD ----------
 function hudUpdate() {
   if (!st || screen === 'menu' || screen === 'newgame') return;
@@ -482,14 +505,11 @@ function frame(now) {
   panByKeys(real);
   if (st) {
     tick(st, real, onNewDay);
-    const key = st.version + ':' + (screen === 'pick' ? pickKey : -1) + ':' + econs.map(e => e.castle).join('');
-    if (key !== overlayKey) {
-      const cities = econs.length ? st.countries.map((c, i) => ({ x: c.x, y: c.y, player: c.player, lv: econs[i].castle })) : null;
-      paintOverlay(overlay, st, screen === 'pick' ? selected : null, cities, overlayTop);
+    if (st.version !== overlayKey) {
+      paintOverlay(overlay, st);
       renderer.uploadBorders(borderSegments(st));
       renderer.uploadFill(overlay);
-      renderer.uploadTop(overlayTop);
-      overlayKey = key;
+      overlayKey = st.version;
     }
   }
   if (W && screen === 'play' && st.speed > 0) {
@@ -502,14 +522,18 @@ function frame(now) {
     }
     if (guard <= 0) acc = 0;
   }
-  if (W) {                                               // правки местности под новыми зданиями
-    if (W.treesDirty) { renderer.uploadTrees(map.terrain.trees, map.atlas); W.treesDirty = false; }
-    if (W.baseDirty && now - lastBase > 250) { renderer.uploadBase(map.canvas); W.baseDirty = false; lastBase = now; }
+  if (map && renderer) {                                 // правки местности под новыми зданиями: только задетые чанки
+    if (W && W.treeBoxes.length) { renderer.updateTrees(map.terrain.trees, W.treeBoxes); W.treeBoxes = []; }
+    if (now - lastBake > 120) {
+      const c = map.chunks.find(q => q.dirty);
+      if (c) { renderer.bake(c); lastBake = now; }
+    }
   }
-  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
-  if (screen === 'play') drawMini();
+  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
+  if (waterFx && (screen === 'pick' || screen === 'play')) waterFx.draw(fxc, cam, dpr, now / 1000);
+  if (screen === 'pick' && selected) drawPick();
   if (st && screen === 'play' && W) {
     const t = now / 1000;
     drawCastles(fxc, cam, dpr, st, econs.map(e => e.castle), t);
@@ -531,39 +555,6 @@ function frame(now) {
 renderBar();
 showScreen('menu');
 requestAnimationFrame(frame);
-
-// ---------- миникарта: континенты и реки уменьшаются один раз при создании мира; метки и рамка обзора — каждый кадр ----------
-const MINI = 200;
-const miniEl = $('mini'), mctx = miniEl.getContext('2d');
-let miniBase = null, miniDrag = false;
-function buildMini() {
-  miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = MINI;
-  miniBase.getContext('2d').drawImage(map.canvas, 0, 0, MINI, MINI);
-}
-function drawMini() {
-  if (!miniBase || !st) return;
-  const k = MINI / WORLD_W;
-  mctx.clearRect(0, 0, MINI, MINI);
-  mctx.drawImage(miniBase, 0, 0);
-  for (const c of st.countries) {                                   // цветные метки столиц
-    mctx.beginPath(); mctx.arc(c.x * k, c.y * k, c.player ? 5 : 3.5, 0, Math.PI * 2);
-    mctx.fillStyle = `rgb(${c.color.join(',')})`; mctx.fill();
-    mctx.lineWidth = c.player ? 2 : 1; mctx.strokeStyle = c.player ? '#fff' : '#0b0c0d'; mctx.stroke();
-  }
-  const hw = cam.viewW / (2 * cam.scale), hh = cam.viewH / (2 * cam.scale);   // белая рамка текущего обзора
-  mctx.lineWidth = 2; mctx.strokeStyle = '#fff';
-  mctx.strokeRect((cam.x - hw) * k, (cam.y - hh) * k, hw * 2 * k, hh * 2 * k);
-}
-function miniGoto(e) {
-  const r = miniEl.getBoundingClientRect();
-  cam.x = (e.clientX - r.left) / r.width * WORLD_W;
-  cam.y = (e.clientY - r.top) / r.height * WORLD_H;
-  cam.pan(0, 0);                                                    // пан без сдвига только прижимает камеру к краю мира
-}
-miniEl.addEventListener('pointerdown', e => { miniDrag = true; miniEl.setPointerCapture(e.pointerId); miniGoto(e); });
-miniEl.addEventListener('pointermove', e => { if (miniDrag) miniGoto(e); });
-miniEl.addEventListener('pointerup', () => { miniDrag = false; });
-miniEl.addEventListener('pointercancel', () => { miniDrag = false; });
 
 // ---------- клавиатура: WASD и стрелки, скорость — доля экрана в секунду, не зависит от зума ----------
 const PAN_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };

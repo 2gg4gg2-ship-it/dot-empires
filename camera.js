@@ -1,6 +1,6 @@
 // Камера: масштаб и позиция карты. Экран в CSS-пикселях, мир в пикселях карты.
 
-const MAX_SCALE = 2.5;
+export const MAX_SCALE = 8;
 
 export function createCamera(worldW, worldH) {
   const cam = { x: worldW / 2, y: worldH / 2, scale: 1, viewW: 1, viewH: 1 };

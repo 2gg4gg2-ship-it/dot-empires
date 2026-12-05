@@ -4,9 +4,11 @@
 // Флаг и дым живые: рисуются поверх спрайта каждый кадр, только вблизи. Только отрисовка.
 import { drawStoneMasonry, drawAgedWood, applyWeatheringAndMoss, drawMuddyGround, seeded, shade } from './texture.js';
 
-export const CASTLE_W = 150;        // ширина замка в мировых единицах (обычное здание — 85)
-const MIN_PX = 42;
-const SP = 256, RES = 2;            // логический размер и множитель чёткости (буфер 512)
+export const CASTLE_W = 30;         // ширина замка в мировых единицах (было 150: в 5 раз меньше)
+const MIN_PX = 12;                  // при отдалении замок не мельче этого
+const SP = 256;                     // логический размер рисунка
+const TIERS = [64, 128, 256, 512, 768, 1024];   // замок перерисовывается векторами под размер на экране
+const tierOf = px => TIERS.find(t => t >= px) || TIERS[TIERS.length - 1];
 const CX = 128, CY = 138;           // точка столицы внутри спрайта
 export const FLAG = { x: CX, y: 24 };
 export const SMOKE = { x: CX + 17, y: CY - 70 };
@@ -98,12 +100,12 @@ function log(c, x, y, h, rnd) {                                                /
   c.fillStyle = g; c.fill(); ink(c, 0.9);
 }
 
-function paint(c, col) {
+function paint(c, col, res) {
   const rnd = seeded(col[0] * 3 + col[1] * 7 + col[2] * 13);
   const P = 108, M = 96, W = 80;
 
   // --- длинная тень от стен и башен под 45° ---
-  c.save(); c.filter = 'blur(5px)';
+  c.save(); c.filter = `blur(${5 * res / 2}px)`;
   shadowPoly(c, [[CX - P, CY - P], [CX + P, CY - P], [CX + P, CY + P], [CX - P, CY + P]], 12, 10);
   c.restore();
 
@@ -214,23 +216,24 @@ function castleShadow(color) {
   const key = color.join(',');
   let cv = shCache.get(key);
   if (!cv) {
-    cv = mkCanvas(SP * RES);
+    cv = mkCanvas(256);
     const q = cv.getContext('2d');
-    q.filter = 'blur(5px)'; q.drawImage(castleSprite(color), 0, 0, SP * RES, SP * RES); q.filter = 'none';
-    q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(0,0,0,0.35)'; q.fillRect(0, 0, SP * RES, SP * RES);
+    q.filter = 'blur(2.5px)'; q.drawImage(castleSprite(color, 256), 0, 0, 256, 256); q.filter = 'none';
+    q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(0,0,0,0.35)'; q.fillRect(0, 0, 256, 256);
     shCache.set(key, cv);
   }
   return cv;
 }
 
-export function castleSprite(color) {
-  const key = color.join(',');
+// px — нужный размер в пикселях устройства: растр никогда не растягивается крупнее своего разрешения
+export function castleSprite(color, px = 512) {
+  const size = tierOf(px), key = color.join(',') + ':' + size;
   let cv = cache.get(key);
   if (!cv) {
-    cv = mkCanvas(SP * RES);
+    cv = mkCanvas(size);
     const c = cv.getContext('2d');
-    c.scale(RES, RES);
-    paint(c, color);
+    c.scale(size / SP, size / SP);
+    paint(c, color, size / SP);
     cache.set(key, cv);
   }
   return cv;
@@ -245,8 +248,8 @@ export function drawCastles(ctx, cam, dpr, st, levels, t) {
     const sx = (c.x - cam.x) * cam.scale + cam.viewW / 2, sy = (c.y - cam.y) * cam.scale + cam.viewH / 2;
     if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) continue;
     ctx.drawImage(castleShadow(c.color), sx - CX * k + S * 0.05, sy - CY * k + S * 0.06, S, S);
-    ctx.drawImage(castleSprite(c.color), sx - CX * k, sy - CY * k, S, S);
-    if (S < 70) continue;
+    ctx.drawImage(castleSprite(c.color, S * dpr), sx - CX * k, sy - CY * k, S, S);
+    if (S < 24) continue;
     const px = sx + (SMOKE.x - CX) * k, py = sy + (SMOKE.y - CY) * k;                                                   // дым
     for (let i = 0; i < 5; i++) {
       const f = ((t * 0.28 + i / 5) % 1), a = (1 - f) * 0.4;

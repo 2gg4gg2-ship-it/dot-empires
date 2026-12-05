@@ -1,20 +1,21 @@
 import { makeLand, paintBeach } from './land.js';
-import { planRoads, drawRoads, makeNav } from './roads.js';
-import { makeWater, paintWater } from './water.js';
+import { planRoads, drawRoads, makeNav, TREE_GAP } from './roads.js';
+import { makeWater, paintWater, makeBank, dropBank } from './water.js';
 // Мир: местность (трава, лес, брёвна, пни) и сетка провинций. Владельцев здесь нет: их задаёт strategy.js.
 // Одинаковый seed даёт одинаковую карту.
 
 export const WORLD_W = 2048;
 export const WORLD_H = 2048;
 export const MASK_SIZE = 2048;     // размер маски воды, px
-export const TEX_SIZE = 3072;      // размер текстуры местности, px
+export const CHUNK_PX = 1024;      // сторона чанка статичного фона, px
+export const OBJ_K = 0.36;         // масштаб природы (деревья, брёвна, камни, кусты): мельче в ~2.8 раза
 export const GRID = 16;            // провинций по стороне: 16 x 16 = 256
 
 const SP = WORLD_W / GRID;
 const JIT = SP * 0.3;
-const TREE_TRIES = 70;
-const LOG_COUNT = 90;
-const STUMP_COUNT = 45;
+const TREE_TRIES = 280;   // деревья мелкие, поэтому их вчетверо больше: лес остаётся лесом
+const LOG_COUNT = 180;
+const STUMP_COUNT = 90;
 
 const clamp01 = v => Math.min(1, Math.max(0, v));
 
@@ -241,6 +242,12 @@ function keepWhere(arr, f) {
   for (const v of out) arr.push(v);
 }
 
+// рисует объект в масштабе OBJ_K вокруг точки (x, y)
+function small(ctx, x, y, draw) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(OBJ_K, OBJ_K); ctx.translate(-x, -y);
+  draw(); ctx.restore();
+}
+
 // ---- Земля: трава трёх оттенков, поляны, мох, мелкий шум, пучки травы, камешки, цветы ----
 function paintGround(ctx, dr, grass, forestAt) {
   ctx.fillStyle = '#374a27';
@@ -285,21 +292,21 @@ function paintGround(ctx, dr, grass, forestAt) {
   }
   // пучки травы из трёх травинок: светлые и тёмные, по одному пути на цвет
   ctx.lineCap = 'round';
-  for (const [col, cnt] of [['rgba(98,116,64,0.6)', 2600], ['rgba(18,30,12,0.75)', 2600]]) {
-    ctx.strokeStyle = col; ctx.lineWidth = 1.1;
+  for (const [col, cnt] of [['rgba(98,116,64,0.6)', 7000], ['rgba(18,30,12,0.75)', 7000]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = 1.1 * OBJ_K;
     ctx.beginPath();
     for (let i = 0; i < cnt; i++) {
-      const x = dr() * WORLD_W, y = dr() * WORLD_H, h = 3.5 + dr() * 4;
+      const x = dr() * WORLD_W, y = dr() * WORLD_H, h = (3.5 + dr() * 4) * OBJ_K;
       for (let b = -1; b <= 1; b++) {
-        ctx.moveTo(x + b * 1.6, y);
-        ctx.quadraticCurveTo(x + b * 2.6, y - h * 0.6, x + b * 4 + (dr() - 0.5) * 2, y - h);
+        ctx.moveTo(x + b * 1.6 * OBJ_K, y);
+        ctx.quadraticCurveTo(x + b * 2.6 * OBJ_K, y - h * 0.6, x + (b * 4 + (dr() - 0.5) * 2) * OBJ_K, y - h);
       }
     }
     ctx.stroke();
   }
   ctx.fillStyle = 'rgba(150,150,140,0.9)';                 // мелкие камешки
-  for (let i = 0; i < 900; i++) {
-    const x = dr() * WORLD_W, y = dr() * WORLD_H, rx = 1.5 + dr() * 1.8;
+  for (let i = 0; i < 2200; i++) {
+    const x = dr() * WORLD_W, y = dr() * WORLD_H, rx = (1.5 + dr() * 1.8) * OBJ_K;
     ell(ctx, x, y, rx, rx * 0.7, dr() * 3); ctx.fill();
     ctx.fillStyle = 'rgba(235,235,225,0.7)'; ell(ctx, x - rx * 0.3, y - rx * 0.3, rx * 0.35, rx * 0.25); ctx.fill();
     ctx.fillStyle = 'rgba(150,150,140,0.9)';
@@ -310,8 +317,8 @@ function paintGround(ctx, dr, grass, forestAt) {
     if (forestAt(x, y) > 0.3) continue;
     n++;
     ctx.fillStyle = FL[Math.floor(dr() * FL.length)];
-    ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#e8b830'; ctx.beginPath(); ctx.arc(x, y, 0.55, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 1.5 * OBJ_K, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e8b830'; ctx.beginPath(); ctx.arc(x, y, 0.55 * OBJ_K, 0, TAU); ctx.fill();
   }
   // живая трава: пятна разных оттенков, кусты и камни вне леса (свой генератор, мир не сдвигается)
   const gr = rng(777);
@@ -320,12 +327,14 @@ function paintGround(ctx, dr, grass, forestAt) {
     const x = gr() * WORLD_W, y = gr() * WORLD_H, r = 40 + gr() * 90;
     blob(ctx, x, y, r, GREENS[(gr() * 4) | 0], 0.16 + gr() * 0.14);
   }
-  for (let i = 0, n = 0; i < 2000 && n < 70; i++) {
+  for (let i = 0, n = 0; i < 4000 && n < 180; i++) {
     const x = gr() * WORLD_W, y = gr() * WORLD_H;
     if (forestAt(x, y) > 0.35) continue;
     n++;
-    drawBush(ctx, x, y, 4 + gr() * 4, gr);
-    if (gr() < 0.5) drawBoulder(ctx, x + 10 + gr() * 12, y + gr() * 10, 2.5 + gr() * 2.5, gr);
+    small(ctx, x, y, () => {
+      drawBush(ctx, x, y, 4 + gr() * 4, gr);
+      if (gr() < 0.5) drawBoulder(ctx, x + 10 + gr() * 12, y + gr() * 10, 2.5 + gr() * 2.5, gr);
+    });
   }
 }
 
@@ -360,19 +369,22 @@ function makeAtlas(crowns) {
 
 // дороги строятся только после основания столиц: caps — точки [x, y]
 export function foundRoads(map, caps) {
-  const { terrain, nav, ctx, seed } = map;
+  const { terrain, nav, seed } = map;
   nav.road.fill(0);
   const roads = planRoads(nav, caps, map.geo);
-  drawRoads(ctx, roads, rng(seed + 991));
+  map.paint(null, ctx => drawRoads(ctx, roads, rng(seed + 991)));
   terrain.roads = roads;
+  terrain.paths = [];
   terrain.towns = caps;
-  const free = (x, y, r) => !nearRoad(roads, x, y, r) && caps.every(c => Math.hypot(c[0] - x, c[1] - y) > 34 + r);
-  keepWhere(terrain.trees, t => free(t.x, t.y, t.r));
+  dropBank(map, roads, 4);
+  const free = (x, y, r) => !nearRoad(roads, x, y, r) && caps.every(c => Math.hypot(c[0] - x, c[1] - y) > 18 + r);
+  keepWhere(terrain.trees, t => free(t.x, t.y, t.r) && !nearRoad(roads, t.x, t.y, (TREE_GAP - 2.4) * 2));
   keepWhere(terrain.logs, l => free(l.x, l.y, l.len * 0.3));
   keepWhere(terrain.stumps, q => free(q.x, q.y, q.r));
 }
 
-export function generateMap(seed = 12345, texSize = TEX_SIZE) {
+// res — пикселей чанка на единицу мира
+export function generateMap(seed = 12345, res = 2) {
   const rand = rng(seed);
   const noise = makeNoise(rand);
   const detail = makeNoise(rand);
@@ -417,7 +429,7 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
       const u = rand(), v = rand();
       const x = (1 - u) * (1 - v) * q0.x + u * (1 - v) * q1.x + u * v * q2.x + (1 - u) * v * q3.x;
       const y = (1 - u) * (1 - v) * q0.y + u * (1 - v) * q1.y + u * v * q2.y + (1 - u) * v * q3.y;
-      if (rand() < forestAt(x, y) * 0.9 + 0.02) trees.push({ x, y, r: 9 + rand() * 6 });
+      if (rand() < forestAt(x, y) * 0.9 + 0.02) trees.push({ x, y, r: (9 + rand() * 6) * OBJ_K });
     }
   }
   // группы тёмных деревьев: по краям карты и в пустых зонах; отдельный генератор, чтобы рельеф не менялся
@@ -425,28 +437,28 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
   const cluster = (cx, cy, n, rad) => {
     for (let i = 0; i < n; i++) {
       const a = crand() * TAU, d = Math.sqrt(crand()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
-      if (x > 20 && y > 20 && x < WORLD_W - 20 && y < WORLD_H - 20) trees.push({ x, y, r: 10 + crand() * 6 });
+      if (x > 20 && y > 20 && x < WORLD_W - 20 && y < WORLD_H - 20) trees.push({ x, y, r: (10 + crand() * 6) * OBJ_K });
     }
   };
   for (let i = 0; i < 16; i++) {
     const t = crand() * WORLD_W, side = i % 4;
-    cluster(side === 2 ? 70 : side === 3 ? WORLD_W - 70 : t, side === 0 ? 70 : side === 1 ? WORLD_H - 70 : t, 9, 50);
+    cluster(side === 2 ? 70 : side === 3 ? WORLD_W - 70 : t, side === 0 ? 70 : side === 1 ? WORLD_H - 70 : t, 30, 50);
   }
   for (let i = 0, n = 0; i < 400 && n < 12; i++) {
     const x = crand() * WORLD_W, y = crand() * WORLD_H;
-    if (forestAt(x, y) < 0.3) { n++; cluster(x, y, 8, 55); }
+    if (forestAt(x, y) < 0.3) { n++; cluster(x, y, 26, 55); }
   }
   trees.sort((a, b) => a.y - b.y);
 
   const logs = [];
   for (let t = 0; t < LOG_COUNT * 20 && logs.length < LOG_COUNT; t++) {
     const x = rand() * WORLD_W, y = rand() * WORLD_H;
-    if (forestAt(x, y) < 0.3) logs.push({ x, y, len: 40 + rand() * 40, w: 12 + rand() * 5, ang: rand() * Math.PI });
+    if (forestAt(x, y) < 0.3) logs.push({ x, y, len: (40 + rand() * 40) * OBJ_K, w: (12 + rand() * 5) * OBJ_K, ang: rand() * Math.PI });
   }
   const stumps = [];
   for (let t = 0; t < STUMP_COUNT * 20 && stumps.length < STUMP_COUNT; t++) {
     const x = rand() * WORLD_W, y = rand() * WORLD_H;
-    if (forestAt(x, y) < 0.3) stumps.push({ x, y, r: 9 + rand() * 4 });
+    if (forestAt(x, y) < 0.3) stumps.push({ x, y, r: (9 + rand() * 4) * OBJ_K });
   }
 
   // 3б. вода: геометрия считается заранее и использует отдельный генератор, чтобы не сдвинуть деревья.
@@ -459,45 +471,65 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
   keepWhere(logs, l => [-0.5, -0.25, 0, 0.25, 0.5].every(f =>
     clear(l.x + Math.cos(l.ang) * l.len * f, l.y + Math.sin(l.ang) * l.len * f, l.w)));
   const dry = (x, y, r) => !water.nearWater(x, y, r);
+  const bank = makeBank(water);                         // галька, камни и осока вдоль рек и озёр
 
-  // 4. текстура местности: всё рисуется один раз; оформление берёт случайные числа из отдельного генератора,
-  // поэтому позиции деревьев, брёвен и пней от него не зависят
-  const dr = rng((seed * 7919 + 17) >>> 0);
-  const k = texSize / WORLD_W;
-  const canvas = document.createElement('canvas');
-  canvas.width = texSize;
-  canvas.height = texSize;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(k, 0, 0, k, 0, 0);
-  ctx.imageSmoothingEnabled = true;
-  paintGround(ctx, dr, grass, forestAt);
+  // 4. статичный фон: сетка чанков CHUNK_PX x CHUNK_PX. Каждый чанк рисуется векторами в своём разрешении res;
+  // оформление берёт случайные числа из отдельного генератора, который заново запускается для каждого чанка,
+  // поэтому соседние чанки сходятся без швов
   const mask = document.createElement('canvas');          // маска воды: белым там, где вода
   mask.width = MASK_SIZE;
   mask.height = MASK_SIZE;
   const mctx = mask.getContext('2d');
   mctx.setTransform(MASK_SIZE / WORLD_W, 0, 0, MASK_SIZE / WORLD_H, 0, 0);
-  paintBeach(ctx, land, WORLD_W);
-  paintWater(ctx, mctx, water);
+  const noMask = document.createElement('canvas').getContext('2d');
 
-  for (let i = 0, n = 0; i < 6000 && n < 700; i++) {      // кусты на опушках и полянах
-    const x = dr() * WORLD_W, y = dr() * WORLD_H, f = forestAt(x, y);
-    if (f > 0.55 || !dry(x, y, 8)) continue;
-    n++;
-    drawBush(ctx, x, y, 5 + dr() * 4, dr);
-  }
-  for (let i = 0, n = 0; i < 2000 && n < 24; i++) {       // валуны с мхом
-    const x = dr() * WORLD_W, y = dr() * WORLD_H;
-    if (forestAt(x, y) > 0.25 || !dry(x, y, 14)) continue;
-    n++;
-    drawBoulder(ctx, x, y, 8 + dr() * 5, dr);
-  }
-  for (const l of logs) drawLog(ctx, l.x, l.y, l.len, l.w, l.ang, dr);
-  for (const s of stumps) drawStump(ctx, s.x, s.y, s.r, dr);
+  const paintBase = (ctx, maskCtx) => {
+    const dr = rng((seed * 7919 + 17) >>> 0);
+    paintGround(ctx, dr, grass, forestAt);
+    paintBeach(ctx, land, WORLD_W);
+    paintWater(ctx, maskCtx, water, bank);
+    for (let i = 0, n = 0; i < 12000 && n < 1600; i++) {      // кусты на опушках и полянах
+      const x = dr() * WORLD_W, y = dr() * WORLD_H, f = forestAt(x, y);
+      if (f > 0.55 || !dry(x, y, 4)) continue;
+      n++;
+      small(ctx, x, y, () => drawBush(ctx, x, y, 5 + dr() * 4, dr));
+    }
+    for (let i = 0, n = 0; i < 4000 && n < 70; i++) {         // валуны с мхом
+      const x = dr() * WORLD_W, y = dr() * WORLD_H;
+      if (forestAt(x, y) > 0.25 || !dry(x, y, 6)) continue;
+      n++;
+      small(ctx, x, y, () => drawBoulder(ctx, x, y, 8 + dr() * 5, dr));
+    }
+    for (const l of logs) small(ctx, l.x, l.y, () => drawLog(ctx, l.x, l.y, l.len / OBJ_K, l.w / OBJ_K, l.ang, dr));
+    for (const s of stumps) small(ctx, s.x, s.y, () => drawStump(ctx, s.x, s.y, s.r / OBJ_K, dr));
+  };
 
-  // деревья не запекаются в текстуру: их рисует видеокарта с покачиванием
-  const atlas = makeAtlas(makeCrowns(dr));
+  const span = CHUNK_PX / res, side = Math.ceil(WORLD_W / span - 1e-6);
+  const chunks = [];
+  for (let j = 0; j < side; j++) {
+    for (let i = 0; i < side; i++) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = CHUNK_PX;
+      const ctx = cv.getContext('2d');
+      ctx.setTransform(res, 0, 0, res, -i * span * res, -j * span * res);
+      paintBase(ctx, chunks.length ? noMask : mctx);
+      chunks.push({ x: i * span, y: j * span, size: span, canvas: cv, ctx, dirty: true });
+    }
+  }
+  // дорисовать что-то на фоне: box = [x0, y0, x1, y1] в координатах мира или null (весь мир)
+  const paint = (box, draw) => {
+    for (const c of chunks) {
+      if (box && (box[2] < c.x || box[0] > c.x + c.size || box[3] < c.y || box[1] > c.y + c.size)) continue;
+      draw(c.ctx);
+      c.dirty = true;
+    }
+  };
+
+  // деревья рисует видеокарта: запекает в чанки и повторяет чётким слоем при сильном приближении
+  const ar = rng((seed * 31337 + 5) >>> 0);
+  const atlas = makeAtlas(makeCrowns(ar));
   for (const t of trees) {
-    const u = dr();
+    const u = ar();
     t.k = u < 0.3 ? atlas.leafy + Math.floor(u / 0.3 * atlas.pine) : Math.floor((u - 0.3) / 0.7 * atlas.leafy);
   }
 
@@ -513,9 +545,10 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
 
   const nav = makeNav(WORLD_W, land, water);
   return {
-    canvas, ctx, mask, atlas, land, nav, provinces,
+    chunks, paint, mask, atlas, land, nav, provinces,
     geo: { land, water, noise: detail, forestAt },
-    terrain: { trees, logs, stumps, roads: [], towns: [] },
+    terrain: { trees, logs, stumps, roads: [], paths: [], towns: [] },
+    bank, bankVersion: 0,
     water: { rivers: water.rivers, lakes: water.lakes },
     isWater: water.isWater, canSettle: nav.canSettle, provinceAt, seed,
   };

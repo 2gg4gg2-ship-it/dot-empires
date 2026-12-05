@@ -122,9 +122,9 @@ export function paintBeach(ctx, land, W) {
   for (let i = 0; i < n * n; i++) {
     const d = land.sdf[i];
     if (d < -26) continue;
-    const wet = d > -6, a = Math.min(1, (d + 26) / 10);
+    const wet = d > -7, a = Math.min(1, (d + 26) / 12);
     const grain = ((i * 7919) % 13) - 6;
-    img.data.set(wet ? [190 + grain, 166 + grain, 108, 255] : [226 + grain, 204 + grain, 142, 255 * a], i * 4);
+    img.data.set(wet ? [112 + grain, 96 + grain, 68, 255] : [166 + grain, 148 + grain, 104, 255 * a], i * 4);
   }
   c.putImageData(img, 0, 0);
   ctx.drawImage(cv, -land.step / 2, -land.step / 2, W + land.step, W + land.step);

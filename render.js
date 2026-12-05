@@ -1,7 +1,9 @@
-// Отрисовка карты через WebGL. Три прохода:
-//  1. экран целиком: местность + заливка стран (только суша), а за берегом — бесконечный океан с рябью и прибоем;
-//  2. деревья пачками по видимым клеткам: тени и кроны, ветер считается в вершинном шейдере;
-//  3. верхний слой: столицы и названия.
+// Отрисовка карты через WebGL.
+// Статичный фон мира (земля, пляжи, реки, дороги, море, деревья) запекается в чанки 1024x1024 (offscreen-текстуры).
+// В кадре: только видимые чанки (frustum culling) + заливка стран и границы; при сильном приближении видимые
+// деревья повторяются чётким слоем из атласа. Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
+import { borderWidth } from './overlay.js';
+
 const HEAD = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -9,72 +11,128 @@ precision highp float;
 precision mediump float;
 #endif
 `;
-const MAP_VS = `
+// открытое море: одна и та же функция для чанков и для фона за краем мира, поэтому края мира не видно
+const OCEAN = `
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec2 k = mod(i, 289.0);
+  return mix(mix(hash(k), hash(k + vec2(1.0, 0.0)), f.x), mix(hash(k + vec2(0.0, 1.0)), hash(k + vec2(1.0, 1.0)), f.x), f.y);
+}
+// рябь: короткие дуги, у каждой клетки своё место, длина и яркость
+float ripple(vec2 w, vec2 cell, float seed, float px) {
+  vec2 id = floor(w / cell), k = mod(id, 289.0) + seed;
+  float h1 = hash(k), h2 = hash(k + 17.3), h3 = hash(k + 41.7), h4 = hash(k + 73.1);
+  vec2 p = w - id * cell - cell * vec2(0.28 + h1 * 0.44, 0.25 + h2 * 0.5);
+  float len = cell.x * (0.1 + 0.14 * h3);
+  float arc = (1.0 - smoothstep(0.2, 0.45 + px, abs(p.y - p.x * p.x * 0.035 + sin(p.x * 0.5) * 0.5))) * (1.0 - smoothstep(len * 0.4, len, abs(p.x)));
+  return arc * (0.35 + 0.65 * h4) * step(0.3, hash(k + 5.9));
+}
+vec3 waves(vec3 c, vec2 w, float px) {
+  c *= 0.9 + 0.13 * vnoise(w / 70.0) + 0.07 * vnoise(w / 19.0 + 7.0);
+  float fine = clamp(1.6 - px, 0.0, 1.0);
+  float r = ripple(w, vec2(26.0, 13.0), 0.0, px) * 0.2 * fine + ripple(w + 31.0, vec2(64.0, 34.0), 99.0, px) * 0.13;
+  return mix(c, vec3(0.5, 0.68, 0.72), r);
+}
+const vec3 DEEP = vec3(0.063, 0.176, 0.251);
+`;
+const SEA_VS = `
 attribute vec2 aPos;
-uniform vec2 uCam; uniform float uScale; uniform vec2 uView;
+uniform vec2 uCam, uView; uniform float uScale;
 varying vec2 vW;
 void main() {
   gl_Position = vec4(aPos, 0.0, 1.0);
   vW = uCam + vec2(aPos.x, -aPos.y) * uView * 0.5 / uScale;
 }`;
-const MAP_FS = HEAD + `
-uniform sampler2D uBase, uMask, uFill, uSea;
-uniform vec2 uWorld; uniform float uT, uScale, uN;
+const SEA_FS = HEAD + OCEAN + `
+uniform float uScale;
 varying vec2 vW;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() { gl_FragColor = vec4(waves(DEEP, vW, 1.0 / uScale), 1.0); }`;
+// запекание: местность чанка + море с многослойной глубиной и прибоем
+const BAKE_VS = `
+attribute vec2 aPos;
+uniform vec4 uRect;
+varying vec2 vW, vUv;
+void main() {
+  gl_Position = vec4(aPos, 0.0, 1.0);
+  vUv = aPos * 0.5 + 0.5;
+  vW = uRect.xy + vUv * uRect.zw;
+}`;
+const BAKE_FS = HEAD + OCEAN + `
+uniform sampler2D uBase, uSea;
+uniform vec2 uWorld; uniform float uScale, uN;
+varying vec2 vW, vUv;
 void main() {
   vec2 uv = vW / uWorld;
   vec2 suv = (clamp(uv, 0.0, 1.0) * (uN - 1.0) + 0.5) / uN;
   float d = texture2D(uSea, suv).r * 255.0 - 128.0;
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) d = 127.0;
   float px = 1.0 / uScale;
-  vec3 base = texture2D(uBase, uv).rgb;
-  vec4 fill = texture2D(uFill, uv);
-  float lake = texture2D(uMask, uv).a;
-  vec3 land = mix(base * (1.0 - fill.a) + fill.rgb, base, lake);
+  vec3 land = texture2D(uBase, vUv).rgb;
 
-  float w = d + sin(vW.x * 0.045 + vW.y * 0.021) * 2.5 + sin(vW.y * 0.057 - vW.x * 0.017) * 2.0;
-  vec3 sea = mix(vec3(0.20, 0.27, 0.28), vec3(0.14, 0.23, 0.27), smoothstep(0.0, 18.0, w));
-  sea = mix(sea, vec3(0.098, 0.18, 0.23), smoothstep(18.0, 52.0, w));
-  sea = mix(sea, vec3(0.059, 0.118, 0.157), smoothstep(50.0, 120.0, w));
+  // неровность глубин и кромки
+  float w = d + sin(vW.x * 0.045 + vW.y * 0.021) * 1.6 + sin(vW.y * 0.057 - vW.x * 0.017) * 1.3;
+  float deep = w + (vnoise(vW / 37.0) - 0.5) * 18.0 * smoothstep(4.0, 30.0, d);
+  vec3 sea = mix(vec3(0.29, 0.52, 0.51), vec3(0.176, 0.416, 0.471), smoothstep(3.0, 16.0, deep));   // отмель
+  sea = mix(sea, vec3(0.114, 0.306, 0.373), smoothstep(14.0, 36.0, deep));                           // основа
+  sea = mix(sea, vec3(0.078, 0.22, 0.31), smoothstep(36.0, 68.0, deep));
+  sea = mix(sea, DEEP, smoothstep(68.0, 112.0, deep));
+  sea = waves(sea, vW, px);
+  // у края мира море сходится с фоном
+  float edge = min(min(vW.x, vW.y), min(uWorld.x - vW.x, uWorld.y - vW.y));
+  sea = mix(waves(DEEP, vW, px), sea, smoothstep(0.0, 70.0, edge));
 
-  // рябь: у каждого сектора свой хеш — место, длина (8–24 px) и фаза, поэтому рядов нет
-  vec2 id = floor(vW / vec2(90.0, 70.0));
-  vec2 k = mod(id, 289.0);
-  float h1 = hash(k), h2 = hash(k + 17.3), h3 = hash(k + 41.7), h4 = hash(k + 73.1);
-  vec2 p = vW - id * vec2(90.0, 70.0) - vec2(22.0 + h1 * 46.0, 12.0 + h2 * 46.0);
-  p.x -= sin(uT * 0.6 + h3 * 6.28318) * 7.0;
-  float half_ = 4.0 + 8.0 * h3;
-  float arc = (1.0 - smoothstep(0.5, 1.1 + px, abs(p.y - p.x * p.x * 0.016))) * (1.0 - smoothstep(half_ * 0.55, half_, abs(p.x)));
-  float alpha = max(0.0, sin(uT * 1.2 + h4 * 6.28318)) * 0.25;
-  sea = mix(sea, vec3(0.45, 0.55, 0.58), arc * alpha * step(0.38, hash(k + 5.9)) * smoothstep(14.0, 40.0, d));
-
-  // прибой: цикл 3.5 с, пена накатывает на песок и отступает
-  float ph = uT * 6.28318 / 3.5 + sin(vW.x * 0.012) + sin(vW.y * 0.015);
-  float run = 0.5 - 0.5 * cos(ph);
-  float edge = mix(11.0, -7.0, run);
-  float soft = 1.2 + px;
-  vec3 col = mix(land, sea, smoothstep(-soft * 0.6, soft * 0.6, d));
-  float wash = smoothstep(edge - 1.0, edge + 2.0, w) * (1.0 - smoothstep(-1.0, 1.0, w));
-  col = mix(col, vec3(0.30, 0.37, 0.37), wash * 0.6);
-  float foam = 1.0 - smoothstep(0.8, 1.6 + soft, abs(w - edge));
-  col = mix(col, vec3(0.765, 0.82, 0.84), foam * (0.30 + 0.30 * run));
-  float far = 1.0 - smoothstep(0.4, soft, abs(w - 24.0 + 7.0 * sin(ph + 1.8)));
-  col = mix(col, vec3(0.5, 0.6, 0.63), far * 0.2);
-  float line = 1.0 - smoothstep(0.5, 0.8 + px, abs(d + 0.8));
-  col = mix(col, vec3(0.09, 0.08, 0.07), line * 0.6 * (1.0 - foam));
+  // влажный песок у кромки
+  land = mix(land, vec3(0.25, 0.21, 0.145), smoothstep(-5.0, -0.5, w) * 0.7);
+  float soft = 0.45 + px * 0.5;
+  vec3 col = mix(land, sea, smoothstep(-soft, soft, w));
+  // линия прибоя и две слабые волны за ней
+  float broken = 0.55 + 0.45 * vnoise(vW / 6.0);
+  float foam = 1.0 - smoothstep(0.35, 0.65 + soft, abs(w - 0.9));
+  col = mix(col, vec3(0.73, 0.83, 0.81), foam * 0.75 * broken);
+  float w2 = 1.0 - smoothstep(0.2, 0.4 + soft, abs(w - 5.5 - 1.5 * sin(vW.x * 0.09 + vW.y * 0.07)));
+  col = mix(col, vec3(0.62, 0.77, 0.76), w2 * 0.35 * smoothstep(0.35, 0.65, vnoise(vW / 13.0)));
+  float w3 = 1.0 - smoothstep(0.2, 0.4 + soft, abs(w - 12.0 - 2.0 * sin(vW.y * 0.08 - vW.x * 0.05)));
+  col = mix(col, vec3(0.5, 0.69, 0.71), w3 * 0.2 * smoothstep(0.45, 0.75, vnoise(vW / 17.0 + 3.0)));
   gl_FragColor = vec4(col, 1.0);
+}`;
+// кадр: готовый чанк + цвет страны на суше
+const CHUNK_VS = `
+attribute vec2 aPos;
+uniform vec4 uRect;
+uniform vec2 uCam, uView, uWorld; uniform float uScale;
+varying vec2 vUv, vWorld;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  vec2 p = uRect.xy + vUv * uRect.zw;
+  vec2 ndc = (p - uCam) * uScale / uView * 2.0;
+  gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+  vWorld = p / uWorld;
+}`;
+const CHUNK_FS = HEAD + OCEAN + `
+uniform sampler2D uTex, uFill, uMask, uSea;
+uniform float uN, uPx;
+uniform vec2 uSize;
+varying vec2 vUv, vWorld;
+void main() {
+  vec3 c = texture2D(uTex, vUv).rgb;
+  float d = texture2D(uSea, (vWorld * (uN - 1.0) + 0.5) / uN).r * 255.0 - 128.0;
+  // открытое море и край мира рисуются той же функцией, что и фон: иначе на отдалении виден шов (мип-уровни чанка другие)
+  vec2 w = vWorld * uSize;
+  float edge = min(min(w.x, w.y), min(uSize.x - w.x, uSize.y - w.y));
+  float open = max(smoothstep(100.0, 120.0, d), (1.0 - smoothstep(0.0, 70.0, edge)) * smoothstep(1.0, 40.0, d));
+  if (open > 0.0) c = mix(c, waves(DEEP, w, uPx), open);
+  float land = (1.0 - smoothstep(-1.0, 1.0, d)) * (1.0 - texture2D(uMask, vWorld).a);
+  vec4 f = texture2D(uFill, vWorld) * land;
+  gl_FragColor = vec4(c * (1.0 - f.a) + f.rgb, 1.0);
 }`;
 const SPR_VS = `
 attribute vec2 aPos, aTex;
-attribute vec3 aWind;
-uniform vec2 uCam, uView, uWorld; uniform float uScale, uT;
+uniform vec2 uCam, uView, uWorld; uniform float uScale, uFlip;
 varying vec2 vTex, vUv;
 void main() {
   vec2 p = aPos;
-  p.x += sin(uT * 1.5 + aWind.x * 0.02 + aWind.y * 0.02) * 1.8 * aWind.z;
   vec2 ndc = (p - uCam) * uScale / uView * 2.0;
-  gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+  gl_Position = vec4(ndc.x, ndc.y * uFlip, 0.0, 1.0);
   vTex = aTex; vUv = p / uWorld;
 }`;
 const SPR_FS = HEAD + `
@@ -108,7 +166,8 @@ void main() {
   gl_FragColor = vec4(0.071, 0.063, 0.055, 1.0);
 }`;
 
-const TILE = 256;
+const TILE = 128;                 // клетка деревьев
+const DETAIL_ZOOM = 2.2;          // от этого масштаба деревья повторяются чётким слоем
 
 function program(gl, vs, fs, attrs, unis) {
   const prog = gl.createProgram();
@@ -127,11 +186,13 @@ function program(gl, vs, fs, attrs, unis) {
   return { prog, u };
 }
 
-export function createRenderer(canvas, worldW, worldH) {
+export function createRenderer(canvas, worldW, worldH, chunkPx) {
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
   if (!gl) throw new Error('WebGL недоступен');
-  const mapP = program(gl, MAP_VS, MAP_FS, ['aPos'], ['uCam', 'uScale', 'uView', 'uWorld', 'uT', 'uN', 'uBase', 'uMask', 'uFill', 'uSea']);
-  const sprP = program(gl, SPR_VS, SPR_FS, ['aPos', 'aTex', 'aWind'], ['uCam', 'uScale', 'uView', 'uWorld', 'uT', 'uTex', 'uFill', 'uTint']);
+  const bakeP = program(gl, BAKE_VS, BAKE_FS, ['aPos'], ['uRect', 'uScale', 'uWorld', 'uN', 'uBase', 'uSea']);
+  const seaP = program(gl, SEA_VS, SEA_FS, ['aPos'], ['uCam', 'uScale', 'uView']);
+  const chunkP = program(gl, CHUNK_VS, CHUNK_FS, ['aPos'], ['uRect', 'uCam', 'uScale', 'uView', 'uWorld', 'uN', 'uPx', 'uSize', 'uTex', 'uFill', 'uMask', 'uSea']);
+  const sprP = program(gl, SPR_VS, SPR_FS, ['aPos', 'aTex'], ['uCam', 'uScale', 'uView', 'uWorld', 'uFlip', 'uTex', 'uFill', 'uTint']);
   const lineP = program(gl, LINE_VS, LINE_FS, ['aPos', 'aDir'], ['uCam', 'uScale', 'uView', 'uWorld', 'uW', 'uN', 'uSea', 'uMask']);
   let lines = null, lineCount = 0;
   const buffer = data => {
@@ -141,9 +202,6 @@ export function createRenderer(canvas, worldW, worldH) {
     return b;
   };
   const screen = buffer([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
-  const topQuad = [];
-  for (const [a, b] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) topQuad.push(a * worldW, b * worldH, a, b, 0, 0, 0);
-  const top = buffer(topQuad);
   const makeTex = () => {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -151,7 +209,7 @@ export function createRenderer(canvas, worldW, worldH) {
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     return t;
   };
-  const tex = { base: makeTex(), mask: makeTex(), fill: makeTex(), top: makeTex(), sea: makeTex(), atlas: makeTex() };
+  const tex = { ground: makeTex(), mask: makeTex(), fill: makeTex(), sea: makeTex(), atlas: makeTex() };
   const upload = (t, src, premul) => {
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul);
@@ -161,27 +219,47 @@ export function createRenderer(canvas, worldW, worldH) {
   const bind = (unit, t, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc, unit); };
   const attribs = (b, layout, stride) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       if (i >= layout.length) { gl.disableVertexAttribArray(i); continue; }
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, layout[i][0], gl.FLOAT, false, stride * 4, layout[i][1] * 4);
     }
   };
-  const camera = (u, cam, t) => {
+  const camera = (u, cam) => {
     gl.uniform2f(u.uCam, cam.x, cam.y);
     gl.uniform1f(u.uScale, cam.scale);
     gl.uniform2f(u.uView, cam.viewW, cam.viewH);
     gl.uniform2f(u.uWorld, worldW, worldH);
-    gl.uniform1f(u.uT, t);
   };
+  const overlaps = (a, x0, y0, x1, y1) => a.x < x1 && a.x + a.size > x0 && a.y < y1 && a.y + a.size > y0;
 
-  let seaN = 2, trees = null, shadows = null, chunks = [];
+  let seaN = 2, shadowCell = 0;
+  const cells = new Map();              // клетка деревьев -> { x, y, crown, shade, count }
+  const baked = new Map();              // чанк карты -> { x, y, size, tex, fbo }
+  const stats = { chunks: 0, drawn: 0, bakes: 0 };
+
+  // деревья в экране или в чанке: сначала все тени, потом все кроны
+  function drawTrees(cam, flip, tint, x0, y0, x1, y1) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(sprP.prog);
+    camera(sprP.u, cam);
+    gl.uniform1f(sprP.u.uFlip, flip);
+    bind(0, tex.atlas, sprP.u.uTex);
+    bind(2, tex.fill, sprP.u.uFill);
+    const seen = [];
+    for (const c of cells.values()) if (c.x - 12 < x1 && c.x + TILE + 12 > x0 && c.y - 12 < y1 && c.y + TILE + 12 > y0) seen.push(c);
+    for (const [key, t] of [['shade', 0], ['crown', tint]]) {
+      gl.uniform1f(sprP.u.uTint, t);
+      for (const c of seen) { attribs(c[key], [[2, 0], [2, 2]], 4); gl.drawArrays(gl.TRIANGLES, 0, c.count); }
+    }
+    gl.disable(gl.BLEND);
+  }
+
   return {
-    maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
-    uploadBase(src) { upload(tex.base, src, false); },
+    stats,
     uploadMask(src) { upload(tex.mask, src, false); },
     uploadFill(src) { upload(tex.fill, src, true); },
-    uploadTop(src) { upload(tex.top, src, true); },
     uploadBorders(segs) {
       const out = [];
       for (let i = 0; i < segs.length; i += 4) {
@@ -201,83 +279,124 @@ export function createRenderer(canvas, worldW, worldH) {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, n, n, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, bytes);
     },
-    // деревья раскладываются по клеткам TILE x TILE; на кадре рисуются только клетки в экране
-    uploadTrees(list, atlas) {
+    uploadAtlas(atlas) {
+      shadowCell = atlas.shadow;
       upload(tex.atlas, atlas.canvas, true);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      const cells = new Map();
+    },
+    // деревья раскладываются по клеткам; boxes — пересобрать только клетки, задетые этими прямоугольниками (null — все)
+    updateTrees(list, boxes = null) {
+      const want = boxes && new Set();
+      if (boxes) for (const [x0, y0, x1, y1] of boxes) {
+        for (let j = Math.floor(y0 / TILE); j <= Math.floor(y1 / TILE); j++) for (let i = Math.floor(x0 / TILE); i <= Math.floor(x1 / TILE); i++) want.add(j * 1000 + i);
+      }
+      for (const [key, c] of cells) if (!want || want.has(key)) { gl.deleteBuffer(c.crown); gl.deleteBuffer(c.shade); cells.delete(key); }
+      const groups = new Map();
       for (const t of list) {
         const key = Math.floor(t.y / TILE) * 1000 + Math.floor(t.x / TILE);
-        if (!cells.has(key)) cells.set(key, []);
-        cells.get(key).push(t);
+        if (want && !want.has(key)) continue;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(t);
       }
-      const crown = [], shade = [];
-      const quad = (out, t, cell, cx, cy, hx, hy, rot, wind) => {
+      const quad = (out, cell, cx, cy, hx, hy, rot) => {
         const c = Math.cos(rot), s = Math.sin(rot);
         for (const [a, b] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) {
           const x = (a * 2 - 1) * hx, y = (b * 2 - 1) * hy;
-          out.push(cx + x * c - y * s, cy + x * s + y * c,
-            (cell % 6 + 0.005 + a * 0.99) * 160 / 1024, (Math.floor(cell / 6) + 0.005 + b * 0.99) * 160 / 1024,
-            t.x, t.y, wind * (b ? 0.45 : 1));
+          out.push(cx + x * c - y * s, cy + x * s + y * c, (cell % 6 + 0.005 + a * 0.99) * 160 / 1024, (Math.floor(cell / 6) + 0.005 + b * 0.99) * 160 / 1024);
         }
       };
-      chunks = [];
-      let first = 0;
-      for (const key of [...cells.keys()].sort((a, b) => a - b)) {
-        const group = cells.get(key);
+      for (const [key, group] of groups) {
+        const crown = [], shade = [];
         for (const t of group) {
           const half = t.r * 1.05 * 80 / 58;
-          quad(crown, t, t.k, t.x, t.y, half, half, 0, 1);
-          quad(shade, t, atlas.shadow, t.x + t.r, t.y + t.r * 0.85, t.r * 2.1, t.r * 1.15, 0.62, 0);
+          quad(crown, t.k, t.x, t.y, half, half, 0);
+          quad(shade, shadowCell, t.x + t.r, t.y + t.r * 0.85, t.r * 2.1, t.r * 1.15, 0.62);
         }
-        chunks.push({ x: (key % 1000) * TILE, y: Math.floor(key / 1000) * TILE, first, count: group.length * 6 });
-        first += group.length * 6;
+        cells.set(key, { x: (key % 1000) * TILE, y: Math.floor(key / 1000) * TILE, crown: buffer(crown), shade: buffer(shade), count: group.length * 6 });
       }
-      if (trees) { gl.deleteBuffer(trees); gl.deleteBuffer(shadows); }
-      trees = buffer(crown);
-      shadows = buffer(shade);
     },
-
-    draw(cam, time = 0) {
-      const t = time % 3600;
-      gl.viewport(0, 0, canvas.width, canvas.height);
+    // новый мир: старые чанки освобождаются
+    reset() {
+      for (const b of baked.values()) { gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.fbo); }
+      baked.clear();
+      stats.chunks = 0;
+    },
+    // запечь (или перезапечь) один чанк: местность + море + деревья в offscreen-текстуру
+    bake(chunk) {
+      let b = baked.get(chunk);
+      if (!b) {
+        const t = makeTex();
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, chunkPx, chunkPx, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        b = { x: chunk.x, y: chunk.y, size: chunk.size, tex: t, fbo };
+        baked.set(chunk, b);
+        stats.chunks = baked.size;
+      }
+      upload(tex.ground, chunk.canvas, false);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, b.fbo);
+      gl.viewport(0, 0, chunkPx, chunkPx);
       gl.disable(gl.BLEND);
-      gl.useProgram(mapP.prog);
-      camera(mapP.u, cam, t);
-      gl.uniform1f(mapP.u.uN, seaN);
-      bind(0, tex.base, mapP.u.uBase); bind(1, tex.mask, mapP.u.uMask); bind(2, tex.fill, mapP.u.uFill); bind(3, tex.sea, mapP.u.uSea);
+      gl.useProgram(bakeP.prog);
+      gl.uniform4f(bakeP.u.uRect, b.x, b.y, b.size, b.size);
+      gl.uniform2f(bakeP.u.uWorld, worldW, worldH);
+      gl.uniform1f(bakeP.u.uScale, chunkPx / b.size);
+      gl.uniform1f(bakeP.u.uN, seaN);
+      bind(0, tex.ground, bakeP.u.uBase); bind(3, tex.sea, bakeP.u.uSea);
       attribs(screen, [[2, 0]], 2);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+      const view = { x: b.x + b.size / 2, y: b.y + b.size / 2, scale: chunkPx / b.size, viewW: chunkPx, viewH: chunkPx };
+      drawTrees(view, 1, 0, b.x, b.y, b.x + b.size, b.y + b.size);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, b.tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      chunk.dirty = false;
+      stats.bakes++;
+    },
+
+    draw(cam) {
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.disable(gl.BLEND);
+      const hw = cam.viewW / 2 / cam.scale, hh = cam.viewH / 2 / cam.scale;
+      const x0 = cam.x - hw, y0 = cam.y - hh, x1 = cam.x + hw, y1 = cam.y + hh;
+      if (x0 < 0 || y0 < 0 || x1 > worldW || y1 > worldH) {          // за краем мира — открытое море
+        gl.useProgram(seaP.prog);
+        gl.uniform2f(seaP.u.uCam, cam.x, cam.y); gl.uniform1f(seaP.u.uScale, cam.scale); gl.uniform2f(seaP.u.uView, cam.viewW, cam.viewH);
+        attribs(screen, [[2, 0]], 2);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      gl.useProgram(chunkP.prog);
+      camera(chunkP.u, cam);
+      gl.uniform1f(chunkP.u.uN, seaN);
+      gl.uniform1f(chunkP.u.uPx, 1 / cam.scale);
+      gl.uniform2f(chunkP.u.uSize, worldW, worldH);
+      bind(1, tex.mask, chunkP.u.uMask); bind(2, tex.fill, chunkP.u.uFill); bind(3, tex.sea, chunkP.u.uSea);
+      attribs(screen, [[2, 0]], 2);
+      stats.drawn = 0;
+      for (const b of baked.values()) {
+        if (!overlaps(b, x0, y0, x1, y1)) continue;
+        bind(0, b.tex, chunkP.u.uTex);
+        gl.uniform4f(chunkP.u.uRect, b.x, b.y, b.size, b.size);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        stats.drawn++;
+      }
+
+      if (cam.scale >= DETAIL_ZOOM) drawTrees(cam, -1, 2, x0, y0, x1, y1);
 
       if (lineCount) {
         gl.useProgram(lineP.prog);
-        camera(lineP.u, cam, t);
-        gl.uniform1f(lineP.u.uW, Math.max(1.2, 2.2 / cam.scale));
+        camera(lineP.u, cam);
+        gl.uniform1f(lineP.u.uW, borderWidth(cam.scale));
         gl.uniform1f(lineP.u.uN, seaN);
         bind(1, tex.mask, lineP.u.uMask); bind(3, tex.sea, lineP.u.uSea);
         attribs(lines, [[2, 0], [2, 2]], 4);
         gl.drawArrays(gl.TRIANGLES, 0, lineCount);
       }
-
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(sprP.prog);
-      camera(sprP.u, cam, t);
-      bind(2, tex.fill, sprP.u.uFill);
-      const hw = cam.viewW / 2 / cam.scale + 50, hh = cam.viewH / 2 / cam.scale + 50;
-      const seen = chunks.filter(c => c.x < cam.x + hw && c.x + TILE > cam.x - hw && c.y < cam.y + hh && c.y + TILE > cam.y - hh);
-      bind(0, tex.atlas, sprP.u.uTex);
-      for (const [buf, tint] of [[shadows, 0], [trees, 1]]) {
-        if (!buf) continue;
-        gl.uniform1f(sprP.u.uTint, tint);
-        attribs(buf, [[2, 0], [2, 2], [3, 4]], 7);
-        for (const c of seen) gl.drawArrays(gl.TRIANGLES, c.first, c.count);
-      }
-      gl.uniform1f(sprP.u.uTint, 0);
-      bind(0, tex.top, sprP.u.uTex);
-      attribs(top, [[2, 0], [2, 2], [3, 4]], 7);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
     },
   };
 }

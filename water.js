@@ -8,7 +8,11 @@
 
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
-const SHORE = 'rgba(90,84,60,0.45)';   // тонкая полупрозрачная кромка: переход трава → песок → вода
+// палитра воды — как во рвах замков
+export const WATER = { base: '#1d4e5f', deep: '#143846', shallow: '#2d6a78' };
+const WET = 'rgba(58,48,32,0.55)';       // влажная земля у кромки
+const MUD = '#4a3f2c';
+const FOAM = 'rgba(182,212,208,0.55)';   // тонкая линия прибоя
 const THICK = 1.3 * 1.4;    // реки на 40% толще (к прежним 30%): вся длина, от истока к устью расширение сохраняется
 
 export function makeWater({ W, H, rand, noise, forestAt, land }) {
@@ -111,7 +115,7 @@ export function makeWater({ W, H, rand, noise, forestAt, land }) {
       len += LSTEP;
       if (x < 0 || y < 0 || x > W || y > H) return { pts, dry: false };   // ушла за край карты
       if (i * LSTEP > 60 && isWater(x, y)) {                              // впала в море, озеро или реку
-        for (let k = 0; k < 2; k++) {                                      // устье заходит в воду, а не обрывается на берегу
+        for (let k = 0, m = isSea(x, y) ? 2 : 0; k < m; k++) {             // морское устье заходит в воду; приток кончается в реке
           x += Math.cos(ang) * LSTEP;
           y += Math.sin(ang) * LSTEP;
           pts.push([x, y]);
@@ -211,7 +215,7 @@ function lakePath(ctx, pts) {
 }
 
 // плотная выборка русла (кубическая интерполяция) с полуширинами
-function densify(pts, w) {
+export function densify(pts, w) {
   const c = [], hw = [];
   const K = 4;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -260,108 +264,127 @@ function scaled(pts, cx, cy, f) {
   return pts.map(([x, y]) => [cx + (x - cx) * f, cy + (y - cy) * f]);
 }
 
-// река: кромка, мелководье, тёмная стрежень, блики по течению
-function paintRiver(ctx, mctx, rv, idx) {
-  const R = densify(rv.pts, rv.w);
-  ribbonPath(ctx, R, 2.2); ctx.fillStyle = SHORE; ctx.fill();
-  ribbonPath(ctx, R, 1.3); ctx.fillStyle = '#16242c'; ctx.fill();    // мягкая кромка берега
-  // градиент поперёк русла: у берега светлая бирюза, к стрежню глубокая синь; вниз по течению вода темнее
-  const c0 = R.c[0], c1 = R.c[R.c.length - 1];
-  const lg = ctx.createLinearGradient(c0[0], c0[1], c1[0], c1[1]);
-  lg.addColorStop(0, '#1f3d4e'); lg.addColorStop(1, '#192E3B');
-  const bank = [143, 217, 212].map(v => v * 0.95), deep = [31, 106, 170].map(v => v * 0.95);   // на 5% темнее: глубже, насыщеннее
-  const STEPS = 8;
-  for (let s2 = 0; s2 < STEPS; s2++) {
-    const t = s2 / (STEPS - 1);
-    const k = 1 - 0.92 * t;                                           // доля полуширины: от берега к центру
-    const e = t * t * (3 - 2 * t);                                    // плавный переход цвета
-    const col = bank.map((v, i) => Math.round(v + (deep[i] - v) * e));
-    ribbonPath(ctx, R, s2 === 0 ? 0.4 : 0, k);
-    ctx.fillStyle = t > 0.6 ? lg : `rgb(${col[0]},${col[1]},${col[2]})`;
-    ctx.globalAlpha = t > 0.6 ? 0.55 + 0.45 * ((t - 0.6) / 0.4) : 1;
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  // светлый блик по центру: узкая светлая линия вдоль стрежня
-  strokeLine(ctx, R.c, Math.max(0.6, Math.max(...rv.w) * 0.28), 'rgba(195,210,215,0.22)');
-  // блики по течению: пунктир вдоль стрежня
-  const hw = Math.max(0.5, Math.max(...rv.w));
-  ctx.setLineDash([Math.max(3, hw * 2.2), Math.max(5, hw * 4)]);
-  ctx.lineDashOffset = -idx * 9;
-  ctx.lineWidth = Math.max(0.7, hw * 0.22);
-  ctx.strokeStyle = 'rgba(195,210,215,0.2)';
-  ctx.beginPath();
-  ctx.moveTo(R.c[0][0], R.c[0][1]);
-  for (let i = 1; i < R.c.length; i++) ctx.lineTo(R.c[i][0], R.c[i][1]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.lineDashOffset = 0;
-  // маска: вода русла
-  ribbonPath(mctx, R, 0.5);
-  mctx.fillStyle = '#fff';
-  mctx.fill();
-}
-
-// озеро: светящаяся кромка, песчаный берег, глубина от тёмно-синего к бирюзе, кольца волн, блики, кувшинки и камыш
-function paintLake(ctx, mctx, l) {
-  const { cx, cy, r, pts } = l;
-  const hash = i => { const s = Math.sin(i * 127.1 + cx * 0.37 + cy * 0.71) * 43758.5453; return s - Math.floor(s); };
-  // 1. мягкое белое свечение вокруг и песчаная кромка
-  lakePath(ctx, pts); ctx.lineWidth = 26; ctx.strokeStyle = 'rgba(195,210,215,0.10)'; ctx.stroke();
-  lakePath(ctx, pts); ctx.lineWidth = 17; ctx.strokeStyle = 'rgba(195,210,215,0.18)'; ctx.stroke();
-  lakePath(ctx, pts); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(80,70,52,0.55)'; ctx.stroke();
-  // 2. вода: глубокий центр, яркое мелководье у берега
-  const g = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r * 1.25);
-  g.addColorStop(0, '#0F1E28');
-  g.addColorStop(0.45, '#142832');
-  g.addColorStop(0.8, '#192E3B');
-  g.addColorStop(1, '#2a4552');
-  lakePath(ctx, pts); ctx.fillStyle = g; ctx.fill();
-  ctx.save();
-  lakePath(ctx, pts); ctx.clip();
-  lakePath(ctx, pts); ctx.lineWidth = Math.max(8, r * 0.55); ctx.strokeStyle = 'rgba(120,150,160,0.25)'; ctx.stroke();
-  lakePath(ctx, pts); ctx.lineWidth = Math.max(3, r * 0.16); ctx.strokeStyle = 'rgba(195,210,215,0.3)'; ctx.stroke();
-  ctx.setLineDash([12, 14]);
-  for (const f of [0.5, 0.72, 0.9]) {
-    lakePath(ctx, scaled(pts, cx, cy, f)); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(236,252,255,0.2)'; ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(255,255,255,0.28)';
-  ctx.beginPath(); ctx.ellipse(cx - r * 0.3, cy - r * 0.35, r * 0.26, r * 0.09, -0.4, 0, TAU); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  ctx.beginPath(); ctx.ellipse(cx + r * 0.22, cy + r * 0.12, r * 0.14, r * 0.05, -0.4, 0, TAU); ctx.fill();
-  // кувшинки на мелководье
-  const nLily = Math.min(7, 2 + Math.round(r / 12));
-  for (let i = 0; i < nLily; i++) {
-    const a = hash(i + 1) * TAU, d = r * (0.38 + hash(i + 40) * 0.34), x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * 0.85, s = 3.2 + hash(i + 80) * 2.4;
-    const notch = hash(i + 7) * TAU;
-    ctx.fillStyle = '#2a4a28'; ctx.strokeStyle = '#12281a'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, s, notch + 0.35, notch + TAU - 0.35); ctx.closePath(); ctx.fill(); ctx.stroke();
-    if (i % 3 === 0) { ctx.fillStyle = '#6a5a60'; ctx.beginPath(); ctx.arc(x + 0.4, y - 0.4, s * 0.32, 0, TAU); ctx.fill(); }
-  }
-  ctx.restore();
-  // 3. камыш у берега (снаружи воды)
-  const n = pts.length;
-  for (let i = 0; i < n; i += 2) {
-    if (hash(i + 200) > 0.62) continue;
-    const p = pts[i], dx = p[0] - cx, dy = p[1] - cy, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
-    const bx = p[0] + ux * 5, by = p[1] + uy * 5;
-    ctx.lineCap = 'round';
-    for (let k = 0; k < 4; k++) {
-      const sx = bx + (k - 1.5) * 2.4, h = 7 + hash(i * 5 + k) * 6, lean = (hash(i * 9 + k) - 0.5) * 3;
-      ctx.lineWidth = 1.5; ctx.strokeStyle = k % 2 ? '#1f3d22' : '#2e4a26';
-      ctx.beginPath(); ctx.moveTo(sx, by); ctx.lineTo(sx + lean, by - h); ctx.stroke();
-      if (k === 1 || k === 2) { ctx.fillStyle = '#7a4d26'; ctx.beginPath(); ctx.ellipse(sx + lean, by - h, 1.2, 2.4, 0, 0, TAU); ctx.fill(); }
+// ---- берег: галька, камни, осока ----
+export function makeBank(water) {
+  const out = [];
+  let a = 90210;
+  const r = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
+  const add = (x, y, nx, ny) => {
+    const u = r(), d = u < 0.5 ? 0.9 + r() * 1.8 : 0.6 + r() * 2.6;
+    const px = x + nx * d, py = y + ny * d;
+    if (water.isWater(px, py)) return;
+    out.push({ x: px, y: py, k: u < 0.5 ? 0 : u < 0.68 ? 1 : 2, s: 0.7 + r() * 0.7, h: r() });   // 0 галька, 1 камень, 2 осока
+  };
+  for (const rv of water.rivers) {
+    const R = densify(rv.pts, rv.w);
+    for (let i = 2; i < R.c.length - 2; i += 2) {
+      const p = R.c[i], q = R.c[i + 1], o = R.c[i - 1], l = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1;
+      const nx = -(q[1] - o[1]) / l, ny = (q[0] - o[0]) / l;
+      for (const s of [-1, 1]) if (r() < 0.6) add(p[0] + nx * s * R.hw[i] + (r() - 0.5) * 2, p[1] + ny * s * R.hw[i] + (r() - 0.5) * 2, nx * s, ny * s);
     }
   }
-  lakePath(mctx, pts); mctx.fillStyle = '#fff'; mctx.fill();
+  for (const l of water.lakes) {
+    for (let i = 0; i < l.pts.length; i++) {
+      const p = l.pts[i], q = l.pts[(i + 1) % l.pts.length];
+      const steps = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 3);
+      for (let k = 0; k < steps; k++) {
+        if (r() > 0.65) continue;
+        const x = p[0] + (q[0] - p[0]) * k / steps, y = p[1] + (q[1] - p[1]) * k / steps, d = Math.hypot(x - l.cx, y - l.cy) || 1;
+        add(x, y, (x - l.cx) / d, (y - l.cy) / d);
+      }
+    }
+  }
+  return out;
 }
 
-// весь рельеф воды: песок моря, реки, глубокое море, озёра. ctx — цвет, mctx — маска (мировые координаты)
-export function paintWater(ctx, mctx, water) {
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  water.rivers.forEach((rv, i) => paintRiver(ctx, mctx, rv, i)); // 2. реки: устья уходят под воду моря
-  for (const l of water.lakes) paintLake(ctx, mctx, l);          // 4. озёра поверх рек: река заканчивается в озере
-  ctx.setLineDash([]);
+export function drawBankItem(ctx, b) {
+  const { x, y, s, h } = b;
+  if (b.k === 2) {                                                   // пучок осоки
+    ctx.lineCap = 'round'; ctx.lineWidth = 0.32 * s;
+    for (let i = 0; i < 5; i++) {
+      const dx = (i - 2) * 0.55 * s, hh = (1.7 + ((h * 37 + i * 0.37) % 1) * 1.7) * s, lean = (i - 2) * 0.35 * s;
+      ctx.strokeStyle = i % 2 ? '#56703a' : '#33502b';
+      ctx.beginPath(); ctx.moveTo(x + dx * 0.5, y); ctx.quadraticCurveTo(x + dx, y - hh * 0.6, x + dx + lean, y - hh); ctx.stroke();
+      if (i === 2 && h > 0.55) { ctx.fillStyle = '#6e4a2a'; ctx.beginPath(); ctx.ellipse(x + dx + lean, y - hh, 0.28 * s, 0.62 * s, 0, 0, TAU); ctx.fill(); }
+    }
+    return;
+  }
+  const n = b.k === 1 ? 1 : 3;                                       // камень или россыпь гальки
+  for (let i = 0; i < n; i++) {
+    const px = x + (i ? Math.cos(h * 20 + i * 2.3) * 1.4 * s : 0), py = y + (i ? Math.sin(h * 20 + i * 2.3) * 0.9 * s : 0);
+    const rr = (b.k === 1 ? 1.25 : 0.52 - i * 0.08) * s;
+    ctx.fillStyle = 'rgba(10,14,12,0.4)'; ctx.beginPath(); ctx.ellipse(px + rr * 0.35, py + rr * 0.45, rr, rr * 0.68, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = ['#6a6c66', '#7b7667', '#575d60'][(i + (h * 9 | 0)) % 3]; ctx.beginPath(); ctx.ellipse(px, py, rr, rr * 0.72, h * 3, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(215,215,195,0.35)'; ctx.beginPath(); ctx.ellipse(px - rr * 0.3, py - rr * 0.28, rr * 0.4, rr * 0.22, h * 3, 0, TAU); ctx.fill();
+  }
+}
+
+// убирает береговые мелочи из-под дорог и тропинок
+export function dropBank(map, lines, r) {
+  const keep = map.bank.filter(b => !lines.some(l => {
+    if (b.x < l.bb[0] - r || b.y < l.bb[1] - r || b.x > l.bb[2] + r || b.y > l.bb[3] + r) return false;
+    return l.pts.some(p => Math.hypot(p[0] - b.x, p[1] - b.y) < r);
+  }));
+  if (keep.length === map.bank.length) return;
+  map.bank.length = 0;
+  for (const b of keep) map.bank.push(b);
+  map.bankVersion++;
+}
+
+// линия вдоль русла, смещённая на долю f полуширины, с мелкой волной
+export function flowLine(R, f, phase) {
+  return R.c.map((p, i) => {
+    const a = R.c[Math.max(0, i - 1)], b = R.c[Math.min(R.c.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const d = R.hw[i] * (f + 0.1 * Math.sin(i * 0.55 + phase));
+    return [p[0] - (b[1] - a[1]) / l * d, p[1] + (b[0] - a[0]) / l * d];
+  });
+}
+
+// весь рельеф воды слоями сразу по всем рекам и озёрам, поэтому слияния и устья без швов.
+// ctx — цвет, mctx — маска (мировые координаты)
+export function paintWater(ctx, mctx, water, bank = []) {
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const rivers = water.rivers.map(rv => densify(rv.pts, rv.w));
+  const fillRivers = (grow, col, k = 1) => { ctx.fillStyle = col; for (const R of rivers) { ribbonPath(ctx, R, grow, k); ctx.fill(); } };
+  const strokeLakes = (lw, col) => { ctx.lineWidth = lw; ctx.strokeStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.stroke(); } };
+  const fillLakes = col => { ctx.fillStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.fill(); } };
+  // 1. берег: мягкий переход травы во влажную землю
+  fillRivers(4.2, 'rgba(92,80,52,0.22)'); fillRivers(2.8, WET); fillRivers(1.6, MUD);
+  strokeLakes(9, 'rgba(92,80,52,0.22)'); strokeLakes(6, WET); strokeLakes(3.4, MUD);
+  // 2. тонкая пена, поверх неё отмель: от пены остаётся только кромка
+  fillRivers(0.55, FOAM); strokeLakes(1.1, FOAM);
+  fillLakes(WATER.shallow); fillRivers(0, WATER.shallow);
+  // 3. глубина русла: плавно от отмели к основе и стрежню
+  const mix = (a, b, t) => { const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16); return `rgb(${[16, 8, 0].map(s => Math.round(((p >> s) & 255) * (1 - t) + ((q >> s) & 255) * t)).join(',')})`; };
+  for (let i = 1; i <= 4; i++) fillRivers(0, mix(WATER.shallow, WATER.base, i / 4), 1 - i * 0.11);
+  for (let i = 1; i <= 4; i++) fillRivers(0, mix(WATER.base, WATER.deep, i / 4), 0.52 - i * 0.09);
+  // 4. озёра: та же палитра, глубина к середине; у края прозрачно, чтобы устья рек сливались
+  for (const l of water.lakes) {
+    ctx.save(); lakePath(ctx, l.pts); ctx.clip();
+    const g = ctx.createRadialGradient(l.cx, l.cy, l.r * 0.05, l.cx, l.cy, l.r * 1.02);
+    g.addColorStop(0, WATER.deep); g.addColorStop(0.35, WATER.deep); g.addColorStop(0.62, WATER.base);
+    g.addColorStop(0.86, 'rgba(29,78,95,0.45)'); g.addColorStop(1, 'rgba(45,106,120,0)');
+    ctx.fillStyle = g; ctx.fillRect(l.cx - l.R, l.cy - l.R, l.R * 2, l.R * 2);
+    ctx.lineWidth = 0.45; ctx.strokeStyle = 'rgba(180,225,235,0.18)';
+    [0.42, 0.62, 0.8].forEach((f, i) => { ctx.setLineDash([5 + i * 3, 7 + i * 2]); lakePath(ctx, scaled(l.pts, l.cx, l.cy, f)); ctx.stroke(); });
+    ctx.setLineDash([]);
+    for (let i = 0; i < 5; i++) {                                    // кувшинки на отмели
+      const a = (i * 2.4 + l.cx) % TAU, d = l.r * (0.55 + (i % 3) * 0.08), x = l.cx + Math.cos(a) * d, y = l.cy + Math.sin(a) * d * 0.85;
+      ctx.fillStyle = '#34542f'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 1.5, a + 0.4, a + TAU - 0.4); ctx.fill();
+    }
+    ctx.restore();
+  }
+  // 5. тонкие линии течения, повторяющие изгибы
+  rivers.forEach((R, n) => {
+    [-0.48, -0.08, 0.38].forEach((f, i) => {
+      ctx.setLineDash([9 + i * 4, 6 + ((n + i) % 3) * 4]); ctx.lineDashOffset = n * 7 + i * 11;
+      strokeLine(ctx, flowLine(R, f, n + i * 2), 0.42, 'rgba(180,225,235,0.18)');
+    });
+  });
+  ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  for (const b of bank) drawBankItem(ctx, b);
+  // маска воды
+  mctx.fillStyle = '#fff';
+  for (const R of rivers) { ribbonPath(mctx, R, 0.5); mctx.fill(); }
+  for (const l of water.lakes) { lakePath(mctx, l.pts); mctx.fill(); }
 }
