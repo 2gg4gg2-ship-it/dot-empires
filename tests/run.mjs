@@ -217,7 +217,7 @@ check('интерфейс: все id из main.js есть в index.html', () =>
 });
 
 check('интерфейс: все модули есть в проекте', () => {
-  for (const f of ['index.html', 'main.js', 'map.js', 'strategy.js', 'overlay.js', 'render.js', 'camera.js', 'sim.js', 'battle.js', 'sprites.js', 'package.json', 'README.md']) {
+  for (const f of ['index.html', 'main.js', 'map.js', 'water.js', 'strategy.js', 'overlay.js', 'render.js', 'camera.js', 'sim.js', 'battle.js', 'sprites.js', 'package.json', 'README.md']) {
     expect(existsSync(path.join(ROOT, f)), 'нет файла ' + f);
   }
 });
@@ -249,7 +249,8 @@ check('монеты: диаметр не меньше 18 px при масшта�
 });
 
 check('местность: позиции деревьев, брёвен, пней и провинций не изменились после перерисовки', () => {
-  const expected = { 1: ['a8fd57ac63461b02', 7695], 2: ['06e20b60aa89c3b4', 4116], 3: ['ff6f135410beb436', 5794], 12345: ['25110cacc4c0b94a', 5818] };
+  // снимок после просеки у рек, озёр и моря: деревья, брёвна и пни у воды убраны, остальное как раньше
+  const expected = { 1: ['d4babedf293c76f9', 5482], 2: ['a324759b303e66a4', 3138], 3: ['53ac75e5a6d78f62', 4081], 12345: ['e08b2e700ee84164', 4329] };
   for (const seed of Object.keys(expected)) {
     const w = map.generateMap(Number(seed), 256);
     const j = JSON.stringify([w.terrain.trees, w.terrain.logs, w.terrain.stumps, w.provinces.map(p => [p.cx, p.cy])]);
@@ -361,6 +362,106 @@ check('вода: на карте есть озёра и водоёмы зани�
 check('вода: один и тот же seed даёт ту же воду', () => {
   const a = map.generateMap(5, 256), b = map.generateMap(5, 256);
   expect(JSON.stringify(a.water) === JSON.stringify(b.water), 'вода различается');
+});
+
+check('реки: часть русел иссякает внутри карты и тает острием, остальные доходят до воды или края', () => {
+  let dry = 0, long = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const w = map.generateMap(seed, 256);
+    for (const rv of w.water.rivers) {
+      if (!rv.dry) { long++; continue; }
+      dry++;
+      const end = rv.pts[rv.pts.length - 1];
+      expect(end[0] >= 0 && end[1] >= 0 && end[0] <= map.WORLD_W && end[1] <= map.WORLD_H, 'иссякшее русло вышло за край карты, мир ' + seed);
+      expect(rv.w[rv.w.length - 1] < 1, 'иссякшее русло не сужается до острия, мир ' + seed);
+    }
+  }
+  expect(dry >= 6, 'мало иссякших рек: ' + dry);
+  expect(long >= 12, 'мало длинных рек: ' + long);
+});
+
+check('дороги: у дороги нет деревьев, лес расступается', () => {
+  for (const seed of [1, 2, 3]) {
+    const w = map.generateMap(seed, 256);
+    const roads = w.terrain.roads;
+    expect(roads.length >= 5, 'мало дорог, мир ' + seed);
+    for (const rd of roads) {
+      for (const t of w.terrain.trees) {
+        let best = Infinity;
+        for (let i = 0; i + 1 < rd.pts.length; i++) {
+          const a = rd.pts[i], b = rd.pts[i + 1];
+          const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+          const k = Math.max(0, Math.min(1, ((t.x - a[0]) * dx + (t.y - a[1]) * dy) / l2));
+          best = Math.min(best, Math.hypot(t.x - a[0] - dx * k, t.y - a[1] - dy * k));
+        }
+        expect(best >= rd.hw, 'дерево на дороге, мир ' + seed);
+      }
+    }
+  }
+});
+
+check('дороги: не обрываются посреди поля, концы у поселения, у воды или за краем карты', () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const w = map.generateMap(seed, 256);
+    const { roads, towns } = w.terrain;
+    for (const rd of roads) {
+      for (const p of [rd.pts[0], rd.pts[rd.pts.length - 1]]) {
+        const outside = p[0] < 0 || p[1] < 0 || p[0] > map.WORLD_W || p[1] > map.WORLD_H;
+        const atTown = towns.some(t => Math.hypot(t[0] - p[0], t[1] - p[1]) < 60);
+        let atWater = false;
+        for (let k = 0; k < 16 && !atWater; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          for (const r of [6, 12, 18, 24]) if (w.isWater(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r)) { atWater = true; break; }
+        }
+        expect(outside || atTown || atWater, 'дорога обрывается посреди поля, мир ' + seed);
+      }
+    }
+  }
+});
+
+check('дороги: узкие, без острых углов и петель', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const w = map.generateMap(seed, 256);
+    for (const rd of w.terrain.roads) {
+      expect(rd.w <= 16 && rd.hw <= 24, 'дорога слишком широкая, мир ' + seed);
+      const P = rd.pts;
+      for (let i = 3; i + 3 < P.length; i++) {
+        const ax = P[i][0] - P[i - 3][0], ay = P[i][1] - P[i - 3][1], bx = P[i + 3][0] - P[i][0], by = P[i + 3][1] - P[i][1];
+        const ll = Math.hypot(ax, ay) * Math.hypot(bx, by); if (ll < 1e-6) continue;
+        const ang = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / ll)));
+        expect(ang <= 70 * Math.PI / 180, 'острый поворот ' + Math.round(180 - ang * 180 / Math.PI) + '° (нужно >= 110°), мир ' + seed);
+      }
+    }
+  }
+});
+
+check('дороги: не больше одного моста на реку, мост поперёк русла, отступ от рек', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const w = map.generateMap(seed, 256);
+    for (const rd of w.terrain.roads) {
+      const seen = new Set();
+      for (const b of rd.bridges) {
+        expect(!seen.has(b.ri), 'два моста на одну реку, мир ' + seed);
+        seen.add(b.ri);
+        expect(b.cos <= 0.7, 'мост вдоль русла, мир ' + seed);
+      }
+      for (let i = 0; i < rd.pts.length; i += 3) {
+        const p = rd.pts[i];
+        if (p[0] < 0 || p[1] < 0 || p[0] > map.WORLD_W || p[1] > map.WORLD_H) continue;
+        if (rd.bridges.some(b => Math.hypot(b.x - p[0], b.y - p[1]) < 70)) continue;
+        const gateEnd = [rd.pts[0], rd.pts[rd.pts.length - 1]].some(e => (e[0] < 0 || e[1] < 0 || e[0] > map.WORLD_W || e[1] > map.WORLD_H) && Math.hypot(e[0] - p[0], e[1] - p[1]) < 95);
+        if (gateEnd) continue;
+        for (const rv of w.water.rivers) {
+          for (let k = 0; k + 1 < rv.pts.length; k++) {
+            const a = rv.pts[k], b = rv.pts[k + 1];
+            const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+            const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+            expect(Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) - rv.w[k] >= 34, 'дорога жмётся к реке, мир ' + seed);
+          }
+        }
+      }
+    }
+  }
 });
 
 check('камера: наводка на ТД видит спавн и базу', () => {

@@ -30,7 +30,8 @@ let map = null;          // мир: местность и провинции
 let econ = null;          // экономика столицы, создаётся при основании столицы
 let st = null;           // стратегический слой
 let sim = null;          // бой или ТД
-let overlay = null;     // слой владений
+let overlay = null;     // слой владений: заливка стран (под водой не виден)
+let overlayTop = null;  // верхний слой: границы, провинции, столицы, подписи
 let overlayKey = '';
 let screen = 'menu';     // menu | newgame | pick | play
 let mode = 'map';        // map | battle | td
@@ -110,11 +111,15 @@ function createWorld(seed) {
   if (!renderer) throw new Error('WebGL недоступен');
   map = generateMap(seed, Math.min(TEX_SIZE, renderer.maxTexture));
   renderer.uploadBase(map.canvas);
+  renderer.uploadMask(map.mask);
   st = createStrategy(seed, map.provinces);
   econ = null;
   overlay = document.createElement('canvas');
   overlay.width = OVER_SIZE;
   overlay.height = OVER_SIZE;
+  overlayTop = document.createElement('canvas');
+  overlayTop.width = OVER_SIZE;
+  overlayTop.height = OVER_SIZE;
   overlayKey = '';
   selectedProv = -1;
   sim = null;
@@ -468,9 +473,10 @@ function frame(now) {
     const inMap = screen === 'pick' || isMap();
     const key = inMap ? st.version + ':' + (screen === 'pick' ? selectedProv : -1) + ':' + cityKey() : 'tactical';
     if (key !== overlayKey) {
-      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selectedProv : -1, econ ? { econ, capital: st.countries[0].capital } : null);
-      else overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
-      renderer.uploadOver(overlay);
+      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selectedProv : -1, econ ? { econ, capital: st.countries[0].capital } : null, overlayTop);
+      else for (const c of [overlay, overlayTop]) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+      renderer.uploadFill(overlay);
+      renderer.uploadTop(overlayTop);
       overlayKey = key;
     }
   }
