@@ -9,7 +9,7 @@ const load = name => import(pathToFileURL(path.join(ROOT, name)).href);
 
 // Заглушка canvas: в Node нет рисования, поэтому любой вызов просто принимается
 const Stub = new Proxy(function () {}, {
-  get: (t, k) => (k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : Stub),
+  get: (t, k) => (k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'measureText' ? () => ({ width: 50 }) : Stub),
   apply: () => Stub,
   set: () => true,
 });
@@ -41,6 +41,7 @@ const battle = await load('battle.js');
 const camera = await load('camera.js');
 const econ = await load('economy.js');
 const city = await load('city.js');
+const townMod = await load('town.js');
 await load('render.js');
 
 // ---- Мир ----
@@ -261,56 +262,90 @@ check('монеты: диаметр не меньше 18 px при масшта�
   for (const type of Object.keys(sim.TYPES)) expect(battle.COIN_R[type] * 2 * 0.6 >= 18, 'мала монета ' + type);
 });
 
-check('экономика: старт — четыре ресурса, ничего не построено, век 1', () => {
+const rich = e => { e.res = { food: 99999, wood: 99999, gold: 99999, iron: 99999 }; return e; };
+
+check('экономика: старт — четыре ресурса, один город с замком ур.1 и пустыми площадками', () => {
   const e = econ.createEconomy();
   for (const r of econ.RESOURCES) expect(e.res[r] >= 0, 'отрицательный ресурс ' + r);
-  expect(econ.ORDER.every(k => e.built[k] === 0), 'постройки уже есть');
-  expect(e.age === 1, 'век не 1');
+  expect(e.cities.length === 1 && e.cities[0].capital && e.cities[0].lv.castle === 1, 'нет столицы');
+  expect(econ.ORDER.every(k => e.cities[0].lv[k] === 0), 'постройки уже есть');
 });
 
-check('экономика: каждая следующая постройка того же вида дороже в 1.5 раза', () => {
-  const e = econ.createEconomy();
-  const c0 = econ.buildCost(e, 'farm');
-  e.built.farm = 1;
-  const c1 = econ.buildCost(e, 'farm');
-  for (const r of Object.keys(c0)) expect(c1[r] === Math.round(c0[r] * 1.5), 'не 1.5x: ' + r);
+check('экономика: стартовый доход столицы Еда +5, Дерево +5, Золото +3, Железо +1', () => {
+  const inc = econ.dailyIncome(econ.createEconomy());
+  expect(inc.food === 5 && inc.wood === 5 && inc.gold === 3 && inc.iron === 1, JSON.stringify(inc));
 });
 
-check('экономика: постройка списывает ресурсы и увеличивает счётчик', () => {
-  const e = econ.createEconomy();
-  const before = { ...e.res };
-  const cost = econ.buildCost(e, 'farm');
-  expect(econ.build(e, 'farm').ok, 'ферма не построилась');
+check('экономика: каждый следующий уровень дороже в 1.55 раза', () => {
+  const c = econ.createEconomy().cities[0];
+  const c0 = econ.upgradeCost(c, 'farm');
+  c.lv.farm = 1;
+  const c1 = econ.upgradeCost(c, 'farm');
+  for (const r of Object.keys(c0)) expect(c1[r] === Math.round(c0[r] * 1.55), 'не 1.55x: ' + r);
+});
+
+check('экономика: постройка списывает ресурсы и повышает уровень', () => {
+  const e = econ.createEconomy(), c = e.cities[0];
+  const before = { ...e.res }, cost = econ.upgradeCost(c, 'farm');
+  expect(econ.upgrade(e, c, 'farm').ok, 'ферма не построилась');
   for (const r of Object.keys(cost)) expect(e.res[r] === before[r] - cost[r], 'неверное списание ' + r);
-  expect(e.built.farm === 1, 'счётчик не вырос');
+  expect(c.lv.farm === 1, 'уровень не вырос');
 });
 
 check('экономика: без ресурсов строить нельзя, ресурсы не уходят в минус', () => {
-  const e = econ.createEconomy();
+  const e = econ.createEconomy(), c = e.cities[0];
   e.res.gold = 0;
-  const r = econ.build(e, 'market');
+  const r = econ.upgrade(e, c, 'market');
   expect(!r.ok && r.reason.includes('золото'), 'нет причины про золото: ' + r.reason);
   expect(e.res.gold === 0 && e.res.wood === econ.START_RES.wood, 'ресурсы изменились');
 });
 
-check('экономика: конюшня требует казарму, кузница строится один раз и открывает век 2', () => {
-  const e = econ.createEconomy();
-  e.res = { food: 9999, wood: 9999, gold: 9999, iron: 9999 };
-  expect(!econ.canBuild(e, 'stable').ok, 'конюшня без казармы');
-  expect(econ.build(e, 'barracks').ok, 'казарма не построилась');
-  expect(econ.build(e, 'stable').ok, 'конюшня с казармой не построилась');
-  expect(econ.build(e, 'forge').ok && e.age === 2, 'кузница не открыла век 2');
-  expect(!econ.canBuild(e, 'forge').ok, 'вторая кузница разрешена');
+check('экономика: уровень площадок ограничен замком, замок открывает следующие', () => {
+  const e = rich(econ.createEconomy()), c = e.cities[0];
+  expect(econ.upgrade(e, c, 'farm').ok && econ.upgrade(e, c, 'farm').ok, 'до ур.2 не дошли');
+  const r = econ.upgrade(e, c, 'farm');
+  expect(!r.ok && r.reason.includes('замок'), 'ур.3 фермы без замка: ' + r.reason);
+  expect(econ.upgrade(e, c, 'castle').ok, 'замок не улучшился');
+  expect(econ.upgrade(e, c, 'farm').ok, 'ур.3 фермы при замке 2 не построилась');
+  for (let i = 0; i < 6; i++) econ.upgrade(e, c, 'castle');
+  expect(c.lv.castle === econ.CASTLE_MAX, 'замок выше максимума: ' + c.lv.castle);
+  for (let i = 0; i < 9; i++) econ.upgrade(e, c, 'farm');
+  expect(c.lv.farm === econ.ZONE_MAX, 'ферма выше максимума: ' + c.lv.farm);
 });
 
-check('экономика: доход в день совпадает с постройками и начисляется', () => {
-  const e = econ.createEconomy();
-  e.built.farm = 2; e.built.market = 1;
+check('экономика: кузница открывает век 2', () => {
+  const e = rich(econ.createEconomy());
+  expect(e.age === 1, 'век не 1');
+  econ.upgrade(e, e.cities[0], 'forge');
+  expect(e.age === 2, 'век не 2');
+});
+
+check('экономика: доход в день — выработка минус расход казарм, всё считается по всем городам', () => {
+  const e = econ.createEconomy(), c = e.cities[0];
+  c.lv.farm = 2; c.lv.market = 1; c.lv.barracks = 1;
   const inc = econ.dailyIncome(e);
-  expect(inc.food === 8 && inc.gold === 5 && inc.wood === 0 && inc.iron === 0, 'доход не совпал');
-  const before = { ...e.res };
+  expect(inc.food === 5 + 12 - 3, 'еда ' + inc.food);
+  expect(inc.gold === 3 + 5 - 1, 'золото ' + inc.gold);
+  const c2 = econ.addCity(e, 'Второй'); c2.lv.sawmill = 2;
+  expect(econ.dailyIncome(e).wood === 5 + 10, 'второй город не учтён');
+  const before = { ...e.res }; econ.stepDay(e);
+  expect(e.res.food === before.food + 14 && e.res.wood === before.wood + 15, 'день не начислил доход');
+});
+
+check('экономика: расход может быть отрицательным, а запасы не уходят ниже нуля', () => {
+  const e = econ.createEconomy(), c = e.cities[0];
+  c.lv.barracks = 5; e.res.food = 2;
+  expect(econ.dailyIncome(e).food < 0, 'чистый доход еды не отрицательный');
   econ.stepDay(e);
-  expect(e.res.food === before.food + 8 && e.res.gold === before.gold + 5, 'день не начислил доход');
+  expect(e.res.food === 0, 'еда ушла в минус: ' + e.res.food);
+});
+
+check('экономика: боты развиваются сами и их города растут за 60 дней', () => {
+  const e = econ.createEconomy();
+  let a = 5; const rand = () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
+  for (let d = 0; d < 60; d++) econ.botDay(e, rand, 1);
+  expect(econ.totalLevel(e.cities[0]) > 4, 'бот почти не вырос: ' + econ.totalLevel(e.cities[0]));
+  for (const r of econ.RESOURCES) expect(e.res[r] >= 0, 'бот ушёл в минус по ' + r);
 });
 
 check('стратегия: тик дня вызывает колбэк на каждый новый день', () => {
@@ -323,18 +358,33 @@ check('стратегия: тик дня вызывает колбэк на ка
   expect(days === 3, 'колбэк вызван ' + days + ' раз вместо 3');
 });
 
-check('постройки на карте: мест хватает на все постройки и они не совпадают', () => {
+check('постройки на карте: мест хватает на все уровни и они не совпадают', () => {
   const slots = city.citySlots(1000, 1000);
-  const total = econ.ORDER.reduce((a, k) => a + econ.BUILDINGS[k].max, 0);
-  expect(slots.length >= total, 'мест ' + slots.length + ' меньше лимита ' + total);
+  expect(slots.length >= econ.ORDER.length * econ.ZONE_MAX, 'мест ' + slots.length);
   const keys = new Set(slots.map(([x, y]) => Math.round(x) + ',' + Math.round(y)));
   expect(keys.size === slots.length, 'совпадающие места');
 });
 
-check('постройки на карте: отрисовка всех построек не падает', () => {
-  const e = econ.createEconomy();
-  for (const k of econ.ORDER) e.built[k] = econ.BUILDINGS[k].max;
-  city.drawCityBuildings(Stub, e, 1000, 1000);
+check('постройки на карте: отрисовка города любого уровня не падает', () => {
+  const e = rich(econ.createEconomy());
+  city.drawCityMarker(Stub, e.cities[0], 1000, 1000);
+  for (const k of econ.ORDER) e.cities[0].lv[k] = econ.ZONE_MAX;
+  e.cities[0].lv.castle = econ.CASTLE_MAX;
+  city.drawCityMarker(Stub, e.cities[0], 1000, 1000, { castle: false });
+});
+
+check('экран города: сцена и спрайты всех площадок на всех уровнях рисуются без ошибок', () => {
+  const town = townMod;
+  const cv = document.createElement('canvas'); cv.addEventListener = () => {}; cv.style = {};
+  const t = town.createTown(cv, () => {});
+  const e = rich(econ.createEconomy());
+  t.resize(390, 844, 2);
+  for (let lv = 0; lv <= 5; lv++) {
+    for (const k of econ.ORDER) e.cities[0].lv[k] = lv;
+    e.cities[0].lv.castle = Math.max(1, Math.min(4, lv));
+    t.setData(e, 0);
+    t.draw(1.5 + lv);
+  }
 });
 
 check('вода: море, реки и озёра не накрывают деревья, брёвна и пни', () => {

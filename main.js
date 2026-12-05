@@ -1,7 +1,9 @@
 // Точка входа: меню, новый мир, выбор столицы, стратегическая карта, бой и ТД.
 import { generateMap, foundRoads, WORLD_W, WORLD_H, TEX_SIZE } from './map.js';
 import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy } from './strategy.js';
-import { createEconomy, canBuild, build, buildCost, dailyIncome, stepDay, BUILDINGS, ORDER, RESOURCES, RES_NAME, AGE_NAME } from './economy.js';
+import { createEconomy, canUpgrade, upgrade, dailyIncome, cityIncome, stepDay, botDay, zoneOutput, zoneUpkeep, zoneCap, armyCap, maxLevel,
+  BUILDINGS, CASTLE, CASTLE_MAX, ORDER, RESOURCES, RES_NAME, RES_GEN, AGE_NAME } from './economy.js';
+import { createTown } from './town.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { seaBytes } from './land.js';
@@ -18,6 +20,7 @@ const fxc = fx.getContext('2d');
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
 const cam = createCamera(WORLD_W, WORLD_H);
 const sprites = makeSprites();
+const town = createTown($('town'), kind => renderCard(kind));
 const BATTLE_ZOOM = 0.62;   // бой: отряды видны, поле целиком не влезает
 const TD_ZOOM = 0.42;       // ТД: от спавна до базы по высоте экрана
 
@@ -29,7 +32,10 @@ try {
 }
 
 let map = null;          // мир: местность и провинции
-let econ = null;          // экономика столицы, создаётся при основании столицы
+let econ = null;          // экономика игрока (= econs[0]), создаётся при основании столицы
+let econs = [];           // экономика каждой страны: индекс = номер страны, 0 — игрок
+let curCity = 0;          // какой город игрока открыт на экране «Города»
+let botRand = Math.random;
 let st = null;           // стратегический слой
 let sim = null;          // бой или ТД
 let overlay = null;     // слой владений: заливка стран (под водой не виден)
@@ -56,7 +62,7 @@ function showScreen(name) {
   set('speed', name === 'play');
   set('dock', name === 'play');
   set('bar', name === 'play');
-  set('tools', name === 'play' && mode !== 'map');
+  set('tools', name === 'play' && mode !== 'map' && mode !== 'city');
   document.body.classList.toggle('in-game', name === 'pick' || name === 'play');
   $('btnContinue').disabled = !st;
 }
@@ -80,6 +86,9 @@ function resize() {
   fx.width = canvas.width;
   fx.height = canvas.height;
   cam.setView(innerWidth, innerHeight);
+  const dk = $('dock'), dh = (dk && dk.offsetHeight) || 64;
+  document.documentElement.style.setProperty('--dock', dh + 'px');
+  town.resize(innerWidth, innerHeight, dpr, 134, dh + 6);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -119,6 +128,8 @@ function createWorld(seed) {
   renderer.uploadTrees(map.terrain.trees, map.atlas);
   st = createStrategy(seed, map.provinces, map.canSettle);
   econ = null;
+  econs = [];
+  curCity = 0;
   overlay = document.createElement('canvas');
   overlay.width = OVER_SIZE;
   overlay.height = OVER_SIZE;
@@ -143,7 +154,11 @@ $('btnCapital').onclick = () => {
   foundRoads(map, st.countries.map(c => [c.x, c.y]));
   renderer.uploadBase(map.canvas);
   renderer.uploadTrees(map.terrain.trees, map.atlas);
-  econ = createEconomy();
+  econs = st.countries.map(c => createEconomy(c.name));
+  econ = econs[0];
+  curCity = 0;
+  let a = (st.seed * 7919 + 13) >>> 0;
+  botRand = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   mode = 'map';
   renderBar();
   showScreen('play');
@@ -161,16 +176,22 @@ document.querySelectorAll('#speed button').forEach(b => {
 // ---- Режимы: карта и «Города» показывают одну стратегическую карту ----
 function isMap() { return mode === 'map' || mode === 'city'; }
 
-// новый игровой день: начисляем доход столицы
-function onNewDay() { if (econ) stepDay(econ); }
+// новый игровой день: доход игрока и развитие ботов
+function onNewDay() {
+  if (!econ) return;
+  stepDay(econ);
+  for (let i = 1; i < econs.length; i++) botDay(econs[i], botRand, i);
+}
 
-// ключ перерисовки слоя карты: меняется при каждой новой постройке
-function cityKey() { return econ ? ORDER.map(k => econ.built[k]).join(',') : ''; }
+// ключ перерисовки слоя карты: меняется при любом улучшении у любой страны
+function cityKey() { return econs.map(e => e.cities.map(c => Object.values(c.lv).join('')).join('-')).join('|'); }
 
 function setMode(m) {
   if (m === 'menu') { showScreen('menu'); return; }
   mode = m;
   selectedUnits = new Set();
+  document.body.classList.toggle('in-city', m === 'city');
+  if (m !== 'city') town.select(null);
   sim = isMap() ? null : createSim({ seed: st.seed, mode: m === 'td' ? 'td' : 'battle', terrain: map.terrain });
   if (m === 'battle') {
     // камера встаёт на свою армию, чтобы отряды были видны
@@ -183,8 +204,9 @@ function setMode(m) {
     cam.focus(BASE_X, 1100, TD_ZOOM);
     toast('Тапни по полю, чтобы поставить башню');
   } else if (m === 'city') {
-    cam.focus(st.countries[0].x, st.countries[0].y, 1.2);
-    toast('Столица: строй фермы, лесопилку и кузницу');
+    town.setData(econ, curCity);
+    town.select(null);
+    town.focusCastle();
   } else {
     cam.fit();
   }
@@ -224,56 +246,72 @@ const ECON = [['farm', 'Ферма'], ['barracks', 'Казарма'], ['factory'
 const TROOPS = [['infantry', 'Пехота'], ['sniper', 'Снайперы'], ['cavalry', 'Конница'], ['artillery', 'Артиллерия'], ['tank', 'Танк']];
 let towerBtns = [];
 
-// ---- Город: постройки столицы и ресурсы ----
+// ---- Город: карточка постройки, переключатель городов, верхняя панель ресурсов ----
 const RES_ICON = { food: 'farm', wood: 'wood', gold: 'coin', iron: 'iron' };
-const BUILDING_ICON = { farm: 'farm', sawmill: 'sawmill', forge: 'forge', market: 'market', barracks: 'barracks', stable: 'cavalry' };
-let cityBtns = [];
-let resKey = '', cityT = 0;
+const BUILDING_ICON = { castle: 'city', farm: 'farm', sawmill: 'sawmill', forge: 'forge', market: 'market', barracks: 'barracks' };
+let resKey = '', cardKey = '';
+let cardKind = null, navT = 0;
+
+const fmt = n => (n > 0 ? '+' : n < 0 ? '−' : '+') + Math.abs(n);
+function prodText(kind, lv) {
+  if (kind === 'castle') return lv > 1 ? `+${lv - 1} ко всему доходу города` : 'без бонуса';
+  if (!lv) return 'ещё не построено';
+  if (kind === 'barracks') return `армия до ${armyCap({ lv: { barracks: lv } })} отрядов · расход ${Object.entries(zoneUpkeep(kind, lv)).map(([r, v]) => `−${v} ${RES_GEN[r].toLowerCase()}`).join(', ')}`;
+  return Object.entries(zoneOutput(kind, lv)).map(([r, v]) => `+${v} ${RES_GEN[r]} / день`).join(', ');
+}
+function curCityObj() { return econ.cities[Math.min(curCity, econ.cities.length - 1)]; }
+
+function renderCard(kind, force) {
+  cardKind = kind;
+  const el = $('bcard');
+  if (!kind || !econ || mode !== 'city') { el.classList.remove('show'); cardKey = ''; return; }
+  const city = curCityObj(), lv = city.lv[kind], chk = canUpgrade(econ, city, kind);
+  const cost = chk.cost || {};
+  const key = [kind, lv, curCity, Object.entries(econ.res).map(([r, v]) => (cost[r] ? v >= cost[r] : 1)).join(''), chk.reason].join('|');
+  if (!force && key === cardKey && el.classList.contains('show')) return;
+  cardKey = key;
+  const max = maxLevel(city, kind);
+  const nextProd = kind === 'castle' ? `лимит площадок: ур. ${zoneCap({ lv: { castle: lv + 1 } })}, доход города +1` : prodText(kind, lv + 1);
+  const name = kind === 'castle' ? CASTLE.name : BUILDINGS[kind].name;
+  const chips = Object.entries(cost).map(([r, v]) => `<span class="chip${econ.res[r] >= v ? '' : ' no'}">${svg(RES_ICON[r])}${v}</span>`).join('');
+  const done = lv >= (kind === 'castle' ? CASTLE_MAX : 5);
+  el.innerHTML =
+    `<button class="x" aria-label="Закрыть">✕</button>` +
+    `<div class="hd">${svg(BUILDING_ICON[kind])}<div><b>${name}</b><small>Ур. ${lv} / ${max}${kind !== 'castle' && max < 5 ? ' · выше — улучшите замок' : ''}</small></div></div>` +
+    `<div class="ln"><span>Сейчас</span><b>${prodText(kind, lv)}</b></div>` +
+    (done ? '' : `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${nextProd}</b></div>`) +
+    `<div class="act"><div class="chips">${chips}</div>` +
+    `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : lv ? 'Улучшить' : 'Построить'}</button></div>` +
+    (!chk.ok && !done ? `<div class="why">${cap(chk.reason)}</div>` : '');
+  el.classList.add('show');
+  el.querySelector('.x').onclick = () => town.select(null);
+  el.querySelector('.go').onclick = () => {
+    const r = upgrade(econ, city, kind);
+    if (!r.ok) { toast(cap(r.reason)); return; }
+    toast(`${kind === 'castle' ? 'Замок' : BUILDINGS[kind].short}: уровень ${city.lv[kind]}`);
+    resKey = '';
+    renderCard(kind, true);
+  };
+}
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
-function cityState(kind) {
-  const chk = canBuild(econ, kind);
-  const b = BUILDINGS[kind];
-  return {
-    cls: 'tc' + (econ.built[kind] >= b.max ? ' lock' : chk.ok ? '' : ' dim'),
-    cost: chk.cost || buildCost(econ, kind),
-    note: chk.ok ? '' : chk.reason,
-    n: econ.built[kind],
-  };
-}
-
-// карточка постройки; обновляется на месте, чтобы не потерять тап
-function cityCard(kind) {
-  const c = document.createElement('button');
-  c.dataset.kind = kind;
-  c.onclick = () => {
-    const r = build(econ, kind);
-    toast(r.ok ? `${BUILDINGS[kind].name} построена` : cap(r.reason));
-    refreshCity(true);
-  };
-  cityBtns.push(c);
-  return c;
-}
-
-function refreshCity(force) {
-  for (const c of cityBtns) {
-    const kind = c.dataset.kind;
-    const s = cityState(kind);
-    const key = [s.cls, s.note, s.n, Object.values(s.cost).join(',')].join('|');
-    if (!force && c.dataset.key === key) continue;
-    c.dataset.key = key;
-    c.className = s.cls;
-    const price = Object.entries(s.cost).map(([r, v]) => `<span class="pc">${svg(RES_ICON[r])}${v}</span>`).join('');
-    c.innerHTML =
-      (s.n ? `<span class="cnt">×${s.n}</span>` : '') +
-      svg(BUILDING_ICON[kind]) +
-      `<span>${BUILDINGS[kind].name}</span>` +
-      (s.note ? `<span class="rs">${s.note}</span>` : `<span class="price">${price}</span>`);
+function renderCityNav() {
+  const nav = $('cityNav'), on = screen === 'play' && mode === 'city' && econ;
+  nav.classList.toggle('show', !!on);
+  if (!on) return;
+  const city = curCityObj(), many = econ.cities.length > 1;
+  const html = `<button class="ar" ${many ? '' : 'hidden'} data-d="-1">‹</button><span class="nm"><b>${city.name}</b><small>Замок ур. ${city.lv.castle}${city.capital ? ' · столица' : ''}</small></span><button class="ar" ${many ? '' : 'hidden'} data-d="1">›</button>`;
+  if (nav.dataset.k !== html) {
+    nav.dataset.k = html; nav.innerHTML = html;
+    nav.querySelectorAll('.ar').forEach(b => b.onclick = () => {
+      curCity = (curCity + Number(b.dataset.d) + econ.cities.length) % econ.cities.length;
+      town.setData(econ, curCity); town.select(null); renderCityNav();
+    });
   }
 }
 
-// верхняя полоса ресурсов и обновление карточек раз в 300 мс
-function updateRes(now) {
+// верхняя полоса ресурсов: запас и чистый прирост за день (зелёный плюс, красный минус)
+function updateRes() {
   const show = screen === 'play' && econ && isMap();
   const bar = $('res');
   bar.classList.toggle('show', !!show);
@@ -283,9 +321,9 @@ function updateRes(now) {
   if (key !== resKey) {
     resKey = key;
     bar.innerHTML = RESOURCES.map(r =>
-      `<span title="${RES_NAME[r]}">${svg(RES_ICON[r])}${Math.floor(econ.res[r])}<small class="inc">+${inc[r]}</small></span>`).join('');
+      `<span title="${RES_NAME[r]}">${svg(RES_ICON[r])}${Math.floor(econ.res[r])}<small class="inc${inc[r] < 0 ? ' neg' : inc[r] === 0 ? ' zero' : ''}">${fmt(inc[r])}</small></span>`).join('');
+    if (mode === 'city') renderCard(cardKind);
   }
-  if (mode === 'city' && now - cityT > 300) { cityT = now; refreshCity(false); }
 }
 
 function renderBar() {
@@ -306,11 +344,7 @@ function renderBar() {
     b.appendChild(row);
     return b;
   };
-  if (mode === 'city' && econ) {
-    cityBtns = [];
-    tools.appendChild(block('Постройки столицы', ORDER.map(cityCard)));
-    refreshCity(true);
-  } else if (mode === 'td') {
+  if (mode === 'td') {
     const row = Object.keys(TOWERS).map(k => {
       const c = el('button', 'tc' + (buildKind === k ? ' sel' : ''), `${svg(k)}<span>${TOWERS[k].name}</span><span class="price">${TOWERS[k].cost}</span>`);
       c.onclick = () => { buildKind = k; renderBar(); };
@@ -324,7 +358,8 @@ function renderBar() {
     tools.appendChild(block('Экономика & постройки', ECON.map(locked)));
     tools.appendChild(block('Войска', TROOPS.map(locked)));
   }
-  tools.classList.toggle('show', screen === 'play' && mode !== 'map');
+  tools.classList.toggle('show', screen === 'play' && mode !== 'map' && mode !== 'city');
+  renderCityNav(); renderCard(mode === 'city' ? cardKind : null);
 }
 
 // башни, на которые не хватает золота, приглушаются
@@ -456,8 +491,8 @@ function hudUpdate() {
   }
   if (isMap()) {
     const c = countryAt(st, map.provinceAt(cam.x, cam.y));
-    $('hudTitle').textContent = mode === 'city' ? `Столица · ${AGE_NAME[econ.age]}` : `День ${st.day} · ${c ? c.name : 'Ничья земля'}`;
-    $('hudSub').textContent = `Ваши земли: ${ownedBy(st, 0)} · стран: ${st.countries.length}`;
+    $('hudTitle').textContent = mode === 'city' ? `День ${st.day} · ${curCityObj().name}` : `День ${st.day} · ${c ? c.name : 'Ничья земля'}`;
+    $('hudSub').textContent = mode === 'city' ? `Армия до ${armyCap(curCityObj())}` : `Ваши земли: ${ownedBy(st, 0)} · стран: ${st.countries.length}`;
   } else if (mode === 'battle' && sim) {
     const mine = sim.squads.filter(s => s.team === 0).length;
     const theirs = sim.squads.filter(s => s.team === 1).length;
@@ -482,7 +517,7 @@ function frame(now) {
     const inMap = screen === 'pick' || isMap();
     const key = inMap ? st.version + ':' + (screen === 'pick' ? pickKey : -1) + ':' + cityKey() : 'tactical';
     if (key !== overlayKey) {
-      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selected : null, econ ? { econ, capital: st.countries[0].capital } : null, overlayTop);
+      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selected : null, econs.length ? st.countries.map((c, i) => ({ city: econs[i].cities[0], x: c.x, y: c.y, player: c.player })) : null, overlayTop);
       else for (const c of [overlay, overlayTop]) c.getContext('2d').clearRect(0, 0, c.width, c.height);
       renderer.uploadBorders(inMap ? borderSegments(st) : []);
       renderer.uploadFill(overlay);
@@ -494,16 +529,19 @@ function frame(now) {
     acc += real;
     while (acc >= DT) { step(sim, DT); acc -= DT; }
   }
-  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
+  const inTown = mode === 'city' && screen === 'play';
+  if (renderer && map && (screen === 'pick' || screen === 'play') && !inTown) renderer.draw(cam, now / 1000);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
-  if (st && screen === 'play' && isMap()) drawLabels(fxc, cam, dpr, st);
+  if (inTown) { town.draw(now / 1000); if (now - navT > 400) { navT = now; renderCityNav(); } }
+  else if (st && screen === 'play' && isMap()) drawLabels(fxc, cam, dpr, st, econs.length ? econs.map(e => e.cities[0].lv.castle) : null);
   if (sim) drawBattle(fxc, cam, dpr, sim, selectedUnits, sprites);
   hudUpdate();
-  updateRes(now);
+  updateRes();
   updateAfford(performance.now());
   requestAnimationFrame(frame);
 }
 
+window.__de = { get econ() { return econ; }, get econs() { return econs; }, town };   // для автотестов в браузере
 showScreen('menu');
 requestAnimationFrame(frame);

@@ -42,7 +42,33 @@
   #res svg { width:16px; height:16px; }
   #res span:nth-child(1) svg { color:#9ccc5a; } #res span:nth-child(2) svg { color:#c8894a; }
   #res span:nth-child(3) svg { color:#ffd45a; } #res span:nth-child(4) svg { color:#b8c4d0; }
-  #res .inc { color:#8fd98f; font-size:10px; font-weight:600; }
+  #res .inc { color:#6fe08a; font-size:11px; font-weight:800; }
+  #res .inc.neg { color:#ff6b6b; } #res .inc.zero { color:#8fa3b5; }
+  #town { z-index:2; display:none; background:#4f9a3e; }
+  body.in-city #town { display:block; }
+  #cityNav { position:fixed; left:50%; transform:translateX(-50%); top:128px; z-index:4; display:none; align-items:center; gap:8px; }
+  #cityNav.show { display:flex; }
+  #cityNav .nm { display:flex; flex-direction:column; align-items:center; min-width:150px; padding:6px 16px; border-radius:14px; background:var(--panel); border:1px solid var(--line); box-shadow:0 4px 14px rgba(0,0,0,.4); }
+  #cityNav .nm b { font-size:15px; } #cityNav .nm small { color:var(--muted); font-size:11px; }
+  #cityNav .ar { width:40px; height:40px; padding:0; font-size:26px; line-height:1; border-radius:12px; background:var(--panel); border:1px solid var(--line); }
+  #cityNav .ar[hidden] { display:none; }
+  #bcard { position:fixed; left:50%; bottom:calc(var(--dock,64px) + 8px); transform:translate(-50%,130%); z-index:4; width:min(440px,94vw); padding:12px 14px 12px; border-radius:16px; opacity:0; pointer-events:none;
+    background:linear-gradient(#41452f,#2c3022); border:2px solid #c9a34a; box-shadow:0 8px 24px rgba(0,0,0,.55), inset 0 0 8px rgba(0,0,0,.5); color:#e6dcc0; transition:transform .22s ease-out, opacity .2s; }
+  #bcard.show { transform:translate(-50%,0); opacity:1; pointer-events:auto; }
+  #bcard .x { position:absolute; right:8px; top:8px; width:30px; height:30px; padding:0; border-radius:50%; background:rgba(0,0,0,.35); font-size:14px; }
+  #bcard .hd { display:flex; gap:10px; align-items:center; margin-bottom:8px; }
+  #bcard .hd svg { width:34px; height:34px; color:#e8c970; flex:none; }
+  #bcard .hd b { display:block; font-size:17px; } #bcard .hd small { color:#a3a593; font-size:12px; }
+  #bcard .ln { display:flex; justify-content:space-between; gap:10px; font-size:13px; padding:4px 0; border-top:1px solid rgba(255,255,255,.08); }
+  #bcard .ln span { color:#a3a593; flex:none; } #bcard .ln b { text-align:right; font-weight:700; }
+  #bcard .ln.nx b { color:#8fe08f; }
+  #bcard .act { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; }
+  #bcard .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  #bcard .chip { display:inline-flex; align-items:center; gap:3px; padding:4px 8px; border-radius:8px; background:linear-gradient(#e8c970,#b88a2a); color:#2a1d05; font-weight:800; font-size:13px; }
+  #bcard .chip svg { width:14px; height:14px; color:#3a2a08; } #bcard .chip.no { background:#7a2f2f; color:#ffd6d6; } #bcard .chip.no svg { color:#ffb3b3; }
+  #bcard .go { padding:10px 20px; border-radius:10px; font-weight:800; background:linear-gradient(135deg,#ffb23a,#ff8a1f); color:#2a1a05; box-shadow:0 0 10px rgba(255,154,31,.5); }
+  #bcard .go:disabled { background:#5b5d50; color:#9a9c8c; box-shadow:none; opacity:1; }
+  #bcard .why { margin-top:6px; color:#ff9a8a; font-size:12px; }
   #pick { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:3; flex-direction:column; gap:8px; padding:14px 16px; width:min(420px,92vw); border-radius:16px; background:var(--panel); border:1px solid var(--line); }
   #pickHint { margin:0; color:var(--muted); font-size:14px; }
   #btnCapital { width:100%; background:linear-gradient(135deg,#ffd45a,#ff9f3d); color:#1b1305; font-weight:700; }
@@ -93,6 +119,7 @@
 <body>
 <canvas id="game"></canvas>
 <canvas id="fx"></canvas>
+<canvas id="town"></canvas>
 
 <section id="menu" class="screen ui show">
   <div class="card">
@@ -138,6 +165,8 @@
 </div>
 </div>
 
+<div id="cityNav" class="ui"></div>
+<div id="bcard"></div>
 <div id="toast"></div>
 <script type="module" src="main.js"></script>
 </body>

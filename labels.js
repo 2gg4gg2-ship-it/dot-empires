@@ -54,7 +54,7 @@ export function layoutLabels(cam, st, measure) {
   });
 }
 
-export function drawLabels(ctx, cam, dpr, st) {
+export function drawLabels(ctx, cam, dpr, st, levels = null) {
   const font = f => `700 ${f}px system-ui, sans-serif`;
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -62,6 +62,15 @@ export function drawLabels(ctx, cam, dpr, st) {
   ctx.textBaseline = 'middle';
   const list = layoutLabels(cam, st, (t, f) => { ctx.font = font(f); return ctx.measureText(t).width; });
   for (const l of list) if (!l.c.player) tower(ctx, l.x, l.y, l.icon, 3);
+  if (levels) for (const l of list) { // значок уровня замка рядом с городом
+    const lv = levels[l.c.id]; if (!lv) continue;
+    const px = l.x + (l.c.player ? Math.max(l.icon, 52 * cam.scale) * 0.95 : l.icon * 0.85) + 12, py = l.y;
+    ctx.font = font(11); const w = ctx.measureText('Ур.' + lv).width + 10;
+    ctx.globalAlpha = l.alpha;
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(px - w / 2, py - 9, w, 18, 9) : ctx.rect(px - w / 2, py - 9, w, 18);
+    ctx.fillStyle = 'rgba(20,26,20,.88)'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#e8c970'; ctx.stroke();
+    ctx.fillStyle = '#fff3c4'; ctx.fillText('Ур.' + lv, px, py + 1);
+  }
   for (const l of list.reverse()) {
     ctx.globalAlpha = l.alpha;
     ctx.font = font(l.font);

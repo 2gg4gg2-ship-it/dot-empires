@@ -4,7 +4,7 @@
 // Перерисовывается только при изменении владений или построек, поэтому дешёвый.
 import { WORLD_W, GRID } from './map.js';
 import { COLORS } from './strategy.js';
-import { drawCityBuildings } from './city.js';
+import { drawCityMarker } from './city.js';
 
 export const OVER_SIZE = 2048;
 
@@ -31,9 +31,9 @@ export function borderSegments(st) {
 
 export const borderWidth = zoom => Math.max(1.2, 2.2 / zoom);   // в пикселях мира
 
-// city — постройки столицы игрока: { econ, capital } или null
+// cities — города на карте: [{ city, x, y, player, color }] или null
 // topCv — необязательный отдельный холст для верхнего слоя; без него всё рисуется на fillCv
-export function paintOverlay(fillCv, st, selected = null, city = null, topCv = fillCv) {
+export function paintOverlay(fillCv, st, selected = null, cities = null, topCv = fillCv) {
   const fctx = prepare(fillCv);
   const tctx = topCv === fillCv ? fctx : prepare(topCv);
   const P = st.provinces;
@@ -70,9 +70,7 @@ export function paintOverlay(fillCv, st, selected = null, city = null, topCv = f
     }
   }
 
-  // 5. постройки столицы игрока: до подписей, чтобы название было поверх
-  if (city) {
-    drawCityBuildings(ctx, city.econ, st.countries[0].x, st.countries[0].y);
-  }
+  // 5. города стран: замок и постройки по уровням. Игрок получает свой замок, у ботов замок-значок рисуют подписи
+  if (cities) for (const e of cities) drawCityMarker(ctx, e.city, e.x, e.y, { castle: e.player, color: e.color });
 
 }
