@@ -217,7 +217,7 @@ check('интерфейс: все id из main.js есть в index.html', () =>
 });
 
 check('интерфейс: все модули есть в проекте', () => {
-  for (const f of ['index.html', 'main.js', 'map.js', 'strategy.js', 'overlay.js', 'render.js', 'camera.js', 'sim.js', 'battle.js', 'sprites.js', 'package.json', 'README.md']) {
+  for (const f of ['index.html', 'main.js', 'map.js', 'water.js', 'strategy.js', 'overlay.js', 'render.js', 'camera.js', 'sim.js', 'battle.js', 'sprites.js', 'package.json', 'README.md']) {
     expect(existsSync(path.join(ROOT, f)), 'нет файла ' + f);
   }
 });
@@ -249,7 +249,8 @@ check('монеты: диаметр не меньше 18 px при масшта�
 });
 
 check('местность: позиции деревьев, брёвен, пней и провинций не изменились после перерисовки', () => {
-  const expected = { 1: ['a8fd57ac63461b02', 7695], 2: ['06e20b60aa89c3b4', 4116], 3: ['ff6f135410beb436', 5794], 12345: ['25110cacc4c0b94a', 5818] };
+  // снимок после просеки у рек, озёр и моря: деревья, брёвна и пни у воды убраны, остальное как раньше
+  const expected = { 1: ['bee5ccccb72768d1', 5283], 2: ['7b6f16332d9868b9', 3062], 3: ['93377b0bf2a75698', 3942], 12345: ['5bec8f1a2cc40d3e', 4177] };
   for (const seed of Object.keys(expected)) {
     const w = map.generateMap(Number(seed), 256);
     const j = JSON.stringify([w.terrain.trees, w.terrain.logs, w.terrain.stumps, w.provinces.map(p => [p.cx, p.cy])]);
@@ -361,6 +362,61 @@ check('вода: на карте есть озёра и водоёмы зани�
 check('вода: один и тот же seed даёт ту же воду', () => {
   const a = map.generateMap(5, 256), b = map.generateMap(5, 256);
   expect(JSON.stringify(a.water) === JSON.stringify(b.water), 'вода различается');
+});
+
+check('реки: часть русел иссякает внутри карты и тает острием, остальные доходят до воды или края', () => {
+  let dry = 0, long = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const w = map.generateMap(seed, 256);
+    for (const rv of w.water.rivers) {
+      if (!rv.dry) { long++; continue; }
+      dry++;
+      const end = rv.pts[rv.pts.length - 1];
+      expect(end[0] >= 0 && end[1] >= 0 && end[0] <= map.WORLD_W && end[1] <= map.WORLD_H, 'иссякшее русло вышло за край карты, мир ' + seed);
+      expect(rv.w[rv.w.length - 1] < 1, 'иссякшее русло не сужается до острия, мир ' + seed);
+    }
+  }
+  expect(dry >= 6, 'мало иссякших рек: ' + dry);
+  expect(long >= 12, 'мало длинных рек: ' + long);
+});
+
+check('дороги: у дороги нет деревьев, лес расступается', () => {
+  for (const seed of [1, 2, 3]) {
+    const w = map.generateMap(seed, 256);
+    const roads = w.terrain.roads;
+    expect(roads.length >= 5, 'мало дорог, мир ' + seed);
+    for (const rd of roads) {
+      for (const t of w.terrain.trees) {
+        let best = Infinity;
+        for (let i = 0; i + 1 < rd.pts.length; i++) {
+          const a = rd.pts[i], b = rd.pts[i + 1];
+          const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+          const k = Math.max(0, Math.min(1, ((t.x - a[0]) * dx + (t.y - a[1]) * dy) / l2));
+          best = Math.min(best, Math.hypot(t.x - a[0] - dx * k, t.y - a[1] - dy * k));
+        }
+        expect(best >= rd.hw, 'дерево на дороге, мир ' + seed);
+      }
+    }
+  }
+});
+
+check('дороги: не обрываются посреди поля, концы у поселения, у воды или за краем карты', () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const w = map.generateMap(seed, 256);
+    const { roads, towns } = w.terrain;
+    for (const rd of roads) {
+      for (const p of [rd.pts[0], rd.pts[rd.pts.length - 1]]) {
+        const outside = p[0] < 0 || p[1] < 0 || p[0] > map.WORLD_W || p[1] > map.WORLD_H;
+        const atTown = towns.some(t => Math.hypot(t[0] - p[0], t[1] - p[1]) < 60);
+        let atWater = false;
+        for (let k = 0; k < 16 && !atWater; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          for (const r of [6, 12, 18, 24]) if (w.isWater(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r)) { atWater = true; break; }
+        }
+        expect(outside || atTown || atWater, 'дорога обрывается посреди поля, мир ' + seed);
+      }
+    }
+  }
 });
 
 check('камера: наводка на ТД видит спавн и базу', () => {
