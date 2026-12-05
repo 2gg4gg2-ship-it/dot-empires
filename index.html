@@ -44,14 +44,6 @@
   #res span:nth-child(3) svg { color:#ffd45a; } #res span:nth-child(4) svg { color:#b8c4d0; }
   #res .inc { color:#6fe08a; font-size:11px; font-weight:800; }
   #res .inc.neg { color:#ff6b6b; } #res .inc.zero { color:#8fa3b5; }
-  #town { z-index:2; display:none; background:#4f9a3e; }
-  body.in-city #town { display:block; }
-  #cityNav { position:fixed; left:50%; transform:translateX(-50%); top:128px; z-index:4; display:none; align-items:center; gap:8px; }
-  #cityNav.show { display:flex; }
-  #cityNav .nm { display:flex; flex-direction:column; align-items:center; min-width:150px; padding:6px 16px; border-radius:14px; background:var(--panel); border:1px solid var(--line); box-shadow:0 4px 14px rgba(0,0,0,.4); }
-  #cityNav .nm b { font-size:15px; } #cityNav .nm small { color:var(--muted); font-size:11px; }
-  #cityNav .ar { width:40px; height:40px; padding:0; font-size:26px; line-height:1; border-radius:12px; background:var(--panel); border:1px solid var(--line); }
-  #cityNav .ar[hidden] { display:none; }
   #bcard { position:fixed; left:50%; bottom:calc(var(--dock,64px) + 8px); transform:translate(-50%,130%); z-index:4; width:min(440px,94vw); padding:12px 14px 12px; border-radius:16px; opacity:0; pointer-events:none;
     background:linear-gradient(#41452f,#2c3022); border:2px solid #c9a34a; box-shadow:0 8px 24px rgba(0,0,0,.55), inset 0 0 8px rgba(0,0,0,.5); color:#e6dcc0; transition:transform .22s ease-out, opacity .2s; }
   #bcard.show { transform:translate(-50%,0); opacity:1; pointer-events:auto; }
@@ -93,7 +85,7 @@
     border:2px solid var(--gold); border-radius:8px; outline:1px solid var(--beige); outline-offset:-4px;
     background:linear-gradient(#41452f,#2c3022); box-shadow:inset 0 0 6px rgba(0,0,0,.55),0 1px 0 var(--gold-hi);
     transition:background .15s,box-shadow .15s,transform .12s,border-color .15s; }
-  #tools .tc { width:92px; height:68px; gap:2px; }
+  #tools .tc { width:106px; height:74px; gap:2px; }
   #tools .tc svg { width:24px; height:24px; }
   #tools .price { min-width:52px; padding:1px 6px; border-radius:6px; background:linear-gradient(#e8c970,#b88a2a); color:#2a1d05; text-align:center; box-shadow:inset 0 -2px 0 rgba(0,0,0,.25); }
   #tools .tc.sel { border-color:var(--sel); box-shadow:inset 0 0 6px rgba(0,0,0,.55),0 0 8px rgba(74,168,255,.7); }
@@ -104,6 +96,7 @@
   #tools .price svg { width:11px; height:11px; color:#3a2a08; }
   #tools .pc { display:inline-flex; align-items:center; gap:2px; margin:0 2px; }
   #tools .cnt { position:absolute; top:3px; left:5px; font-size:10px; color:var(--gold-hi); }
+  #tools .tc.sel .price { background:linear-gradient(#bfe3ff,#4aa8ff); }
   #tools .rs { font-size:10px; color:var(--beige); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:86px; }
   #tools .lockic { position:absolute; top:3px; right:4px; width:12px !important; height:12px !important; }
   #bar { display:none; }
@@ -112,6 +105,14 @@
   #bar button svg { width:20px; height:20px; }
   #bar button.on { background:var(--amber); border-color:var(--gold-hi); color:var(--amber-ink); box-shadow:0 0 14px 2px rgba(255,154,31,.75),inset 0 0 6px rgba(255,255,255,.35); }
   #tools .tc:active:not(.lock), #bar button:active { transform:scale(.95); }
+  #bcard .btns { display:flex; gap:8px; }
+  #bcard .rm { padding:10px 14px; border-radius:10px; font-weight:800; background:linear-gradient(#7a2f2f,#5a1f1f); color:#ffd6d6; }
+  #stats { z-index:6; position:fixed; inset:0; align-items:center; justify-content:center; background:rgba(5,10,16,.66); }
+  #stats .card { width:min(400px,92vw); max-height:86vh; overflow:auto; }
+  #stats table { width:100%; border-collapse:collapse; font-size:13px; }
+  #stats th { text-align:left; color:var(--muted); font-weight:600; padding:4px 6px; }
+  #stats td { padding:6px; border-top:1px solid var(--line); } #stats td:not(:first-child), #stats th:not(:first-child) { text-align:right; }
+  #stats td i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:7px; vertical-align:-1px; }
   #toast { position:fixed; left:50%; top:70px; transform:translateX(-50%); z-index:4; padding:8px 14px; border-radius:12px; background:rgba(0,0,0,.75); font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; }
   #toast.show { opacity:1; }
 </style>
@@ -119,7 +120,6 @@
 <body>
 <canvas id="game"></canvas>
 <canvas id="fx"></canvas>
-<canvas id="town"></canvas>
 
 <section id="menu" class="screen ui show">
   <div class="card">
@@ -156,17 +156,20 @@
 <div id="dock">
 <div id="tools" class="ui"></div>
 
-<div id="bar" class="ui">
-  <button data-mode="map" class="on">Карта</button>
-  <button data-mode="city">Города</button>
-  <button data-mode="battle">Бой</button>
-  <button data-mode="td">ТД</button>
-  <button data-mode="menu">Меню</button>
-</div>
+<div id="bar" class="ui"></div>
 </div>
 
-<div id="cityNav" class="ui"></div>
 <div id="bcard"></div>
+<section id="stats" class="ui">
+  <div class="card">
+    <div class="logo" style="font-size:22px">Меню</div>
+    <p class="sub">Время на паузе. Сводка по странам:</p>
+    <div id="statsBody"></div>
+    <button id="btnResume" class="primary">Продолжить</button>
+    <button id="btnStatsNew" class="ghost">Новая игра</button>
+  </div>
+</section>
+
 <div id="toast"></div>
 <script type="module" src="main.js"></script>
 </body>

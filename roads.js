@@ -41,7 +41,8 @@ export function makeNav(W, land, water) {
   }
   const cellOf = (x, y) => Math.min(n - 1, Math.max(0, (y / CELL) | 0)) * n + Math.min(n - 1, Math.max(0, (x / CELL) | 0));
   const canSettle = (x, y) => comp[cellOf(x, y)] === main && land.dist(x, y) < -24 && !water.nearWater(x, y, 16);
-  return { n, pass, river, cellOf, canSettle, road: new Uint8Array(n * n) };
+  const inMain = (x, y) => comp[cellOf(x, y)] === main;   // клетка главного материка
+  return { n, pass, river, cellOf, canSettle, inMain, road: new Uint8Array(n * n) };
 }
 
 function astar(nav, from, to, cost) {

@@ -1,22 +1,9 @@
 // Город на стратегической карте: замок и маленькие постройки вокруг него растут вместе с уровнями.
 // Только отрисовка, логика в economy.js.
-import { ORDER } from './economy.js';
 
 const OUT = '#1b1b1b';
 const SHADOW = 'rgba(0,0,0,0.35)';
 const H = 22;   // полуразмер обычного здания, в мировых единицах
-
-// Места для построек: три круга, всего 28 (по одному на каждый уровень площадок, максимум 25)
-export function citySlots(cx, cy) {
-  const out = [];
-  for (const [n, r, a0] of [[8, 92, 0.2], [12, 148, 0.1], [8, 205, 0.5]]) {
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + a0;
-      out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
-    }
-  }
-  return out;
-}
 
 function shadow(ctx, x, y, rx, ry) {
   ctx.fillStyle = SHADOW;
@@ -56,47 +43,4 @@ export function drawCastle(ctx, x, y, level = 1, color = '#2f6f9e') {
   ctx.strokeStyle = OUT; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(0, -32); ctx.stroke();
   ctx.fillStyle = '#d43f2f'; ctx.beginPath(); ctx.moveTo(0, -32); ctx.lineTo(10, -27); ctx.lineTo(0, -22); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.restore();
-}
-
-function drawFarm(ctx, x, y) {
-  shadow(ctx, x, y + H, H + 2, 7);
-  box(ctx, x - H, y - H, H * 2, H * 2, '#d2b04a');
-  ctx.strokeStyle = '#8f6d1f'; ctx.lineWidth = 2;
-  for (let k = -H + 6; k < H; k += 8) { ctx.beginPath(); ctx.moveTo(x - H, y + k); ctx.lineTo(x + H, y + k); ctx.stroke(); }
-}
-function drawSawmill(ctx, x, y) {
-  shadow(ctx, x, y + H, H + 2, 7);
-  box(ctx, x - H, y - 8, 28, 26, '#8a5a32'); roof(ctx, x - H + 14, y - 8, 32, 12, '#5a3a1e');
-  for (let k = 0; k < 3; k++) ring(ctx, x + 4 + k * 9, y + 12, 5, '#c08a4f', 1.5);
-}
-function drawForge(ctx, x, y) {
-  shadow(ctx, x, y + H, H + 2, 7);
-  box(ctx, x - H, y - H + 6, H * 2, H * 2 - 6, '#77716a');
-  const g = ctx.createRadialGradient(x, y + 2, 1, x, y + 2, 14);
-  g.addColorStop(0, '#ffd27a'); g.addColorStop(0.45, '#ff7a1f'); g.addColorStop(1, 'rgba(255,90,20,0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y + 2, 14, 0, Math.PI * 2); ctx.fill();
-  box(ctx, x - 6, y - 4, 12, 10, '#3d3a36'); box(ctx, x - 16, y - H - 2, 6, 14, '#5a5650');
-}
-function drawMarket(ctx, x, y) {
-  shadow(ctx, x, y + H, H + 4, 9);
-  tent(ctx, x - 12, y - 4, '#b5452f'); tent(ctx, x + 10, y - 2, '#2f6fb5'); tent(ctx, x - 2, y + 12, '#d9b23a');
-}
-function drawBarracks(ctx, x, y) {
-  shadow(ctx, x, y + H - 2, H + 4, 8);
-  box(ctx, x - H - 4, y - 6, H * 2 + 8, 22, '#7a5232'); roof(ctx, x, y - 6, H * 2 + 12, 14, '#4a2e18');
-  box(ctx, x - 4, y + 4, 8, 12, '#3b2414');
-  ctx.strokeStyle = OUT; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + H - 2, y - 20); ctx.lineTo(x + H - 2, y - 2); ctx.stroke();
-  box(ctx, x + H - 2, y - 20, 9, 7, '#2f6fb5', 1.5);
-}
-const DRAW = { farm: drawFarm, sawmill: drawSawmill, forge: drawForge, market: drawMarket, barracks: drawBarracks };
-
-// Рисует город: по одному маленькому зданию на каждый уровень площадок. withCastle=false у ботов:
-// замок-значок им рисует слой подписей.
-export function drawCityMarker(ctx, city, cx, cy, { castle = true, color } = {}) {
-  if (castle) drawCastle(ctx, cx, cy, city.lv.castle, color);
-  const slots = citySlots(cx, cy);
-  let i = 0;
-  for (const kind of ORDER) {
-    for (let n = 0; n < city.lv[kind] && i < slots.length; n++, i++) DRAW[kind](ctx, slots[i][0], slots[i][1]);
-  }
 }

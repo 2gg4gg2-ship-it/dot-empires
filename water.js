@@ -302,27 +302,58 @@ function paintRiver(ctx, mctx, rv, idx) {
   mctx.fill();
 }
 
-// озеро: кромка, радиальный градиент от глубины к мелководью, кольца волн, блик
+// озеро: светящаяся кромка, песчаный берег, глубина от тёмно-синего к бирюзе, кольца волн, блики, кувшинки и камыш
 function paintLake(ctx, mctx, l) {
   const { cx, cy, r, pts } = l;
-  lakePath(ctx, pts); ctx.lineWidth = 9; ctx.strokeStyle = SHORE; ctx.stroke();
+  const hash = i => { const s = Math.sin(i * 127.1 + cx * 0.37 + cy * 0.71) * 43758.5453; return s - Math.floor(s); };
+  // 1. мягкое белое свечение вокруг и песчаная кромка
+  lakePath(ctx, pts); ctx.lineWidth = 26; ctx.strokeStyle = 'rgba(232,250,250,0.16)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = 17; ctx.strokeStyle = 'rgba(214,244,240,0.30)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(214,200,134,0.46)'; ctx.stroke();
+  // 2. вода: глубокий центр, яркое мелководье у берега
   const g = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r * 1.25);
-  g.addColorStop(0, '#1b5a94');
-  g.addColorStop(0.55, '#2a84bd');
-  g.addColorStop(0.85, '#4fb3c8');
-  g.addColorStop(1, '#8fd9d4');
+  g.addColorStop(0, '#0d4a86');
+  g.addColorStop(0.45, '#1f78bd');
+  g.addColorStop(0.8, '#43b4d2');
+  g.addColorStop(1, '#a6ece4');
   lakePath(ctx, pts); ctx.fillStyle = g; ctx.fill();
   ctx.save();
   lakePath(ctx, pts); ctx.clip();
-  lakePath(ctx, pts); ctx.lineWidth = Math.max(6, r * 0.42); ctx.strokeStyle = 'rgba(150,230,226,0.45)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = Math.max(8, r * 0.55); ctx.strokeStyle = 'rgba(170,242,236,0.5)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = Math.max(3, r * 0.16); ctx.strokeStyle = 'rgba(240,255,252,0.55)'; ctx.stroke();
   ctx.setLineDash([12, 14]);
-  for (const f of [0.55, 0.78]) {
-    lakePath(ctx, scaled(pts, cx, cy, f)); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(230,250,255,0.18)'; ctx.stroke();
+  for (const f of [0.5, 0.72, 0.9]) {
+    lakePath(ctx, scaled(pts, cx, cy, f)); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(236,252,255,0.2)'; ctx.stroke();
   }
   ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  ctx.beginPath(); ctx.ellipse(cx - r * 0.3, cy - r * 0.35, r * 0.24, r * 0.09, -0.4, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath(); ctx.ellipse(cx - r * 0.3, cy - r * 0.35, r * 0.26, r * 0.09, -0.4, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.beginPath(); ctx.ellipse(cx + r * 0.22, cy + r * 0.12, r * 0.14, r * 0.05, -0.4, 0, TAU); ctx.fill();
+  // кувшинки на мелководье
+  const nLily = Math.min(7, 2 + Math.round(r / 12));
+  for (let i = 0; i < nLily; i++) {
+    const a = hash(i + 1) * TAU, d = r * (0.38 + hash(i + 40) * 0.34), x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * 0.85, s = 3.2 + hash(i + 80) * 2.4;
+    const notch = hash(i + 7) * TAU;
+    ctx.fillStyle = '#3f9a43'; ctx.strokeStyle = '#1f5a2a'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, s, notch + 0.35, notch + TAU - 0.35); ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (i % 3 === 0) { ctx.fillStyle = '#ffd8e6'; ctx.beginPath(); ctx.arc(x + 0.4, y - 0.4, s * 0.32, 0, TAU); ctx.fill(); }
+  }
   ctx.restore();
+  // 3. камыш у берега (снаружи воды)
+  const n = pts.length;
+  for (let i = 0; i < n; i += 2) {
+    if (hash(i + 200) > 0.62) continue;
+    const p = pts[i], dx = p[0] - cx, dy = p[1] - cy, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+    const bx = p[0] + ux * 5, by = p[1] + uy * 5;
+    ctx.lineCap = 'round';
+    for (let k = 0; k < 4; k++) {
+      const sx = bx + (k - 1.5) * 2.4, h = 7 + hash(i * 5 + k) * 6, lean = (hash(i * 9 + k) - 0.5) * 3;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = k % 2 ? '#2f7a34' : '#4e9a3a';
+      ctx.beginPath(); ctx.moveTo(sx, by); ctx.lineTo(sx + lean, by - h); ctx.stroke();
+      if (k === 1 || k === 2) { ctx.fillStyle = '#7a4d26'; ctx.beginPath(); ctx.ellipse(sx + lean, by - h, 1.2, 2.4, 0, 0, TAU); ctx.fill(); }
+    }
+  }
   lakePath(mctx, pts); mctx.fillStyle = '#fff'; mctx.fill();
 }
 

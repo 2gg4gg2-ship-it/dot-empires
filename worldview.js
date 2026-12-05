@@ -1,0 +1,178 @@
+// Отрисовка зданий и отрядов поверх общей карты (холст fx, экранные координаты).
+// Спрайты зданий берутся из buildings.js и кэшируются; анимации (лопасти, дым, флаги) рисуются
+// только у крупных зданий в кадре.
+import { KINDS } from './buildings.js';
+import { COLORS } from './strategy.js';
+import { TYPES, count } from './world.js';
+
+export const BUILD_W = 96;     // размер здания на карте в мировых единицах
+const MIN_PX = 26;             // при отдалении здание не мельче этого
+const SPR = 256;               // сторона кэш-спрайта
+const cache = new Map();
+
+function sprite(kind, lv) {
+  const key = kind + lv;
+  let cv = cache.get(key);
+  if (!cv) {
+    const R = KINDS[kind].R, k = SPR / (R * 2);
+    cv = document.createElement('canvas');
+    cv.width = cv.height = SPR;
+    const c = cv.getContext('2d');
+    c.scale(k, k); c.translate(R, R);
+    KINDS[kind].draw(c, lv);
+    cache.set(key, cv);
+  }
+  return cv;
+}
+
+const rgb = (o, a = 1) => `rgba(${COLORS[o % COLORS.length].join(',')},${a})`;
+export const sizePx = cam => Math.max(MIN_PX, BUILD_W * cam.scale);
+
+function pill(ctx, x, y, text, color, font = 11) {
+  ctx.font = `800 ${font}px system-ui, sans-serif`;
+  const w = ctx.measureText(text).width + 10;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - 8, w, 16, 8);
+  ctx.fillStyle = 'rgba(20,26,20,.9)'; ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = color; ctx.stroke();
+  ctx.fillStyle = '#fff3c4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y + 0.5);
+}
+
+export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
+  const S = sizePx(cam), half = S / 2;
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const list = [];
+  for (const e of econs) for (const b of e.buildings) {
+    const sx = (b.x - cam.x) * cam.scale + cam.viewW / 2, sy = (b.y - cam.y) * cam.scale + cam.viewH / 2;
+    if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) continue;
+    list.push({ b, sx, sy });
+  }
+  list.sort((a, c) => a.sy - c.sy);
+  let anims = 0;
+  for (const { b, sx, sy } of list) {
+    // подставка в цвете страны: видно, чьё здание
+    ctx.fillStyle = 'rgba(0,0,0,.22)';
+    ctx.beginPath(); ctx.ellipse(sx + 3, sy + half * 0.62, half * 0.85, half * 0.4, 0, 0, 6.3); ctx.fill();
+    ctx.lineWidth = Math.max(2, S * 0.04); ctx.strokeStyle = rgb(b.owner, 0.9);
+    ctx.beginPath(); ctx.ellipse(sx, sy + half * 0.5, half * 0.8, half * 0.42, 0, 0, 6.3); ctx.stroke();
+    ctx.drawImage(sprite(b.kind, b.lv), sx - half, sy - half, S, S);
+    if (S >= 46 && anims < 24) {
+      anims++;
+      const R = KINDS[b.kind].R, k = S / (R * 2);
+      ctx.save();
+      ctx.translate(sx, sy); ctx.scale(k, k);
+      KINDS[b.kind].anim(ctx, b.lv, t);
+      ctx.restore();
+    }
+    if (S >= 34) pill(ctx, sx, sy - half * 0.92, 'Ур.' + b.lv, rgb(b.owner));
+    if (selected && selected.id === b.id && selected.kind === b.kind && selected.owner === b.owner) {
+      ctx.save();
+      ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 24; ctx.lineWidth = 3;
+      ctx.strokeStyle = '#4aa8ff'; ctx.shadowColor = '#4aa8ff'; ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.ellipse(sx, sy, half * 0.95, half * 0.85, 0, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (flash) {   // вспышка на только что построенном месте
+    const a = Math.max(0, 1 - (t - flash.t) * 1.6);
+    if (a > 0) {
+      const sx = (flash.x - cam.x) * cam.scale + cam.viewW / 2, sy = (flash.y - cam.y) * cam.scale + cam.viewH / 2;
+      ctx.strokeStyle = `rgba(255,236,150,${a})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(sx, sy, half * (0.5 + (1 - a) * 0.9), 0, 6.3); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// ---------- отряды ----------
+
+function dotAt(ctx, x, y, r, col) {
+  ctx.fillStyle = 'rgba(0,0,0,.28)';
+  ctx.beginPath(); ctx.arc(x + r * 0.3, y + r * 0.45, r, 0, 6.3); ctx.fill();
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fill();
+  ctx.lineWidth = Math.max(1, r * 0.22); ctx.strokeStyle = 'rgba(12,16,10,.85)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.32, r * 0.32, 0, 6.3); ctx.fill();
+}
+
+export const squadRadiusPx = (s, cam) => Math.max(14, Math.sqrt(count(s)) * Math.max(2.4, Math.min(8, TYPES[s.type].dot * cam.scale * 1.1)) * 1.5);
+
+export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const list = [...W.squads].sort((a, b) => a.y - b.y);
+  for (const s of list) {
+    const T = TYPES[s.type], n = count(s);
+    const sx = (s.x - cam.x) * cam.scale + cam.viewW / 2, sy = (s.y - cam.y) * cam.scale + cam.viewH / 2;
+    if (sx < -80 || sy < -80 || sx > cam.viewW + 80 || sy > cam.viewH + 80) continue;
+    const r = Math.max(2.4, Math.min(8, T.dot * cam.scale * 1.1));        // радиус точки на экране
+    const gap = r * 2.5, per = Math.max(1, Math.round(Math.sqrt(n * 1.4)));
+    const rows = Math.ceil(n / per), cs = Math.cos(s.face), sn = Math.sin(s.face);
+    const col = rgb(s.owner), mine = s.owner === 0;
+    const isSel = sel.has(s.id);
+    if (isSel) {
+      const rad = squadRadiusPx(s, cam) + 6;
+      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(30,20,0,.75)';
+      ctx.beginPath(); ctx.arc(sx, sy, rad, 0, 6.3); ctx.stroke();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45a';
+      ctx.beginPath(); ctx.arc(sx, sy, rad, 0, 6.3); ctx.stroke();
+      if (s.dest) {
+        const dx = (s.dest.x - cam.x) * cam.scale + cam.viewW / 2, dy = (s.dest.y - cam.y) * cam.scale + cam.viewH / 2;
+        ctx.save();
+        ctx.setLineDash([9, 8]); ctx.lineDashOffset = -t * 22; ctx.lineCap = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,230,130,.95)';
+        ctx.beginPath(); ctx.moveTo(sx, sy);
+        for (let k = s.pi; k < s.path.length; k++) ctx.lineTo((s.path[k][0] - cam.x) * cam.scale + cam.viewW / 2, (s.path[k][1] - cam.y) * cam.scale + cam.viewH / 2);
+        ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(dx, dy, 6, 0, 6.3); ctx.stroke();
+        ctx.restore();
+      }
+    }
+    for (let i = 0; i < n; i++) {                                           // строй точек, повёрнутый по ходу
+      const row = Math.floor(i / per), col2 = i % per, inRow = row === rows - 1 ? n - row * per : per;
+      const lx = -(row - (rows - 1) / 2) * gap * 0.9, ly = (col2 - (inRow - 1) / 2) * gap + (row % 2 ? gap * 0.2 : 0);
+      const jig = s.fight ? Math.sin(t * 14 + i * 1.7) * 1.1 : 0;
+      dotAt(ctx, sx + lx * cs - ly * sn + jig, sy + lx * sn + ly * cs + jig * 0.6, r, col);
+    }
+    if (s.fight) {                                                          // искры боя
+      ctx.fillStyle = `rgba(255,${180 + Math.sin(t * 20) * 50 | 0},60,.85)`;
+      const ex = sx + Math.cos(s.face) * (r * 5 + 6), ey = sy + Math.sin(s.face) * (r * 5 + 6);
+      ctx.beginPath(); ctx.arc(ex, ey, 3 + Math.abs(Math.sin(t * 17)) * 3, 0, 6.3); ctx.fill();
+    }
+    const top = sy - squadRadiusPx(s, cam) - 4;                             // плашка: значок рода войск и число точек
+    const icon = sprites.icon(s.type, mine ? 0 : 1);
+    ctx.drawImage(icon, sx - 17, top - 26, 34, 25.5);
+    ctx.lineWidth = 2; ctx.strokeStyle = col;
+    ctx.beginPath(); ctx.roundRect(sx - 17, top - 26, 34, 25.5, 6); ctx.stroke();
+    pill(ctx, sx + 20, top - 7, String(n), col, 10);
+    if (s.hp < s.maxHp) {
+      const f = s.hp / s.maxHp, w = 34;
+      ctx.fillStyle = 'rgba(8,10,6,.75)'; ctx.fillRect(sx - w / 2, top + 1, w, 4);
+      ctx.fillStyle = f > 0.5 ? '#5fd35f' : f > 0.25 ? '#f0c443' : '#e5484d'; ctx.fillRect(sx - w / 2 + 0.5, top + 1.5, (w - 1) * f, 3);
+    }
+  }
+  ctx.restore();
+}
+
+export function squadAtScreen(W, cam, sx, sy, owner = -1) {
+  let best = null, bd = Infinity;
+  for (const s of W.squads) {
+    if (owner >= 0 && s.owner !== owner) continue;
+    const px = (s.x - cam.x) * cam.scale + cam.viewW / 2, py = (s.y - cam.y) * cam.scale + cam.viewH / 2;
+    const d = Math.hypot(px - sx, py - sy);
+    if (d < squadRadiusPx(s, cam) + 10 && d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+
+export function buildingAtScreen(econs, cam, sx, sy) {
+  const S = sizePx(cam);
+  let best = null, bd = Infinity;
+  for (const e of econs) for (const b of e.buildings) {
+    const d = Math.hypot((b.x - cam.x) * cam.scale + cam.viewW / 2 - sx, (b.y - cam.y) * cam.scale + cam.viewH / 2 - sy);
+    if (d < S * 0.48 && d < bd) { bd = d; best = b; }
+  }
+  return best;
+}

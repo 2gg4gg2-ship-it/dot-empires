@@ -4,7 +4,7 @@
 // Перерисовывается только при изменении владений или построек, поэтому дешёвый.
 import { WORLD_W, GRID } from './map.js';
 import { COLORS } from './strategy.js';
-import { drawCityMarker } from './city.js';
+import { drawCastle } from './city.js';
 
 export const OVER_SIZE = 2048;
 
@@ -70,7 +70,7 @@ export function paintOverlay(fillCv, st, selected = null, cities = null, topCv =
     }
   }
 
-  // 5. города стран: замок и постройки по уровням. Игрок получает свой замок, у ботов замок-значок рисуют подписи
-  if (cities) for (const e of cities) drawCityMarker(ctx, e.city, e.x, e.y, { castle: e.player, color: e.color });
+  // 5. столица игрока: замок растёт с уровнем. Здания рисуются отдельно (worldview.js), у ботов замок-значок рисуют подписи
+  if (cities) for (const e of cities) if (e.player) drawCastle(ctx, e.x, e.y, e.lv);
 
 }
