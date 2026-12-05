@@ -1,0 +1,33 @@
+name: Распаковка архива
+
+on:
+  push:
+    paths:
+      - '*.zip'
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Распаковать архивы из корня
+        run: |
+          shopt -s nullglob
+          for z in *.zip; do
+            unzip -o "$z"
+            rm "$z"
+          done
+
+      - name: Закоммитить результат
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A -- . ':!.github'
+          if ! git diff --cached --quiet; then
+            git commit -m "Распаковка архива"
+            git push
+          fi
