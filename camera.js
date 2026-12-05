@@ -8,11 +8,11 @@ export function createCamera(worldW, worldH) {
   // минимальный масштаб: видна вся карта целиком
   const minScale = () => Math.min(cam.viewW / worldW, cam.viewH / worldH);
 
-  // если вся ось карты помещается на экране, карта центрируется по ней
+  // карта меньше экрана — она может сдвигаться, оставаясь целиком в кадре (вокруг океан);
+  // больше экрана — экран не уходит за край мира. Так зум держит точку под пальцем
   function clampAxis(c, view, world, scale) {
     const half = view / (2 * scale);
-    if (2 * half >= world) return world / 2;
-    return Math.min(world - half, Math.max(half, c));
+    return Math.min(Math.max(half, world - half), Math.max(Math.min(half, world - half), c));
   }
 
   function clamp() {
@@ -29,6 +29,8 @@ export function createCamera(worldW, worldH) {
 
   cam.fit = () => {
     cam.scale = minScale();
+    cam.x = worldW / 2;
+    cam.y = worldH / 2;
     clamp();
   };
 

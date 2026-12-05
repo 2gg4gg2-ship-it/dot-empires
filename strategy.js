@@ -3,9 +3,10 @@ import { GRID } from './map.js';
 
 export const DAY_LENGTH = 2.5;        // реальных секунд на игровой день при скорости 1
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
-export const CAPITAL_MIN_DIST = 260;  // минимальное расстояние между столицами
+export const CAPITAL_MIN_DIST = 250;  // минимальное расстояние между столицами
 export const CLAIM_RADIUS = 330;      // стартовые владения вокруг столицы
-export const COUNTRY_COUNT = 12;
+export const MIN_BOTS = 5;
+export const MAX_BOTS = 7;
 
 export const NAMES = ['Велдания', 'Тарсия', 'Кардония', 'Орвения', 'Лиссар', 'Макрена',
   'Дравия', 'Сельмор', 'Ирвинд', 'Гальтен', 'Ордана', 'Ферания'];
@@ -28,8 +29,9 @@ function rng(seed) {
 
 const dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
 
-export function createStrategy(seed, provinces) {
+export function createStrategy(seed, provinces, canSettle = () => true) {
   return {
+    canSettle,
     seed,
     provinces,
     rand: rng(seed + 7),
@@ -57,17 +59,21 @@ function neighbors(st, idx) {
   return out;
 }
 
-// Случайная провинция, далёкая от занятых; если таких нет, самая далёкая из свободных
-function pickFree(st, taken) {
-  const cands = [];
-  let far = -1, farM = -1;
-  for (let c = 0; c < st.provinces.length; c++) {
-    if (taken.includes(c)) continue;
-    const m = Math.min(...taken.map(k => dist(st.provinces[c], st.provinces[k])));
-    if (m >= CAPITAL_MIN_DIST) cands.push(c);
-    if (m > farM) { farM = m; far = c; }
+const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// случайные точки суши не ближе CAPITAL_MIN_DIST друг к другу
+function placeBots(st, first, want) {
+  const span = Math.sqrt(st.provinces.length) * 128;
+  let best = [first];
+  for (let attempt = 0; attempt < 40 && best.length <= want; attempt++) {
+    const list = [first];
+    for (let t = 0; t < 1500 && list.length <= want; t++) {
+      const p = { x: st.rand() * span, y: st.rand() * span };
+      if (st.canSettle(p.x, p.y) && list.every(q => gap(p, q) >= CAPITAL_MIN_DIST)) list.push(p);
+    }
+    if (list.length > best.length) best = list;
   }
-  return cands.length ? cands[Math.floor(st.rand() * cands.length)] : far;
+  return best;
 }
 
 function assignTerritory(st) {
@@ -75,7 +81,7 @@ function assignTerritory(st) {
   st.provinces.forEach((p, idx) => {
     let best = -1, bd = Infinity;
     for (const c of st.countries) {
-      const d = dist(p, st.provinces[c.capital]);
+      const d = Math.hypot(p.cx - c.x, p.cy - c.y);
       if (d < bd) { bd = d; best = c.id; }
     }
     if (bd <= CLAIM_RADIUS) st.owner[idx] = best;
@@ -105,25 +111,13 @@ function expand(st) {
   st.version++;
 }
 
-// Игрок выбирает столицу, ИИ-страны ставят свои столицы в случайном порядке. Потом время идёт.
-export function pickCapital(st, idx) {
-  if (st.phase !== 'pick') return false;
-  const order = [];
-  for (let i = 1; i < COUNTRY_COUNT; i++) order.push(i);
-  for (let k = order.length - 1; k > 0; k--) {
-    const j = Math.floor(st.rand() * (k + 1));
-    [order[k], order[j]] = [order[j], order[k]];
-  }
-  const caps = new Array(COUNTRY_COUNT);
-  const taken = [idx];
-  caps[0] = idx;
-  for (const id of order) {
-    const p = pickFree(st, taken);
-    taken.push(p);
-    caps[id] = p;
-  }
-  st.countries = caps.map((capital, id) => ({
-    id, name: NAMES[id], color: COLORS[id], capital, player: id === 0,
+// Игрок основывает столицу в точке клика, одновременно появляются 5–7 столиц ботов. Потом время идёт.
+export function pickCapital(st, point) {
+  if (st.phase !== 'pick' || !point || !st.canSettle(point.x, point.y)) return false;
+  const want = MIN_BOTS + Math.floor(st.rand() * (MAX_BOTS - MIN_BOTS + 1));
+  const at = (x, y) => st.provinces.reduce((b, p) => (Math.hypot(p.cx - x, p.cy - y) < Math.hypot(b.cx - x, b.cy - y) ? p : b)).index;
+  st.countries = placeBots(st, { x: point.x, y: point.y }, want).map((p, id) => ({
+    id, name: NAMES[id], color: COLORS[id], x: p.x, y: p.y, capital: at(p.x, p.y), player: id === 0,
   }));
   assignTerritory(st);
   st.phase = 'play';

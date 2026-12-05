@@ -32,7 +32,12 @@ try {
   const before = await page.textContent('#hudTitle');
   need(before.includes('Выбор столицы'), 'до выбора столицы не стоит время: ' + before);
 
-  await page.mouse.click(195, 380);
+  await page.screenshot({ path: `${OUT}/01b-pick.png` });
+  for (const [x, y] of [[195, 420], [170, 400], [220, 450], [195, 460], [150, 430], [240, 400]]) {
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(450);
+    if (!(await page.isDisabled('#btnCapital'))) break;
+  }
   await page.click('#btnCapital');
   await page.waitForFunction(() => !document.getElementById('pick').classList.contains('show'));
   await page.waitForTimeout(2500);

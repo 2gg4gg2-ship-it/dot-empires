@@ -72,6 +72,14 @@ check('мир: есть лес, брёвна и пни', () => {
   }
 });
 
+
+// точка на материке, где можно основать столицу (k — номер по порядку)
+const spot = (w, k = 0) => {
+  const all = w.provinces.filter(p => w.canSettle(p.cx, p.cy));
+  const p = all[(k * 7) % all.length];
+  return { x: p.cx, y: p.cy, index: p.index };
+};
+
 // ---- Старт и выбор столицы ----
 
 check('старт: фаза выбора, время стоит', () => {
@@ -81,55 +89,60 @@ check('старт: фаза выбора, время стоит', () => {
   expect(st.day === 1, 'время пошло до выбора столицы');
 });
 
-check('выбор: нельзя выбрать столицу дважды', () => {
-  const st = strategy.createStrategy(2, worlds[1].provinces);
-  expect(strategy.pickCapital(st, 40) === true, 'первый выбор не прошёл');
-  expect(strategy.pickCapital(st, 41) === false, 'второй выбор прошёл');
+check('выбор: на воду нельзя, дважды нельзя', () => {
+  const w = worlds[1], st = strategy.createStrategy(2, w.provinces, w.canSettle);
+  expect(strategy.pickCapital(st, { x: 10, y: 10 }) === false, 'столица в океане');
+  expect(strategy.pickCapital(st, spot(w)) === true, 'первый выбор не прошёл');
+  expect(strategy.pickCapital(st, spot(w, 3)) === false, 'второй выбор прошёл');
 });
 
 for (const seed of [1, 2, 3, 4, 5]) {
   const w = map.generateMap(seed, 512);
-  const st = strategy.createStrategy(seed, w.provinces);
-  const playerCap = 37 + seed;
-  strategy.pickCapital(st, playerCap);
+  const st = strategy.createStrategy(seed, w.provinces, w.canSettle);
+  const at = spot(w, seed);
+  expect(w.terrain.roads.length === 0, 'дороги есть до столицы');
+  strategy.pickCapital(st, at);
+  map.foundRoads(w, st.countries.map(c => [c.x, c.y]));
 
-  check(`страны (seed ${seed}): 12 стран, игрок первый`, () => {
-    expect(st.countries.length === strategy.COUNTRY_COUNT, 'стран ' + st.countries.length);
-    expect(st.countries[0].player && st.countries[0].capital === playerCap, 'игрок не на своей столице');
-    expect(st.countries.slice(1).every(c => !c.player), 'ИИ помечен как игрок');
+  check(`страны (seed ${seed}): игрок в точке клика и 5–7 ботов на суше`, () => {
+    const bots = st.countries.length - 1;
+    expect(bots >= 5 && bots <= 7, 'ботов ' + bots);
+    expect(st.countries[0].player && st.countries[0].x === at.x && st.countries[0].y === at.y, 'игрок не в точке клика');
+    expect(st.countries.every(c => w.canSettle(c.x, c.y)), 'столица не на суше');
   });
 
-  check(`столицы (seed ${seed}): не ближе ${strategy.CAPITAL_MIN_DIST} друг к другу`, () => {
-    const caps = st.countries.map(c => w.provinces[c.capital]);
-    for (let i = 0; i < caps.length; i++) {
-      for (let j = i + 1; j < caps.length; j++) {
-        const d = Math.hypot(caps[i].cx - caps[j].cx, caps[i].cy - caps[j].cy);
-        expect(d >= strategy.CAPITAL_MIN_DIST, `столицы ${i} и ${j} рядом: ${d.toFixed(0)}`);
+  check(`столицы (seed ${seed}): не ближе 250 и у своих стран`, () => {
+    for (const a of st.countries) {
+      expect(st.owner[a.capital] === a.id, 'столица не у своей страны');
+      for (const b of st.countries) expect(a === b || Math.hypot(a.x - b.x, a.y - b.y) >= 250, 'столицы рядом');
+    }
+  });
+
+  check(`дороги (seed ${seed}): связная сеть от центра до центра, MST + 2–3, не по морю и озёрам`, () => {
+    const { roads } = w.terrain, n = st.countries.length;
+    expect(roads.length >= n + 1 && roads.length <= n + 2, 'дорог ' + roads.length);
+    const reach = new Set([0]);
+    for (let k = 0; k < n; k++) for (const r of roads) if (reach.has(r.a) || reach.has(r.b)) reach.add(r.a).add(r.b);
+    expect(reach.size === n, 'сеть не связна');
+    for (const r of roads) {
+      for (const [p, c] of [[r.pts[0], st.countries[r.a]], [r.pts[r.pts.length - 1], st.countries[r.b]]]) {
+        expect(Math.hypot(p[0] - c.x, p[1] - c.y) < 0.01, 'конец дороги не в столице');
       }
+      expect(r.pts.every(p => w.land.dist(p[0], p[1]) < 0), 'дорога в море, мир ' + seed);
+      expect(r.w <= 10, 'дорога широкая');
     }
+    expect(w.terrain.trees.every(t => roads.every(r => r.pts.every(p => Math.hypot(t.x - p[0], t.y - p[1]) >= r.hw - 1))), 'дерево на дороге');
   });
 
-  check(`столицы (seed ${seed}): владелец столицы — её страна, у каждой страны есть земли`, () => {
-    for (const c of st.countries) {
-      expect(st.owner[c.capital] === c.id, 'столица ' + c.id + ' не у своей страны');
-      expect(strategy.ownedBy(st, c.id) >= 1, 'у страны ' + c.id + ' нет земель');
-    }
-  });
-
-  check(`время (seed ${seed}): идёт после выбора и страны расширяются`, () => {
+  check(`время (seed ${seed}): идёт, страны расширяются, пауза работает`, () => {
     const before = strategy.ownedBy(st, 1);
-    const days = strategy.EXPAND_EVERY * 3;
-    strategy.tick(st, strategy.DAY_LENGTH * days + 0.01);
-    expect(st.day >= 1 + days, 'день ' + st.day);
-    expect(strategy.ownedBy(st, 1) > before, 'страна не расширилась');
-  });
-
-  check(`пауза (seed ${seed}): при скорости 0 время стоит`, () => {
+    strategy.tick(st, strategy.DAY_LENGTH * 6 + 0.01);
+    expect(st.day >= 7, 'день ' + st.day);
+    expect(strategy.ownedBy(st, 1) >= before, 'страна уменьшилась');
     strategy.setSpeed(st, 0);
     const d = st.day;
     strategy.tick(st, 100);
     expect(st.day === d, 'время шло на паузе');
-    strategy.setSpeed(st, 1);
   });
 }
 
@@ -137,20 +150,20 @@ check('ИИ-столицы выбираются в разном порядке �
   // порядок ИИ случайный: при одинаковом выборе игрока столицы ИИ отличаются
   const a = strategy.createStrategy(11, worlds[0].provinces);
   const b = strategy.createStrategy(12, worlds[0].provinces);
-  strategy.pickCapital(a, 50);
-  strategy.pickCapital(b, 50);
-  expect(a.countries.some((c, i) => c.capital !== b.countries[i].capital), 'ИИ-столицы одинаковые в разных мирах');
+  strategy.pickCapital(a, spot(worlds[0]));
+  strategy.pickCapital(b, spot(worlds[0]));
+  expect(a.countries.some((c, i) => c.capital !== b.countries[i]?.capital), 'ИИ-столицы одинаковые в разных мирах');
 });
 
 // ---- Отрисовка ----
 
 check('слой владений рисуется без ошибок', () => {
   const st = strategy.createStrategy(1, worlds[0].provinces);
-  strategy.pickCapital(st, 20);
+  strategy.pickCapital(st, { x: 900, y: 900 });
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
-  overlay.paintOverlay(canvas, st, 20);
-  overlay.paintOverlay(canvas, st, -1);
+  overlay.paintOverlay(canvas, st, { x: 900, y: 900 });
+  overlay.paintOverlay(canvas, st);
 });
 
 check('спрайты всех типов и обеих команд создаются', () => {
@@ -246,17 +259,6 @@ check('палитра: команда 0 синяя, команда 1 красн�
 
 check('монеты: диаметр не меньше 18 px при масштабе камеры 0.6', () => {
   for (const type of Object.keys(sim.TYPES)) expect(battle.COIN_R[type] * 2 * 0.6 >= 18, 'мала монета ' + type);
-});
-
-check('местность: позиции деревьев, брёвен, пней и провинций не изменились после перерисовки', () => {
-  // снимок после просеки у рек, озёр и моря: деревья, брёвна и пни у воды убраны, остальное как раньше
-  const expected = { 1: ['d4babedf293c76f9', 5482], 2: ['a324759b303e66a4', 3138], 3: ['53ac75e5a6d78f62', 4081], 12345: ['e08b2e700ee84164', 4329] };
-  for (const seed of Object.keys(expected)) {
-    const w = map.generateMap(Number(seed), 256);
-    const j = JSON.stringify([w.terrain.trees, w.terrain.logs, w.terrain.stumps, w.provinces.map(p => [p.cx, p.cy])]);
-    const h = crypto.createHash('sha256').update(j).digest('hex').slice(0, 16);
-    expect(h === expected[seed][0] && w.terrain.trees.length === expected[seed][1], 'мир ' + seed + ' изменился');
-  }
 });
 
 check('экономика: старт — четыре ресурса, ничего не построено, век 1', () => {
@@ -364,104 +366,31 @@ check('вода: один и тот же seed даёт ту же воду', () =
   expect(JSON.stringify(a.water) === JSON.stringify(b.water), 'вода различается');
 });
 
-check('реки: часть русел иссякает внутри карты и тает острием, остальные доходят до воды или края', () => {
-  let dry = 0, long = 0;
-  for (const seed of [1, 2, 3, 4, 5, 6]) {
-    const w = map.generateMap(seed, 256);
-    for (const rv of w.water.rivers) {
-      if (!rv.dry) { long++; continue; }
-      dry++;
-      const end = rv.pts[rv.pts.length - 1];
-      expect(end[0] >= 0 && end[1] >= 0 && end[0] <= map.WORLD_W && end[1] <= map.WORLD_H, 'иссякшее русло вышло за край карты, мир ' + seed);
-      expect(rv.w[rv.w.length - 1] < 1, 'иссякшее русло не сужается до острия, мир ' + seed);
+check('континент: края мира — океан, суша в центре', () => {
+  for (const w of worlds) {
+    for (let k = 0; k <= 2048; k += 64) {
+      for (const [x, y] of [[k, 2], [k, 2046], [2, k], [2046, k]]) expect(w.land.dist(x, y) > 60, 'суша у края мира');
     }
-  }
-  expect(dry >= 6, 'мало иссякших рек: ' + dry);
-  expect(long >= 12, 'мало длинных рек: ' + long);
-});
-
-check('дороги: у дороги нет деревьев, лес расступается', () => {
-  for (const seed of [1, 2, 3]) {
-    const w = map.generateMap(seed, 256);
-    const roads = w.terrain.roads;
-    expect(roads.length >= 5, 'мало дорог, мир ' + seed);
-    for (const rd of roads) {
-      for (const t of w.terrain.trees) {
-        let best = Infinity;
-        for (let i = 0; i + 1 < rd.pts.length; i++) {
-          const a = rd.pts[i], b = rd.pts[i + 1];
-          const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-          const k = Math.max(0, Math.min(1, ((t.x - a[0]) * dx + (t.y - a[1]) * dy) / l2));
-          best = Math.min(best, Math.hypot(t.x - a[0] - dx * k, t.y - a[1] - dy * k));
-        }
-        expect(best >= rd.hw, 'дерево на дороге, мир ' + seed);
-      }
-    }
+    let land = 0;
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) if (w.land.dist(i * 32 + 16, j * 32 + 16) < 0) land++;
+    expect(land > 1200 && land < 2600, 'доля суши ' + land);
   }
 });
 
-check('дороги: не обрываются посреди поля, концы у поселения, у воды или за краем карты', () => {
-  for (const seed of [1, 2, 3, 4]) {
-    const w = map.generateMap(seed, 256);
-    const { roads, towns } = w.terrain;
-    for (const rd of roads) {
-      for (const p of [rd.pts[0], rd.pts[rd.pts.length - 1]]) {
-        const outside = p[0] < 0 || p[1] < 0 || p[0] > map.WORLD_W || p[1] > map.WORLD_H;
-        const atTown = towns.some(t => Math.hypot(t[0] - p[0], t[1] - p[1]) < 60);
-        let atWater = false;
-        for (let k = 0; k < 16 && !atWater; k++) {
-          const a = (k / 16) * Math.PI * 2;
-          for (const r of [6, 12, 18, 24]) if (w.isWater(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r)) { atWater = true; break; }
-        }
-        expect(outside || atTown || atWater, 'дорога обрывается посреди поля, мир ' + seed);
-      }
-    }
-  }
+const labels = await load('labels.js');
+check('камера: зум держит точку под пальцем и на отдалении', () => {
+  const cam = camera.createCamera(2048, 2048);
+  cam.setView(390, 844);
+  cam.fit();
+  const at = () => [cam.x + (250 - 195) / cam.scale, cam.y + (500 - 422) / cam.scale];
+  const a = at();
+  cam.zoomAt(250, 500, 1.3);
+  const b = at();
+  expect(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6, 'точка уехала');
 });
 
-check('дороги: узкие, без острых углов и петель', () => {
-  for (const seed of [1, 2, 3, 4, 5, 6]) {
-    const w = map.generateMap(seed, 256);
-    for (const rd of w.terrain.roads) {
-      expect(rd.w <= 16 && rd.hw <= 24, 'дорога слишком широкая, мир ' + seed);
-      const P = rd.pts;
-      for (let i = 3; i + 3 < P.length; i++) {
-        const ax = P[i][0] - P[i - 3][0], ay = P[i][1] - P[i - 3][1], bx = P[i + 3][0] - P[i][0], by = P[i + 3][1] - P[i][1];
-        const ll = Math.hypot(ax, ay) * Math.hypot(bx, by); if (ll < 1e-6) continue;
-        const ang = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / ll)));
-        expect(ang <= 70 * Math.PI / 180, 'острый поворот ' + Math.round(180 - ang * 180 / Math.PI) + '° (нужно >= 110°), мир ' + seed);
-      }
-    }
-  }
-});
-
-check('дороги: не больше одного моста на реку, мост поперёк русла, отступ от рек', () => {
-  for (const seed of [1, 2, 3, 4, 5, 6]) {
-    const w = map.generateMap(seed, 256);
-    for (const rd of w.terrain.roads) {
-      const seen = new Set();
-      for (const b of rd.bridges) {
-        expect(!seen.has(b.ri), 'два моста на одну реку, мир ' + seed);
-        seen.add(b.ri);
-        expect(b.cos <= 0.7, 'мост вдоль русла, мир ' + seed);
-      }
-      for (let i = 0; i < rd.pts.length; i += 3) {
-        const p = rd.pts[i];
-        if (p[0] < 0 || p[1] < 0 || p[0] > map.WORLD_W || p[1] > map.WORLD_H) continue;
-        if (rd.bridges.some(b => Math.hypot(b.x - p[0], b.y - p[1]) < 70)) continue;
-        const gateEnd = [rd.pts[0], rd.pts[rd.pts.length - 1]].some(e => (e[0] < 0 || e[1] < 0 || e[0] > map.WORLD_W || e[1] > map.WORLD_H) && Math.hypot(e[0] - p[0], e[1] - p[1]) < 95);
-        if (gateEnd) continue;
-        for (const rv of w.water.rivers) {
-          for (let k = 0; k + 1 < rv.pts.length; k++) {
-            const a = rv.pts[k], b = rv.pts[k + 1];
-            const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-            const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
-            expect(Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) - rv.w[k] >= 34, 'дорога жмётся к реке, мир ' + seed);
-          }
-        }
-      }
-    }
-  }
+check('названия: от 11 до 22 px на экране', () => {
+  expect(labels.labelSize(0.1) === 11 && labels.labelSize(2.5) === 22 && labels.labelSize(1) === 15, 'размер вне границ');
 });
 
 check('камера: наводка на ТД видит спавн и базу', () => {

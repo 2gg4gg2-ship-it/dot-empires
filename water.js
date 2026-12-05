@@ -1,4 +1,4 @@
-// Вода: море по краям, реки от леса до устья, озёра с неровным берегом.
+// Вода (море — в land.js и шейдере): реки от леса до устья, озёра с неровным берегом.
 // Геометрия считается один раз для seed. Русла и озёра прорубают просеку: деревья, брёвна и пни у воды
 // убирает карта (см. map.js), поэтому река не упирается в лес и не обрывается посреди суши.
 // Отрисовка идёт в два холста:
@@ -6,50 +6,14 @@
 //  — маска воды (белым), по которой шейдер не красит воду цветом стран.
 // Всё рисуется в мировых координатах (0..W, 0..H).
 
-const SAMPLES = 257;       // отсчётов береговой линии на сторону
-const BEACH = 14;          // ширина пляжа
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const SHORE = 'rgba(206,196,132,0.38)';   // тонкая полупрозрачная кромка: переход трава → песок → вода
 const THICK = 1.3;        // реки на 30% толще
 
-export function makeWater({ W, H, rand, noise, forestAt }) {
-  const STEP = W / (SAMPLES - 1);
-  const edgePoint = (e, s, d) => (e === 0 ? [s, d] : e === 1 ? [s, H - d] : e === 2 ? [d, s] : [W - d, s]);
-  const edgeCoords = (e, x, y) => (e === 0 ? [x, y] : e === 1 ? [x, H - y] : e === 2 ? [y, x] : [y, W - x]);
+export function makeWater({ W, H, rand, noise, forestAt, land }) {
 
-  // ---- море: глубина вдоль каждого края, волнистая, но не ближе BEACH к деревьям ----
-  const coast = [];
-  for (let e = 0; e < 4; e++) {
-    const target = new Float64Array(SAMPLES), room = new Float64Array(SAMPLES);
-    for (let i = 0; i < SAMPLES; i++) {
-      const s = i * STEP;
-      target[i] = 20 + 85 * clamp01((noise(s / 220 + e * 7.3, 3.1 + e) - 0.3) / 0.4);
-      room[i] = 180;   // деревья у моря убирает карта, поэтому глубину лес не ограничивает
-    }
-    const w = new Float64Array(SAMPLES);
-    for (let i = 0; i < SAMPLES; i++) {
-      let m = Infinity, t = 0, c = 0;
-      for (let j = Math.max(0, i - 2); j <= Math.min(SAMPLES - 1, i + 2); j++) m = Math.min(m, room[j]);
-      for (let j = Math.max(0, i - 3); j <= Math.min(SAMPLES - 1, i + 3); j++) { t += target[j]; c++; }
-      w[i] = Math.max(0, Math.min(t / c, m - BEACH - 2));
-    }
-    for (let i = 1; i < SAMPLES; i++) w[i] = Math.min(w[i], w[i - 1] + 3.5);
-    for (let i = SAMPLES - 2; i >= 0; i--) w[i] = Math.min(w[i], w[i + 1] + 3.5);
-    coast.push(w);
-  }
-  const coastDepth = (e, s) => {
-    const f = Math.min(SAMPLES - 1.001, Math.max(0, s / STEP));
-    const i = Math.floor(f), t = f - i;
-    return coast[e][i] * (1 - t) + coast[e][i + 1] * t;
-  };
-  const isSea = (x, y) => {
-    for (let e = 0; e < 4; e++) {
-      const [s, d] = edgeCoords(e, x, y);
-      if (d >= 0 && s >= 0 && s <= W && d <= coastDepth(e, s)) return true;
-    }
-    return false;
-  };
+  const isSea = (x, y) => land.dist(x, y) > 0;
 
   // ---- озёра: неровный берег из шума и мелкой дрожи ----
   const lakes = [], rivers = [];
@@ -110,13 +74,12 @@ export function makeWater({ W, H, rand, noise, forestAt }) {
         if (segDist(x, y, l.pts[i], l.pts[(i + 1) % l.pts.length]) <= r) return true;
       }
     }
-    for (let e = 0; e < 4; e++) {
-      const [s, d] = edgeCoords(e, x, y);
-      const c = coastDepth(e, Math.min(W, Math.max(0, s)));
-      if (c > 0.5 && d >= -r && d - c <= r) return true;
-    }
+    if (land.dist(x, y) > -r) return true;
     return false;
   };
+
+  const nearLake = (x, y, r) => lakes.some(l => Math.hypot(x - l.cx, y - l.cy) <= l.R + r &&
+    (inPoly(x, y, l.pts) || l.pts.some((p, i) => segDist(x, y, p, l.pts[(i + 1) % l.pts.length]) <= r)));
 
   // полуширина: у истока ~1 px (ширина 2 px), у устья ~4.5 px (ширина 9 px)
   const halfWidth = (i, n) => THICK * (0.55 + 4.0 * Math.pow(Math.min(1, i / Math.max(1, n)), 0.8));
@@ -168,14 +131,14 @@ export function makeWater({ W, H, rand, noise, forestAt }) {
       const p = water[(rand() * water.length) | 0];
       if (Math.hypot(p[0] - x, p[1] - y) > 160) return p;
     }
-    const e = (rand() * 4) | 0;
-    return edgePoint(e, rand() * W, -30);
+    const e = (rand() * 4) | 0, k = rand() * W;
+    return [[k, -30], [k, H + 30], [-30, k], [W + 30, k]][e];
   };
 
   // источник: в лесу или у его края, подальше от другой воды
-  for (let attempt = 0, made = 0; attempt < 500 && made < 9; attempt++) {
+  for (let attempt = 0, made = 0; attempt < 2500 && made < 9; attempt++) {
     const x0 = 150 + rand() * (W - 300), y0 = 150 + rand() * (H - 300);
-    if (forestAt(x0, y0) < 0.3 || isWater(x0, y0)) continue;
+    if (forestAt(x0, y0) < 0.3 || isWater(x0, y0) || land.dist(x0, y0) > -90) continue;
     if (rivers.some(rv => rv.pts.some(p => Math.hypot(p[0] - x0, p[1] - y0) < 110))) continue;
     if (lakes.some(l => Math.hypot(l.cx - x0, l.cy - y0) < l.r + 90)) continue;
     // треть рек вытекает из родникового озера
@@ -207,13 +170,13 @@ export function makeWater({ W, H, rand, noise, forestAt }) {
   for (let attempt = 0; attempt < 1200 && lakes.length < 9; attempt++) {
     const r = 26 + rand() * 34;
     const x = 160 + rand() * (W - 320), y = 160 + rand() * (H - 320);
-    if (isWater(x, y)) continue;
+    if (isWater(x, y) || land.dist(x, y) > -r - 60) continue;
     if (lakes.some(l => Math.hypot(l.cx - x, l.cy - y) < l.r + r + 60)) continue;
     if (rivers.some(rv => rv.pts.some(p => Math.hypot(p[0] - x, p[1] - y) < r + 40))) continue;
     lakes.push(makeLake(x, y, r));
   }
 
-  return { W, H, STEP, coast, edgePoint, rivers, lakes, isWater, isSea, nearWater };
+  return { rivers, lakes, isWater, isSea, nearWater, nearLake };
 }
 
 // ---- отрисовка ----
@@ -297,72 +260,6 @@ function scaled(pts, cx, cy, f) {
   return pts.map(([x, y]) => [cx + (x - cx) * f, cy + (y - cy) * f]);
 }
 
-// участки моря вдоль каждого края: точки берега и номера отсчётов
-function seaRuns(water) {
-  const { coast, edgePoint, STEP } = water;
-  const SAMP = coast[0].length;
-  const runs = [];
-  for (let e = 0; e < 4; e++) {
-    const w = coast[e];
-    let i = 0;
-    while (i < SAMP) {
-      if (w[i] < 1.5) { i++; continue; }
-      let j = i;
-      while (j + 1 < SAMP && w[j + 1] >= 1.5) j++;
-      if (j > i) {
-        const run = [];
-        for (let q = i; q <= j; q++) run.push(edgePoint(e, q * STEP, w[q]));
-        runs.push({ e, i, j, run });
-      }
-      i = j + 1;
-    }
-  }
-  return runs;
-}
-
-// песчаная полоса по берегу моря: влажная кромка, сухой песок, светлая полоска; часть под водой прячется
-function sandSea(ctx, runs) {
-  for (const r of runs) {
-    strokeLine(ctx, r.run, BEACH * 2.7, '#b49a5e');
-    strokeLine(ctx, r.run, BEACH * 2.1, '#e0c98a');
-    strokeLine(ctx, r.run, BEACH * 0.6, '#f3e6b8');
-  }
-}
-
-// глубокая вода моря: от кромки к краю карты синева темнеет; у берега бирюзовое мелководье,
-// белая пена и два ряда волновых штрихов; маска — вся вода моря
-function deepSea(ctx, mctx, runs, water) {
-  const { coast, edgePoint, STEP } = water;
-  for (const r of runs) {
-    const o0 = edgePoint(r.e, r.i * STEP, -40), o1 = edgePoint(r.e, r.j * STEP, -40);
-    const poly = [...r.run, o1, o0];
-    const near = [], far = [];
-    for (let q = r.i; q <= r.j; q++) {
-      near.push(edgePoint(r.e, q * STEP, coast[r.e][q] * 0.5 + 6));
-      far.push(edgePoint(r.e, q * STEP, coast[r.e][q] * 0.82 + 10));
-    }
-    fillPoly(ctx, poly, '#1a6cb3');
-    fillPoly(mctx, poly, '#fff');
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(poly[0][0], poly[0][1]);
-    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
-    ctx.closePath();
-    ctx.clip();
-    strokeLine(ctx, r.run, 84, '#2b8fd2');                  // глубже: насыщенный синий
-    strokeLine(ctx, r.run, 52, '#3fb1dc');
-    strokeLine(ctx, r.run, 28, '#63cfe0');                  // мелководье
-    strokeLine(ctx, r.run, 12, '#9ae6e2');                  // светлая полоса у кромки
-    ctx.setLineDash([14, 20]);
-    strokeLine(ctx, far, 1.6, 'rgba(235,252,255,0.38)');     // дальние волновые штрихи
-    ctx.setLineDash([9, 16]);
-    strokeLine(ctx, near, 1.8, 'rgba(255,255,255,0.55)');    // ближние волновые штрихи
-    ctx.setLineDash([]);
-    strokeLine(ctx, r.run, 3, '#f2fdff');                    // белая пена у самой кромки
-    ctx.restore();
-  }
-}
-
 // река: кромка, мелководье, тёмная стрежень, блики по течению
 function paintRiver(ctx, mctx, rv, idx) {
   const R = densify(rv.pts, rv.w);
@@ -433,10 +330,7 @@ function paintLake(ctx, mctx, l) {
 export function paintWater(ctx, mctx, water) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const runs = seaRuns(water);
-  sandSea(ctx, runs);                                            // 1. песок у моря
   water.rivers.forEach((rv, i) => paintRiver(ctx, mctx, rv, i)); // 2. реки: устья уходят под воду моря
-  deepSea(ctx, mctx, runs, water);                               // 3. глубокая вода моря
   for (const l of water.lakes) paintLake(ctx, mctx, l);          // 4. озёра поверх рек: река заканчивается в озере
   ctx.setLineDash([]);
 }

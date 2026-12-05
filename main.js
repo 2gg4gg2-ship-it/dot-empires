@@ -1,8 +1,10 @@
 // Точка входа: меню, новый мир, выбор столицы, стратегическая карта, бой и ТД.
-import { generateMap, WORLD_W, WORLD_H, TEX_SIZE } from './map.js';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, TEX_SIZE } from './map.js';
 import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy } from './strategy.js';
 import { createEconomy, canBuild, build, buildCost, dailyIncome, stepDay, BUILDINGS, ORDER, RESOURCES, RES_NAME, AGE_NAME } from './economy.js';
-import { paintOverlay, OVER_SIZE } from './overlay.js';
+import { drawLabels } from './labels.js';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
+import { seaBytes } from './land.js';
 import { createRenderer } from './render.js';
 import { createCamera } from './camera.js';
 import { createSim, step, command, DT, TOWERS, TOTAL_WAVES, foot, BASE_X } from './sim.js';
@@ -35,7 +37,8 @@ let overlayTop = null;  // верхний слой: границы, провин
 let overlayKey = '';
 let screen = 'menu';     // menu | newgame | pick | play
 let mode = 'map';        // map | battle | td
-let selectedProv = -1;
+let selected = null;      // точка будущей столицы
+let pickKey = 0;
 let selectedUnits = new Set();
 let buildKind = 'gun';
 let acc = 0;
@@ -112,7 +115,9 @@ function createWorld(seed) {
   map = generateMap(seed, Math.min(TEX_SIZE, renderer.maxTexture));
   renderer.uploadBase(map.canvas);
   renderer.uploadMask(map.mask);
-  st = createStrategy(seed, map.provinces);
+  renderer.uploadSea(seaBytes(map.land), map.land.size);
+  renderer.uploadTrees(map.terrain.trees, map.atlas);
+  st = createStrategy(seed, map.provinces, map.canSettle);
   econ = null;
   overlay = document.createElement('canvas');
   overlay.width = OVER_SIZE;
@@ -121,7 +126,7 @@ function createWorld(seed) {
   overlayTop.width = OVER_SIZE;
   overlayTop.height = OVER_SIZE;
   overlayKey = '';
-  selectedProv = -1;
+  selected = null;
   sim = null;
   mode = 'map';
   cam.fit();
@@ -134,7 +139,10 @@ function createWorld(seed) {
 // ---- Выбор столицы ----
 
 $('btnCapital').onclick = () => {
-  if (selectedProv < 0 || !pickCapital(st, selectedProv)) return;
+  if (!selected || !pickCapital(st, selected)) return;
+  foundRoads(map, st.countries.map(c => [c.x, c.y]));
+  renderer.uploadBase(map.canvas);
+  renderer.uploadTrees(map.terrain.trees, map.atlas);
   econ = createEconomy();
   mode = 'map';
   renderBar();
@@ -175,8 +183,7 @@ function setMode(m) {
     cam.focus(BASE_X, 1100, TD_ZOOM);
     toast('Тапни по полю, чтобы поставить башню');
   } else if (m === 'city') {
-    const home = map.provinces[st.countries[0].capital];
-    cam.focus(home.cx, home.cy, 1.2);
+    cam.focus(st.countries[0].x, st.countries[0].y, 1.2);
     toast('Столица: строй фермы, лесопилку и кузницу');
   } else {
     cam.fit();
@@ -358,7 +365,7 @@ fx.addEventListener('pointermove', e => {
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     if (lastDist > 0) {
-      cam.zoomAt(mid.x, mid.y, dist / lastDist);
+      cam.zoomAt(lastMid.x, lastMid.y, dist / lastDist);   // точка между пальцами остаётся под ними
       cam.pan(mid.x - lastMid.x, mid.y - lastMid.y);
     }
     lastDist = dist;
@@ -403,9 +410,11 @@ function onTap(sx, sy) {
   const wy = cam.y + (sy - cam.viewH / 2) / cam.scale;
 
   if (screen === 'pick') {
-    selectedProv = map.provinceAt(wx, wy);
-    $('btnCapital').disabled = false;
-    $('pickHint').textContent = `Провинция ${selectedProv + 1}. Основать столицу здесь?`;
+    const ok = map.canSettle(wx, wy);
+    selected = ok ? { x: wx, y: wy } : null;
+    pickKey++;
+    $('btnCapital').disabled = !ok;
+    $('pickHint').textContent = ok ? 'Основать столицу здесь?' : 'Здесь нельзя: нужна суша материка, не у самой воды.';
     return;
   }
   if (screen !== 'play') return;
@@ -471,10 +480,11 @@ function frame(now) {
     tick(st, real, onNewDay);
     // в бою и ТД слой владений скрыт: поле чистое, без названий стран поверх отрядов
     const inMap = screen === 'pick' || isMap();
-    const key = inMap ? st.version + ':' + (screen === 'pick' ? selectedProv : -1) + ':' + cityKey() : 'tactical';
+    const key = inMap ? st.version + ':' + (screen === 'pick' ? pickKey : -1) + ':' + cityKey() : 'tactical';
     if (key !== overlayKey) {
-      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selectedProv : -1, econ ? { econ, capital: st.countries[0].capital } : null, overlayTop);
+      if (inMap) paintOverlay(overlay, st, screen === 'pick' ? selected : null, econ ? { econ, capital: st.countries[0].capital } : null, overlayTop);
       else for (const c of [overlay, overlayTop]) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+      renderer.uploadBorders(inMap ? borderSegments(st) : []);
       renderer.uploadFill(overlay);
       renderer.uploadTop(overlayTop);
       overlayKey = key;
@@ -484,9 +494,10 @@ function frame(now) {
     acc += real;
     while (acc >= DT) { step(sim, DT); acc -= DT; }
   }
-  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam);
+  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
+  if (st && screen === 'play' && isMap()) drawLabels(fxc, cam, dpr, st);
   if (sim) drawBattle(fxc, cam, dpr, sim, selectedUnits, sprites);
   hudUpdate();
   updateRes(now);
