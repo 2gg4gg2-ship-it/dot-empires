@@ -68,6 +68,7 @@ function showScreen(name) {
   set('hud', name === 'pick' || name === 'play');
   set('speed', name === 'play');
   set('dock', name === 'play');
+  set('mini', name === 'play');
   set('bar', name === 'play');
   set('tools', name === 'play' && !!tab);
   document.body.classList.toggle('in-game', name === 'pick' || name === 'play');
@@ -122,6 +123,7 @@ $('btnCreate').onclick = () => {
 function createWorldMap(seed) {
   if (!renderer) throw new Error('WebGL недоступен');
   map = generateMap(seed, Math.min(TEX_SIZE, renderer.maxTexture));
+  buildMini();
   renderer.uploadBase(map.canvas);
   renderer.uploadMask(map.mask);
   renderer.uploadSea(seaBytes(map.land), map.land.size);
@@ -477,6 +479,7 @@ function hudUpdate() {
 function frame(now) {
   const real = Math.min(0.1, (now - last) / 1000);
   last = now;
+  panByKeys(real);
   if (st) {
     tick(st, real, onNewDay);
     const key = st.version + ':' + (screen === 'pick' ? pickKey : -1) + ':' + econs.map(e => e.castle).join('');
@@ -504,6 +507,7 @@ function frame(now) {
     if (W.baseDirty && now - lastBase > 250) { renderer.uploadBase(map.canvas); W.baseDirty = false; lastBase = now; }
   }
   if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
+  if (screen === 'play') drawMini();
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
   if (st && screen === 'play' && W) {
@@ -527,3 +531,55 @@ function frame(now) {
 renderBar();
 showScreen('menu');
 requestAnimationFrame(frame);
+
+// ---------- миникарта: континенты и реки уменьшаются один раз при создании мира; метки и рамка обзора — каждый кадр ----------
+const MINI = 200;
+const miniEl = $('mini'), mctx = miniEl.getContext('2d');
+let miniBase = null, miniDrag = false;
+function buildMini() {
+  miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = MINI;
+  miniBase.getContext('2d').drawImage(map.canvas, 0, 0, MINI, MINI);
+}
+function drawMini() {
+  if (!miniBase || !st) return;
+  const k = MINI / WORLD_W;
+  mctx.clearRect(0, 0, MINI, MINI);
+  mctx.drawImage(miniBase, 0, 0);
+  for (const c of st.countries) {                                   // цветные метки столиц
+    mctx.beginPath(); mctx.arc(c.x * k, c.y * k, c.player ? 5 : 3.5, 0, Math.PI * 2);
+    mctx.fillStyle = `rgb(${c.color.join(',')})`; mctx.fill();
+    mctx.lineWidth = c.player ? 2 : 1; mctx.strokeStyle = c.player ? '#fff' : '#0b0c0d'; mctx.stroke();
+  }
+  const hw = cam.viewW / (2 * cam.scale), hh = cam.viewH / (2 * cam.scale);   // белая рамка текущего обзора
+  mctx.lineWidth = 2; mctx.strokeStyle = '#fff';
+  mctx.strokeRect((cam.x - hw) * k, (cam.y - hh) * k, hw * 2 * k, hh * 2 * k);
+}
+function miniGoto(e) {
+  const r = miniEl.getBoundingClientRect();
+  cam.x = (e.clientX - r.left) / r.width * WORLD_W;
+  cam.y = (e.clientY - r.top) / r.height * WORLD_H;
+  cam.pan(0, 0);                                                    // пан без сдвига только прижимает камеру к краю мира
+}
+miniEl.addEventListener('pointerdown', e => { miniDrag = true; miniEl.setPointerCapture(e.pointerId); miniGoto(e); });
+miniEl.addEventListener('pointermove', e => { if (miniDrag) miniGoto(e); });
+miniEl.addEventListener('pointerup', () => { miniDrag = false; });
+miniEl.addEventListener('pointercancel', () => { miniDrag = false; });
+
+// ---------- клавиатура: WASD и стрелки, скорость — доля экрана в секунду, не зависит от зума ----------
+const PAN_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const heldKeys = new Set();
+window.addEventListener('keydown', e => {
+  if (!PAN_KEYS[e.code] || e.target instanceof HTMLInputElement) return;
+  if (screen !== 'play' && screen !== 'pick') return;
+  heldKeys.add(e.code); e.preventDefault();
+});
+window.addEventListener('keyup', e => heldKeys.delete(e.code));
+window.addEventListener('blur', () => heldKeys.clear());
+function panByKeys(dt) {
+  let dx = 0, dy = 0;
+  for (const k of heldKeys) { dx += PAN_KEYS[k][0]; dy += PAN_KEYS[k][1]; }
+  if ((!dx && !dy) || !cam.viewW) return;
+  const sp = 0.9 * Math.min(cam.viewW, cam.viewH) * dt;
+  cam.pan(-dx * sp, -dy * sp);
+}
+fx.addEventListener('contextmenu', e => e.preventDefault());        // ПКМ тянет карту, а не открывает меню браузера

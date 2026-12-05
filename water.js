@@ -9,7 +9,7 @@
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const SHORE = 'rgba(90,84,60,0.45)';   // тонкая полупрозрачная кромка: переход трава → песок → вода
-const THICK = 1.3;        // реки на 30% толще
+const THICK = 1.3 * 1.4;    // реки на 40% толще (к прежним 30%): вся длина, от истока к устью расширение сохраняется
 
 export function makeWater({ W, H, rand, noise, forestAt, land }) {
 
@@ -269,7 +269,7 @@ function paintRiver(ctx, mctx, rv, idx) {
   const c0 = R.c[0], c1 = R.c[R.c.length - 1];
   const lg = ctx.createLinearGradient(c0[0], c0[1], c1[0], c1[1]);
   lg.addColorStop(0, '#1f3d4e'); lg.addColorStop(1, '#192E3B');
-  const bank = [143, 217, 212], deep = [31, 106, 170];
+  const bank = [143, 217, 212].map(v => v * 0.95), deep = [31, 106, 170].map(v => v * 0.95);   // на 5% темнее: глубже, насыщеннее
   const STEPS = 8;
   for (let s2 = 0; s2 < STEPS; s2++) {
     const t = s2 / (STEPS - 1);
