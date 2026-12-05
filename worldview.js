@@ -5,12 +5,27 @@
 import { KINDS } from './buildings.js';
 import { COLORS } from './strategy.js';
 import { TYPES, count } from './world.js';
+import { drawMuddyGround, grimGrade, applyWeatheringAndMoss, featherEllipse, edgeDressing } from './texture.js';
 
-export const BUILD_W = 170;    // сторона спрайта здания в мировых единицах (было 96)
-const MIN_PX = 44;             // при отдалении здание не мельче этого
+export const BUILD_W = 85;     // сторона спрайта здания в мировых единицах (было 170): здание вдвое меньше, замок крупнее
+const MIN_PX = 24;             // при отдалении здание не мельче этого
 const SPR = 320;               // сторона кэш-спрайта
 const ANIM_ZOOM = 0.55;        // ниже этого масштаба анимации отключены
 const cache = new Map();
+const shCache = new Map();
+// мягкая тень: силуэт спрайта, размытый, rgba(0,0,0,0.35); рисуется со сдвигом вправо-вниз
+function shadowOf(kind, lv) {
+  const key = kind + lv; let cv = shCache.get(key);
+  if (!cv) {
+    const src = sprite(kind, lv);
+    cv = document.createElement('canvas'); cv.width = cv.height = SPR;
+    const q = cv.getContext('2d');
+    q.filter = 'blur(3px)'; q.drawImage(src, 0, 0); q.filter = 'none';
+    q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(0,0,0,0.35)'; q.fillRect(0, 0, SPR, SPR);
+    shCache.set(key, cv);
+  }
+  return cv;
+}
 
 function sprite(kind, lv) {
   const key = kind + lv;
@@ -21,13 +36,19 @@ function sprite(kind, lv) {
     cv.width = cv.height = SPR;
     const c = cv.getContext('2d');
     c.scale(k, k); c.translate(R, R);
+    featherEllipse(c, 0, 14, 92, 64, q => drawMuddyGround(q, 0, 14, 92, 64, kind.length * 5 + lv));   // разбитая площадка с мягким краем
+    edgeDressing(c, 0, 14, 92, 64, kind.length * 9 + lv);          // трава, кочки и камни по кромке
     KINDS[kind].draw(c, lv);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    grimGrade(c, SPR, SPR, kind.length + lv);                       // тёмная десатурированная суровая гамма
+    applyWeatheringAndMoss(c, SPR, SPR, kind.length * 3 + lv);      // потёки, мох, шум
     cache.set(key, cv);
   }
   return cv;
 }
 
-const rgb = (o, a = 1) => `rgba(${COLORS[o % COLORS.length].join(',')},${a})`;
+const lift = v => Math.round(v + (255 - v) * 0.42);      // приглушённые цвета стран на тёмной карте для точек и колец чуть светлее
+const rgb = (o, a = 1) => `rgba(${COLORS[o % COLORS.length].map(lift).join(',')},${a})`;
 export const sizePx = cam => Math.max(MIN_PX, BUILD_W * cam.scale);
 
 export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
@@ -43,9 +64,10 @@ export function drawBuildings(ctx, cam, dpr, econs, selected, t, flash) {
   list.sort((a, c) => a.sy - c.sy);
   let anims = 0;
   for (const { b, sx, sy } of list) {
+    ctx.drawImage(shadowOf(b.kind, b.lv), sx - half + S * 0.05, sy - half + S * 0.06, S, S);
     ctx.drawImage(sprite(b.kind, b.lv), sx - half, sy - half, S, S);
     // тонкое кольцо по краю двора в цвете страны: видно, чьё здание
-    ctx.lineWidth = Math.max(1.5, S * 0.012); ctx.strokeStyle = rgb(b.owner, 0.85);
+    ctx.lineWidth = Math.max(1.5, S * 0.012); ctx.strokeStyle = rgb(b.owner, 0.55);
     ctx.beginPath(); ctx.ellipse(sx, sy + 6 * k0, 94 * k0, 62 * k0, 0, 0, 6.3); ctx.stroke();
     if (cam.scale >= ANIM_ZOOM && anims < 24) {
       anims++;

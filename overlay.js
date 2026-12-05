@@ -4,7 +4,6 @@
 // Перерисовывается только при изменении владений или построек, поэтому дешёвый.
 import { WORLD_W, GRID } from './map.js';
 import { COLORS } from './strategy.js';
-import { drawCastle } from './city.js';
 
 export const OVER_SIZE = 2048;
 
@@ -54,7 +53,7 @@ export function paintOverlay(fillCv, st, selected = null, cities = null, topCv =
       for (let n = 1; n < 4; n++) fctx.lineTo(p.q[n].x, p.q[n].y);
       fctx.closePath();
     }
-    fctx.fillStyle = `rgba(${r},${g},${b},0.5)`;
+    fctx.fillStyle = `rgba(${r},${g},${b},0.20)`;
     fctx.fill();
   }
 
@@ -70,7 +69,6 @@ export function paintOverlay(fillCv, st, selected = null, cities = null, topCv =
     }
   }
 
-  // 5. столица игрока: замок растёт с уровнем. Здания рисуются отдельно (worldview.js), у ботов замок-значок рисуют подписи
-  if (cities) for (const e of cities) if (e.player) drawCastle(ctx, e.x, e.y, e.lv);
+  // 5. замки столиц рисует city.js на холсте fx (чёткий спрайт для всех стран)
 
 }

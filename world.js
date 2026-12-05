@@ -1,15 +1,16 @@
 // Мир на общей карте: здания в любой точке своих земель, отряды точек, поиск пути по суше и дорогам,
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
 import { WORLD_W, WORLD_H } from './map.js';
+import { branchFor, drawBranch } from './roads.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, stepDay, levelCap,
 } from './economy.js';
 
 const TAU = Math.PI * 2;
-export const BUILD_SPACING = 70;     // минимальное расстояние между зданиями
-export const CAPITAL_CLEAR = 78;     // и до замка столицы
-export const CHECK_R = 40;           // вокруг точки стройки не должно быть воды, дороги или моста
+export const BUILD_SPACING = 42;     // минимальное расстояние между зданиями
+export const CAPITAL_CLEAR = 96;     // и до замка столицы
+export const CHECK_R = 24;           // вокруг точки стройки не должно быть воды, дороги или моста
 export const BOT_SPACING = 90;       // бот ставит свои здания не ближе друг к другу
 export const BOT_MAX_BUILDINGS = 7;  // и не больше стольких зданий на страну
 const BOT_BUILD_EVERY = [6, 8];      // бот строит не чаще раза в 6–8 игровых дней
@@ -99,6 +100,8 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
   if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
   const b = addBuilding(econ, kind, x, y);
   clearGround(map, W, x, y);
+  const to = branchFor(map.terrain.roads || [], x, y);       // ответвление от главного тракта к постройке
+  if (to) drawBranch(map.ctx, [x, y], to);
   return { ok: true, b };
 }
 

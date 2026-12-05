@@ -1,46 +1,271 @@
-// Город на стратегической карте: замок и маленькие постройки вокруг него растут вместе с уровнями.
-// Только отрисовка, логика в economy.js.
+// Замок столицы в стиле сурового средневековья: 2.5D-спрайт на OffscreenCanvas (координаты 256x256, буфер x2, кэш по цвету страны).
+// Ров с тёмной водой и подъёмным мостом, частокол на земляном валу, каменная кладка с зубцами и деревянными галереями,
+// 4 башни с черепичными крышами цвета страны, герса, двор с фахверковыми домиками, донжон с контрфорсами и дымящей трубой.
+// Флаг и дым живые: рисуются поверх спрайта каждый кадр, только вблизи. Только отрисовка.
+import { drawStoneMasonry, drawAgedWood, applyWeatheringAndMoss, drawMuddyGround, seeded, shade } from './texture.js';
 
-const OUT = '#1b1b1b';
-const SHADOW = 'rgba(0,0,0,0.35)';
-const H = 22;   // полуразмер обычного здания, в мировых единицах
+export const CASTLE_W = 150;        // ширина замка в мировых единицах (обычное здание — 85)
+const MIN_PX = 42;
+const SP = 256, RES = 2;            // логический размер и множитель чёткости (буфер 512)
+const CX = 128, CY = 138;           // точка столицы внутри спрайта
+export const FLAG = { x: CX, y: 24 };
+export const SMOKE = { x: CX + 17, y: CY - 70 };
+const OUT = '#0c0d0f';
+const cache = new Map();
+const shCache = new Map();
 
-function shadow(ctx, x, y, rx, ry) {
-  ctx.fillStyle = SHADOW;
-  ctx.beginPath();
-  ctx.ellipse(x + 4, y + 6, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
+export const castleScale = lv => 1 + (Math.max(1, lv) - 1) * 0.06;
+export const castleSizePx = (cam, lv = 1) => Math.max(MIN_PX, CASTLE_W * cam.scale * castleScale(lv));
+
+const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+function mkCanvas(n) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(n, n);
+  const cv = document.createElement('canvas'); cv.width = cv.height = n; return cv;
 }
-function box(ctx, x, y, w, h, fill, lw = 2) {
-  ctx.fillStyle = fill; ctx.strokeStyle = OUT; ctx.lineWidth = lw;
-  ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
+function ink(c, lw = 1.4) { c.lineWidth = lw; c.strokeStyle = OUT; c.lineJoin = 'round'; c.stroke(); }
+
+// кладка-грань: текстурированный прямоугольник с обводкой
+function stoneRect(c, x, y, w, h, base, seed) { drawStoneMasonry(c, x, y, w, h, base, seed); c.beginPath(); c.rect(x, y, w, h); ink(c, 1.4); }
+// брус 2.5D: верх (светлее) и передняя стенка
+function stoneBlock(c, x, y, w, d, h, topBase, frontBase, seed) {
+  stoneRect(c, x, y - h + d, w, h, frontBase, seed);
+  stoneRect(c, x, y - h, w, d, topBase, seed + 3);
 }
-function ring(ctx, x, y, r, fill, lw = 2) {
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = fill; ctx.strokeStyle = OUT; ctx.lineWidth = lw; ctx.fill(); ctx.stroke();
+function merlons(c, x, y, w, n) {                                              // зубцы с бликом на ребре
+  const s = w / (n * 2 - 1);
+  for (let i = 0; i < n; i++) {
+    c.beginPath(); c.rect(x + i * 2 * s, y - 5, s, 5); c.fillStyle = '#4B4E52'; c.fill(); ink(c, 1);
+    c.fillStyle = '#686C70'; c.fillRect(x + i * 2 * s, y - 5, s, 1);
+  }
 }
-function roof(ctx, x, y, w, h, fill) {
-  ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x, y - h); ctx.lineTo(x + w / 2, y); ctx.closePath();
-  ctx.fillStyle = fill; ctx.strokeStyle = OUT; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
-}
-function tent(ctx, x, y, color) {
-  ctx.beginPath(); ctx.moveTo(x - 12, y + 6); ctx.lineTo(x, y - 10); ctx.lineTo(x + 12, y + 6); ctx.closePath();
-  ctx.fillStyle = color; ctx.strokeStyle = OUT; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.moveTo(x - 5, y + 2); ctx.lineTo(x - 1, y - 6); ctx.stroke();
+function slit(c, x, y, h = 8) { c.fillStyle = '#050506'; c.fillRect(x - 1.1, y, 2.2, h); }
+function shadowPoly(c, pts, dx, dy) {                                          // тень под 45°
+  c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x + dx, y + dy) : c.moveTo(x + dx, y + dy))); c.closePath();
+  c.fillStyle = 'rgba(5,8,12,.55)'; c.fill();
 }
 
-// замок столицы: ров цвета страны, стены, угловые башни, донжон, флаг. Размер растёт с уровнем замка.
-export function drawCastle(ctx, x, y, level = 1, color = '#2f6f9e') {
-  const s = 1 + (level - 1) * 0.16;
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  shadow(ctx, 0, 6, 48, 46);
-  ring(ctx, 0, 0, 46, color, 2.5);
-  box(ctx, -30, -30, 60, 60, '#a9a69c', 2.5);
-  for (let i = -2; i <= 2; i++) { box(ctx, i * 12 - 3, -36, 6, 7, '#cfcbbf'); box(ctx, i * 12 - 3, 29, 6, 7, '#cfcbbf'); }
-  for (const [dx, dy] of [[-30, -30], [30, -30], [-30, 30], [30, 30]]) { ring(ctx, dx, dy, 10, '#8f8a7e', 2.5); ring(ctx, dx, dy - 2, 6, '#b5452f', 2); }
-  box(ctx, -12, -12, 24, 24, '#c9c4b5');
-  box(ctx, -4, 2, 8, 10, '#4a3320');
-  ctx.strokeStyle = OUT; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(0, -32); ctx.stroke();
-  ctx.fillStyle = '#d43f2f'; ctx.beginPath(); ctx.moveTo(0, -32); ctx.lineTo(10, -27); ctx.lineTo(0, -22); ctx.closePath(); ctx.fill(); ctx.stroke();
+function roofCone(c, x, y, r, h, col) {                                        // черепичный конус цвета страны, тень справа
+  const base = hex(col);
+  c.save();
+  c.beginPath(); c.moveTo(x - r, y); c.lineTo(x, y - h); c.lineTo(x + r, y); c.ellipse(x, y, r, r * 0.45, 0, 0, Math.PI); c.closePath();
+  c.fillStyle = shade(base, -0.1); c.fill(); c.clip();
+  c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = 0.8;
+  for (let j = 0; j < 7; j++) {                                                // ряды черепицы
+    const ty = y - h + (j + 1) * (h + r * 0.45) / 7, hw = r * (ty - (y - h)) / h;
+    for (let i = -4; i <= 4; i++) { c.beginPath(); c.arc(x + i * hw / 3.2, ty, hw / 6.4 + 1, 0, Math.PI); c.stroke(); }
+  }
+  const g = c.createLinearGradient(x - r, 0, x + r, 0);
+  g.addColorStop(0, 'rgba(255,255,255,.14)'); g.addColorStop(0.45, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
+  c.fillStyle = g; c.fillRect(x - r, y - h, r * 2, h + r);
+  c.restore();
+  c.beginPath(); c.moveTo(x - r, y); c.lineTo(x, y - h); c.lineTo(x + r, y); c.ellipse(x, y, r, r * 0.45, 0, 0, Math.PI); c.closePath(); ink(c, 1.5);
+}
+function tower(c, x, y, r, h, col, seed) {
+  c.save();
+  c.beginPath(); c.moveTo(x - r, y - h); c.lineTo(x - r, y); c.ellipse(x, y, r, r * 0.45, 0, Math.PI, 0, true); c.lineTo(x + r, y - h); c.closePath();
+  c.clip();
+  drawStoneMasonry(c, x - r, y - h, r * 2, h + r * 0.5, '#383B3E', seed);
+  const g = c.createLinearGradient(x - r, 0, x + r, 0);
+  g.addColorStop(0, 'rgba(104,108,112,.28)'); g.addColorStop(0.5, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.6)');
+  c.fillStyle = g; c.fillRect(x - r, y - h, r * 2, h + r);
+  c.restore();
+  c.beginPath(); c.moveTo(x - r, y - h); c.lineTo(x - r, y); c.ellipse(x, y, r, r * 0.45, 0, Math.PI, 0, true); c.lineTo(x + r, y - h); c.closePath(); ink(c, 1.5);
+  slit(c, x - 4, y - h * 0.6, 7); slit(c, x + 4, y - h * 0.35, 7);
+  c.beginPath(); c.ellipse(x, y - h, r + 2, (r + 2) * 0.45, 0, 0, 6.3); c.fillStyle = '#27292B'; c.fill(); ink(c, 1.2);
+  roofCone(c, x, y - h, r + 1.5, r * 1.5, col);
+}
+function timberHouse(c, x, y, w, d, roofCol, seed) {                           // приземистый фахверковый домик
+  c.fillStyle = 'rgba(5,8,12,.5)'; c.beginPath(); c.moveTo(x + 2, y + d); c.lineTo(x + w + 10, y + d + 8); c.lineTo(x + w + 10, y - 4); c.lineTo(x + w, y - 8); c.closePath(); c.fill();
+  c.beginPath(); c.rect(x, y - 2, w, d + 2); c.fillStyle = '#6b6252'; c.fill(); ink(c, 1.2);              // штукатурка
+  c.strokeStyle = '#2B1C11'; c.lineWidth = 1.5;                                                               // каркас
+  for (const f of [0, 0.5, 1]) { c.beginPath(); c.moveTo(x + w * f, y - 2); c.lineTo(x + w * f, y + d); c.stroke(); }
+  c.beginPath(); c.moveTo(x, y + d * 0.4); c.lineTo(x + w, y + d * 0.4); c.moveTo(x, y - 2); c.lineTo(x + w * 0.5, y + d * 0.4); c.moveTo(x + w, y - 2); c.lineTo(x + w * 0.5, y + d * 0.4); c.stroke();
+  c.fillStyle = '#1b130c'; c.fillRect(x + w * 0.5 - 3, y + d - 6, 6, 6);                                    // дверь
+  drawAgedWood(c, x - 3, y - 12, w + 6, 10, roofCol, false, seed);                                            // скат крыши (тёмный тёс)
+  c.beginPath(); c.rect(x - 3, y - 12, w + 6, 10); ink(c, 1.2);
+  c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(x - 3, y - 6, w + 6, 4);
+}
+function barrel(c, x, y) {
+  c.beginPath(); c.ellipse(x, y, 3.4, 4, 0, 0, 6.3); c.fillStyle = '#523825'; c.fill(); ink(c, 0.9);
+  c.strokeStyle = '#1a1c1e'; c.lineWidth = 0.9; c.beginPath(); c.ellipse(x, y, 3.4, 1.6, 0, 0, 6.3); c.stroke();
+}
+function crate(c, x, y) { c.beginPath(); c.rect(x, y, 6, 5); c.fillStyle = '#3E2A1C'; c.fill(); ink(c, 0.9); c.strokeStyle = '#1a100a'; c.lineWidth = 0.7; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 6, y + 5); c.stroke(); }
+function log(c, x, y, h, rnd) {                                                // заострённое потемневшее бревно
+  const hh = h + (rnd() - 0.5) * 6, g = c.createLinearGradient(x - 3.4, 0, x + 3.4, 0);
+  g.addColorStop(0, '#4a3220'); g.addColorStop(0.55, '#362315'); g.addColorStop(1, '#1f130b');
+  c.beginPath(); c.moveTo(x - 3.4, y); c.lineTo(x - 3.4, y - hh + 4); c.lineTo(x, y - hh - 2); c.lineTo(x + 3.4, y - hh + 4); c.lineTo(x + 3.4, y); c.closePath();
+  c.fillStyle = g; c.fill(); ink(c, 0.9);
+}
+
+function paint(c, col) {
+  const rnd = seeded(col[0] * 3 + col[1] * 7 + col[2] * 13);
+  const P = 108, M = 96, W = 80;
+
+  // --- длинная тень от стен и башен под 45° ---
+  c.save(); c.filter = 'blur(5px)';
+  shadowPoly(c, [[CX - P, CY - P], [CX + P, CY - P], [CX + P, CY + P], [CX - P, CY + P]], 12, 10);
+  c.restore();
+
+  // --- земляной вал и вытоптанная земля ---
+  rr(c, CX - P - 4, CY - P - 4, (P + 4) * 2, (P + 4) * 2, 16); c.fillStyle = '#2f2418'; c.fill();
+  drawMuddyGround(c, CX, CY, P + 8, P + 6, 11);
+
+  // --- частокол (задние и боковые брёвна), жерди ---
+  const logs = [];
+  for (const [x0, y0, x1, y1] of [[-P, -P, P, -P], [P, -P, P, P], [-P, P, P, P], [-P, -P, -P, P]]) {
+    const n = Math.round(Math.hypot(x1 - x0, y1 - y0) / 6);
+    for (let i = 0; i <= n; i++) {
+      const x = CX + x0 + (x1 - x0) * i / n, y = CY + y0 + (y1 - y0) * i / n;
+      if (y0 === P && y1 === P && Math.abs(x - CX) < 20) continue;
+      logs.push([x, y]);
+    }
+  }
+  logs.sort((a, b) => a[1] - b[1]);
+  const back = logs.filter(l => l[1] < CY + P - 1), front = logs.filter(l => l[1] >= CY + P - 1);
+  for (const [x, y] of back) log(c, x, y, 18, rnd);
+  c.strokeStyle = '#1f130b'; c.lineWidth = 2;                                                                  // горизонтальные жерди
+  for (const k of [-9, -4]) for (const [a, b, d, e] of [[-P, -P, P, -P], [P, -P, P, P], [-P, -P, -P, P]]) { c.beginPath(); c.moveTo(CX + a, CY + b + k); c.lineTo(CX + d, CY + e + k); c.stroke(); }
+
+  // --- ров: тёмная вода, тина, каменный откос ---
+  rr(c, CX - M, CY - M, M * 2, M * 2, 12); c.fillStyle = '#27292B'; c.fill(); ink(c, 1.4);                    // каменный откос
+  const wg = c.createLinearGradient(0, CY - M, 0, CY + M); wg.addColorStop(0, '#182D38'); wg.addColorStop(1, '#0F1E28');
+  rr(c, CX - M + 5, CY - M + 5, (M - 5) * 2, (M - 5) * 2, 10); c.fillStyle = wg; c.fill();
+  c.strokeStyle = 'rgba(42,68,30,.5)'; c.lineWidth = 3;                                                        // тина у краёв
+  rr(c, CX - M + 6, CY - M + 6, (M - 6) * 2, (M - 6) * 2, 9); c.stroke();
+  c.strokeStyle = 'rgba(150,175,185,.13)'; c.lineWidth = 1; c.setLineDash([9, 12]);
+  rr(c, CX - M + 11, CY - M + 11, (M - 11) * 2, (M - 11) * 2, 8); c.stroke(); c.setLineDash([]);
+
+  // --- стена: верхняя площадка, двор, булыжник ---
+  stoneRect(c, CX - W, CY - W, W * 2, W * 2, '#4B4E52', 21);
+  const yx = CX - W + 12, yy = CY - W + 12, yw = (W - 12) * 2;
+  c.fillStyle = '#3a372f'; c.fillRect(yx, yy, yw, yw);
+  for (let i = 0; i < 260; i++) {                                                                              // булыжник и грязь
+    const px = yx + rnd() * yw, py = yy + rnd() * yw, s = 2 + rnd() * 3;
+    c.beginPath(); c.ellipse(px, py, s, s * 0.75, 0, 0, 6.3); c.fillStyle = rnd() < 0.7 ? shade('#52565C', -0.3 + rnd() * 0.25) : '#2d2418'; c.fill();
+  }
+  drawMuddyGround(c, CX, CY + 30, 56, 28, 17);
+  c.strokeStyle = '#12100E'; c.lineWidth = 1.5; c.strokeRect(yx, yy, yw, yw);
+  // передняя стенка южной стены + ворота
+  stoneRect(c, CX - W, CY + W, W * 2, 12, '#383B3E', 31);
+  merlons(c, CX - W, CY - W, W * 2, 11);
+  for (const sx of [-W, W - 4]) for (let i = 1; i < 9; i++) { c.beginPath(); c.rect(CX + sx, CY - W + i * 18 - 2, 4, 6); c.fillStyle = '#4B4E52'; c.fill(); ink(c, 0.9); }
+  for (let i = 0; i < 6; i++) slit(c, CX - W + 16 + i * 25, CY + W + 3, 6);
+  drawAgedWood(c, CX - W + 8, CY + W + 12, W * 2 - 16, 5, '#3E2A1C', false, 41);                             // навесная боевая галерея
+  c.beginPath(); c.rect(CX - W + 8, CY + W + 12, W * 2 - 16, 5); ink(c, 1);
+  merlons(c, CX - W, CY + W + 5, W * 2, 11);
+  // ворота: каменная арка и чёрная герса
+  c.beginPath(); c.moveTo(CX - 14, CY + W + 17); c.lineTo(CX - 14, CY + W + 4); c.arc(CX, CY + W + 4, 14, Math.PI, 0); c.lineTo(CX + 14, CY + W + 17); c.closePath();
+  c.fillStyle = '#686C70'; c.fill(); ink(c, 1.4);
+  c.beginPath(); c.moveTo(CX - 10, CY + W + 17); c.lineTo(CX - 10, CY + W + 5); c.arc(CX, CY + W + 5, 10, Math.PI, 0); c.lineTo(CX + 10, CY + W + 17); c.closePath();
+  c.fillStyle = '#050506'; c.fill();
+  c.strokeStyle = '#2b2d30'; c.lineWidth = 1.2;
+  for (let i = -8; i <= 8; i += 4) { c.beginPath(); c.moveTo(CX + i, CY + W - 4); c.lineTo(CX + i, CY + W + 17); c.stroke(); }
+  for (const k of [2, 8, 14]) { c.beginPath(); c.moveTo(CX - 10, CY + W + k); c.lineTo(CX + 10, CY + W + k); c.stroke(); }
+
+  // --- двор: домики, бочки, ящики, колодец, стойки с копьями ---
+  timberHouse(c, CX - 66, CY - 36, 26, 14, '#2B1C11', 51);
+  timberHouse(c, CX + 40, CY - 36, 26, 14, '#3E2A1C', 52);
+  timberHouse(c, CX - 62, CY + 32, 22, 12, '#2B1C11', 53);
+  barrel(c, CX + 46, CY + 36); barrel(c, CX + 54, CY + 40); barrel(c, CX + 50, CY + 46); crate(c, CX + 38, CY + 42); crate(c, CX + 62, CY + 30);
+  c.beginPath(); c.ellipse(CX - 38, CY + 50, 7, 4, 0, 0, 6.3); c.fillStyle = '#383B3E'; c.fill(); ink(c, 1);                // колодец
+  c.beginPath(); c.ellipse(CX - 38, CY + 50, 4.4, 2.4, 0, 0, 6.3); c.fillStyle = '#0F1E28'; c.fill();
+  c.strokeStyle = '#3E2A1C'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(CX - 44, CY + 50); c.lineTo(CX - 44, CY + 40); c.moveTo(CX - 32, CY + 50); c.lineTo(CX - 32, CY + 40); c.moveTo(CX - 44, CY + 40); c.lineTo(CX - 32, CY + 40); c.stroke();
+  c.strokeStyle = '#6b6f73'; c.lineWidth = 0.9;                                                                           // копья
+  for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(CX + 18 + i * 3, CY + 52); c.lineTo(CX + 21 + i * 3, CY + 38); c.stroke(); }
+  c.strokeStyle = '#3E2A1C'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(CX + 14, CY + 52); c.lineTo(CX + 34, CY + 52); c.stroke();
+
+  // --- донжон: три яруса, контрфорсы, труба ---
+  stoneBlock(c, CX - 32, CY - 14, 64, 34, 26, '#4B4E52', '#383B3E', 61);
+  for (const bx of [-34, 30]) stoneRect(c, CX + bx, CY - 8, 6, 26, '#27292B', 62);                                         // контрфорсы
+  merlons(c, CX - 32, CY - 40, 64, 7);
+  for (let i = 0; i < 3; i++) slit(c, CX - 18 + i * 16, CY - 6, 8);
+  c.beginPath(); c.moveTo(CX - 7, CY + 20); c.lineTo(CX - 7, CY + 9); c.arc(CX, CY + 9, 7, Math.PI, 0); c.lineTo(CX + 7, CY + 20); c.closePath(); c.fillStyle = '#050506'; c.fill(); ink(c, 1.3);
+  stoneBlock(c, CX - 21, CY - 44, 42, 24, 22, '#4B4E52', '#383B3E', 63);
+  merlons(c, CX - 21, CY - 66, 42, 5);
+  for (let i = 0; i < 2; i++) slit(c, CX - 9 + i * 16, CY - 58, 8);
+  stoneBlock(c, CX - 12, CY - 70, 24, 14, 16, '#686C70', '#4B4E52', 64);
+  stoneRect(c, CX + 12, CY - 86, 9, 18, '#27292B', 65);                                                                  // труба
+  c.fillStyle = '#050506'; c.fillRect(CX + 14, CY - 86, 5, 2);
+  roofCone(c, CX - 3, CY - 78, 14, 24, col);
+
+  // --- 4 угловые башни ---
+  for (const [dx, dy, s] of [[-W, -W, 71], [W, -W, 72], [-W, W, 73], [W, W, 74]]) tower(c, CX + dx, CY + dy, 15, 18, col, s);
+
+  // --- подъёмный мост на цепях ---
+  const by = CY + M - 14;
+  drawAgedWood(c, CX - 12, by, 24, 34, '#3A2618', false, 81);
+  c.beginPath(); c.rect(CX - 12, by, 24, 34); ink(c, 1.4);
+  c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(CX - 12, by, 24, 3);
+  c.strokeStyle = '#2b2d30'; c.lineWidth = 1.3; c.setLineDash([2.2, 1.6]);                                              // железные цепи
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(CX + s * 11, by + 34); c.lineTo(CX + s * 12, CY + W + 5); c.stroke(); }
+  c.setLineDash([]);
+
+  // --- передний ряд частокола ---
+  for (const [x, y] of front) log(c, x, y, 18, rnd);
+  c.strokeStyle = '#1f130b'; c.lineWidth = 2;
+  for (const k of [-9, -4]) for (const [a, b] of [[-P, -20], [20, P]]) { c.beginPath(); c.moveTo(CX + a, CY + P + k); c.lineTo(CX + b, CY + P + k); c.stroke(); }
+
+  applyWeatheringAndMoss(c, SP, SP, col[0] + col[1] + 9);
+}
+
+// тень замка: силуэт спрайта, размытый, rgba(0,0,0,0.35), сдвиг вправо-вниз; сам спрайт не меняется
+function castleShadow(color) {
+  const key = color.join(',');
+  let cv = shCache.get(key);
+  if (!cv) {
+    cv = mkCanvas(SP * RES);
+    const q = cv.getContext('2d');
+    q.filter = 'blur(5px)'; q.drawImage(castleSprite(color), 0, 0, SP * RES, SP * RES); q.filter = 'none';
+    q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(0,0,0,0.35)'; q.fillRect(0, 0, SP * RES, SP * RES);
+    shCache.set(key, cv);
+  }
+  return cv;
+}
+
+export function castleSprite(color) {
+  const key = color.join(',');
+  let cv = cache.get(key);
+  if (!cv) {
+    cv = mkCanvas(SP * RES);
+    const c = cv.getContext('2d');
+    c.scale(RES, RES);
+    paint(c, color);
+    cache.set(key, cv);
+  }
+  return cv;
+}
+
+// Все столицы на холсте fx: спрайт по цвету страны, длинный рваный штандарт и дым из трубы (только вблизи).
+export function drawCastles(ctx, cam, dpr, st, levels, t) {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const c of st.countries) {
+    const lv = (levels && levels[c.id]) || 1, S = castleSizePx(cam, lv), k = S / SP;
+    const sx = (c.x - cam.x) * cam.scale + cam.viewW / 2, sy = (c.y - cam.y) * cam.scale + cam.viewH / 2;
+    if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) continue;
+    ctx.drawImage(castleShadow(c.color), sx - CX * k + S * 0.05, sy - CY * k + S * 0.06, S, S);
+    ctx.drawImage(castleSprite(c.color), sx - CX * k, sy - CY * k, S, S);
+    if (S < 70) continue;
+    const px = sx + (SMOKE.x - CX) * k, py = sy + (SMOKE.y - CY) * k;                                                   // дым
+    for (let i = 0; i < 5; i++) {
+      const f = ((t * 0.28 + i / 5) % 1), a = (1 - f) * 0.4;
+      ctx.fillStyle = `rgba(58,60,62,${a})`;
+      ctx.beginPath(); ctx.arc(px + Math.sin(t + i * 2) * 3 * k + f * 14 * k, py - f * 34 * k, (2 + f * 6) * k, 0, 6.3); ctx.fill();
+    }
+    const fx = sx + (FLAG.x - CX) * k, base = sy + (FLAG.y - CY) * k + 2 * k, top = base - 6 * k, len = 44 * k, hh = 14 * k;   // штандарт
+    ctx.lineWidth = Math.max(1.2, 1.8 * k); ctx.strokeStyle = '#1b130c';
+    ctx.beginPath(); ctx.moveTo(fx, base + 4 * k); ctx.lineTo(fx, top - 22 * k); ctx.stroke();
+    const y0 = top - 22 * k, fl = hex(c.color);
+    ctx.beginPath(); ctx.moveTo(fx, y0);
+    const N = 10;
+    for (let i = 1; i <= N; i++) { const u = i / N; ctx.lineTo(fx + len * u, y0 + Math.sin(t * 3.2 + c.id + u * 5) * 3.2 * k * u + hh * 0.5 * u * 0.6); }
+    for (let i = N; i >= 0; i--) {                                                                                       // рваный нижний край
+      const u = i / N, jag = i % 2 ? 0.28 : 0, w = hh * (1 - 0.35 * u) + (u > 0.55 ? hh * jag : 0) * (u - 0.4);
+      ctx.lineTo(fx + len * u, y0 + w + Math.sin(t * 3.2 + c.id + u * 5) * 3.2 * k * u);
+    }
+    ctx.closePath(); ctx.fillStyle = fl; ctx.fill(); ctx.lineWidth = Math.max(1, 1.1 * k); ctx.strokeStyle = '#0c0d0f'; ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fill();
+  }
   ctx.restore();
 }

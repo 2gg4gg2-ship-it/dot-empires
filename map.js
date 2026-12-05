@@ -75,12 +75,12 @@ function ell(ctx, x, y, rx, ry, rot = 0) {
 const SPR = 160;          // сторона спрайта кроны, px
 const CROWN_PX = 58;      // радиус кроны в спрайте, px
 const LEAF = [            // тёмный, средний, светлый, блик
-  ['#1f4d22', '#37802f', '#69b23f', '#a4d95c'],
-  ['#24552a', '#3f8a35', '#74b845', '#b0df68'],
-  ['#1d4b2c', '#2f7a3c', '#5fae55', '#9fd77a'],
-  ['#2a5524', '#4a8c32', '#82b840', '#bde26a'],
+  ['#16301a', '#233f1f', '#35502a', '#52683a'],
+  ['#18341c', '#27461f', '#3b5a2c', '#5a7040'],
+  ['#142d1e', '#1f4029', '#32553a', '#4e6e4c'],
+  ['#1c3418', '#2e4a22', '#44602c', '#647a3e'],
 ];
-const PINE = [['#1d4a35', '#2f7550', '#5ea872'], ['#21503d', '#367c58', '#6cb283']];
+const PINE = [['#0f261b', '#1a3d2a', '#2f5a40'], ['#112a1f', '#1e4430', '#34624a']];
 
 // лиственное дерево сверху: 6–10 лопастей, свет сверху слева, тень снизу справа, листья внутри
 function leafyCrown(dr, pal, hollow) {
@@ -166,9 +166,9 @@ function drawLog(ctx, x, y, len, w, ang, dr) {
   rr(ctx, -len / 2 + 4, -w / 2 + 5, len, w, w * 0.45);
   ctx.fill();
   const g = ctx.createLinearGradient(0, -w / 2, 0, w / 2);
-  g.addColorStop(0, '#a9774a');
-  g.addColorStop(0.35, '#8a5a32');
-  g.addColorStop(1, '#5a3a1e');
+  g.addColorStop(0, '#5a3c24');
+  g.addColorStop(0.35, '#3E2A1C');
+  g.addColorStop(1, '#2B1C11');
   ctx.fillStyle = g;
   rr(ctx, -len / 2, -w / 2, len, w, w * 0.45);
   ctx.fill();
@@ -187,7 +187,7 @@ function drawLog(ctx, x, y, len, w, ang, dr) {
   }
   const ex = len / 2 - w * 0.12;                   // торец с годовыми кольцами
   ctx.fillStyle = '#4f3118'; ell(ctx, ex, 0, w * 0.31, w * 0.5); ctx.fill();
-  ctx.fillStyle = '#d8a866'; ell(ctx, ex, 0, w * 0.25, w * 0.43); ctx.fill();
+  ctx.fillStyle = '#8a6a42'; ell(ctx, ex, 0, w * 0.25, w * 0.43); ctx.fill();
   ctx.strokeStyle = '#9a6b38'; ctx.lineWidth = 0.8;
   for (const f of [0.75, 0.5, 0.26]) { ell(ctx, ex, 0, w * 0.25 * f, w * 0.43 * f); ctx.stroke(); }
   ctx.restore();
@@ -198,7 +198,7 @@ function drawStump(ctx, x, y, r, dr) {
   ctx.beginPath(); ctx.arc(x + 4, y + 5, r, 0, TAU); ctx.fill();
   ctx.fillStyle = '#4f3118';
   ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#d9aa67';
+  ctx.fillStyle = '#8a6a42';
   ctx.beginPath(); ctx.arc(x - 0.5, y - 0.5, r * 0.8, 0, TAU); ctx.fill();
   ctx.strokeStyle = '#a47440';
   ctx.lineWidth = 0.9;
@@ -217,7 +217,7 @@ function drawBoulder(ctx, x, y, r, dr) {
   for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; const d = r * (0.85 + dr() * 0.3); pts.push([x + Math.cos(a) * d, y + Math.sin(a) * d]); }
   const path = () => { ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); };
   const g = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
-  g.addColorStop(0, '#b4b6b0'); g.addColorStop(0.5, '#868985'); g.addColorStop(1, '#55585a');
+  g.addColorStop(0, '#686C70'); g.addColorStop(0.5, '#4B4E52'); g.addColorStop(1, '#27292B');
   ctx.fillStyle = g; path(); ctx.fill();
   ctx.strokeStyle = 'rgba(30,32,30,0.5)'; ctx.lineWidth = 1; path(); ctx.stroke();
   for (let k = 0; k < 4; k++) blob(ctx, x - r * 0.2 + (dr() - 0.5) * r, y - r * 0.3 + (dr() - 0.5) * r * 0.6, r * (0.35 + dr() * 0.3), '86,128,44', 0.85);
@@ -228,9 +228,9 @@ function drawBush(ctx, x, y, r, dr) {
   ell(ctx, x + r * 0.5, y + r * 0.6, r * 1.3, r * 0.8, 0.5); ctx.fill();
   for (let i = 0; i < 4; i++) {
     const bx = x + (dr() - 0.5) * r * 1.3, by = y + (dr() - 0.5) * r, br = r * (0.55 + dr() * 0.25);
-    ctx.fillStyle = '#35602a'; ctx.beginPath(); ctx.arc(bx + 1, by + 1.5, br, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#5a8a3c'; ctx.beginPath(); ctx.arc(bx, by, br * 0.9, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#9cc462'; ctx.beginPath(); ctx.arc(bx - br * 0.3, by - br * 0.3, br * 0.4, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#1c2f18'; ctx.beginPath(); ctx.arc(bx + 1, by + 1.5, br, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#2e4524'; ctx.beginPath(); ctx.arc(bx, by, br * 0.9, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#4a6034'; ctx.beginPath(); ctx.arc(bx - br * 0.3, by - br * 0.3, br * 0.4, 0, TAU); ctx.fill();
   }
 }
 
@@ -243,23 +243,23 @@ function keepWhere(arr, f) {
 
 // ---- Земля: трава трёх оттенков, поляны, мох, мелкий шум, пучки травы, камешки, цветы ----
 function paintGround(ctx, dr, grass, forestAt) {
-  ctx.fillStyle = '#5d8233';
+  ctx.fillStyle = '#374a27';
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
   for (let i = 0; i < 700; i++) {                          // крупные светлые и тёмные пятна
     const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 60 + dr() * 190;
     const v = grass(x / WORLD_W * 7 + 3, y / WORLD_H * 7 + 3);
-    if (v > 0.5) blob(ctx, x, y, r, '124,166,70', 0.22 + (v - 0.5) * 0.6);
-    else blob(ctx, x, y, r, '63,98,36', 0.2 + (0.5 - v) * 0.6);
+    if (v > 0.5) blob(ctx, x, y, r, '69,84,48', 0.22 + (v - 0.5) * 0.6);
+    else blob(ctx, x, y, r, '26,38,18', 0.2 + (0.5 - v) * 0.6);
   }
   for (let i = 0; i < 16; i++) {                           // поляны утоптанной земли с мягкими краями
     const x = dr() * WORLD_W, y = dr() * WORLD_H, r = 70 + dr() * 70;
     ctx.save(); ctx.translate(x, y); ctx.rotate(dr() * Math.PI); ctx.scale(1, 0.55 + dr() * 0.3);
-    blob(ctx, 0, 0, r, '205,175,110', 0.5); blob(ctx, 0, 0, r * 0.6, '186,152,88', 0.25);
+    blob(ctx, 0, 0, r, '112,92,60', 0.5); blob(ctx, 0, 0, r * 0.6, '92,74,48', 0.25);
     ctx.restore();
   }
   for (let i = 0; i < 300; i++) {                          // пятна мха
     const x = dr() * WORLD_W, y = dr() * WORLD_H;
-    for (let k = 0; k < 3; k++) blob(ctx, x + (dr() - 0.5) * 30, y + (dr() - 0.5) * 30, 14 + dr() * 26, '58,104,40', 0.3);
+    for (let k = 0; k < 3; k++) blob(ctx, x + (dr() - 0.5) * 30, y + (dr() - 0.5) * 30, 14 + dr() * 26, '30,52,22', 0.3);
   }
   // мелкий шум: бесшовный тайл из случайных точек, перевороты скрывают повтор
   const T = 128;
@@ -269,8 +269,8 @@ function paintGround(ctx, dr, grass, forestAt) {
   const ti = tx.createImageData(T, T);
   for (let i = 0; i < T * T; i++) {
     const v = dr(), o = i * 4;
-    if (v < 0.2) { ti.data[o] = 175; ti.data[o + 1] = 205; ti.data[o + 2] = 100; ti.data[o + 3] = 60; }
-    else if (v > 0.78) { ti.data[o] = 40; ti.data[o + 1] = 70; ti.data[o + 2] = 28; ti.data[o + 3] = 80; }
+    if (v < 0.2) { ti.data[o] = 98; ti.data[o + 1] = 114; ti.data[o + 2] = 66; ti.data[o + 3] = 60; }
+    else if (v > 0.78) { ti.data[o] = 18; ti.data[o + 1] = 28; ti.data[o + 2] = 14; ti.data[o + 3] = 80; }
   }
   tx.putImageData(ti, 0, 0);
   const TW = 86;
@@ -285,7 +285,7 @@ function paintGround(ctx, dr, grass, forestAt) {
   }
   // пучки травы из трёх травинок: светлые и тёмные, по одному пути на цвет
   ctx.lineCap = 'round';
-  for (const [col, cnt] of [['rgba(190,216,110,0.7)', 2600], ['rgba(40,72,26,0.75)', 2600]]) {
+  for (const [col, cnt] of [['rgba(98,116,64,0.6)', 2600], ['rgba(18,30,12,0.75)', 2600]]) {
     ctx.strokeStyle = col; ctx.lineWidth = 1.1;
     ctx.beginPath();
     for (let i = 0; i < cnt; i++) {
@@ -304,7 +304,7 @@ function paintGround(ctx, dr, grass, forestAt) {
     ctx.fillStyle = 'rgba(235,235,225,0.7)'; ell(ctx, x - rx * 0.3, y - rx * 0.3, rx * 0.35, rx * 0.25); ctx.fill();
     ctx.fillStyle = 'rgba(150,150,140,0.9)';
   }
-  const FL = ['#f3f0e0', '#f6d24a', '#ec7a9c', '#9ab6ff'];   // редкие цветы
+  const FL = ['#8a8570', '#8a7a3a', '#7a5a64', '#5a6a8a'];   // редкие цветы
   for (let i = 0, n = 0; i < 3000 && n < 380; i++) {
     const x = dr() * WORLD_W, y = dr() * WORLD_H;
     if (forestAt(x, y) > 0.3) continue;
@@ -312,6 +312,20 @@ function paintGround(ctx, dr, grass, forestAt) {
     ctx.fillStyle = FL[Math.floor(dr() * FL.length)];
     ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill();
     ctx.fillStyle = '#e8b830'; ctx.beginPath(); ctx.arc(x, y, 0.55, 0, TAU); ctx.fill();
+  }
+  // живая трава: пятна разных оттенков, кусты и камни вне леса (свой генератор, мир не сдвигается)
+  const gr = rng(777);
+  const GREENS = ['44,69,32', '61,90,42', '79,107,51', '94,122,60'];
+  for (let i = 0; i < 160; i++) {
+    const x = gr() * WORLD_W, y = gr() * WORLD_H, r = 40 + gr() * 90;
+    blob(ctx, x, y, r, GREENS[(gr() * 4) | 0], 0.16 + gr() * 0.14);
+  }
+  for (let i = 0, n = 0; i < 2000 && n < 70; i++) {
+    const x = gr() * WORLD_W, y = gr() * WORLD_H;
+    if (forestAt(x, y) > 0.35) continue;
+    n++;
+    drawBush(ctx, x, y, 4 + gr() * 4, gr);
+    if (gr() < 0.5) drawBoulder(ctx, x + 10 + gr() * 12, y + gr() * 10, 2.5 + gr() * 2.5, gr);
   }
 }
 
@@ -405,6 +419,22 @@ export function generateMap(seed = 12345, texSize = TEX_SIZE) {
       const y = (1 - u) * (1 - v) * q0.y + u * (1 - v) * q1.y + u * v * q2.y + (1 - u) * v * q3.y;
       if (rand() < forestAt(x, y) * 0.9 + 0.02) trees.push({ x, y, r: 9 + rand() * 6 });
     }
+  }
+  // группы тёмных деревьев: по краям карты и в пустых зонах; отдельный генератор, чтобы рельеф не менялся
+  const crand = rng(seed + 4242);
+  const cluster = (cx, cy, n, rad) => {
+    for (let i = 0; i < n; i++) {
+      const a = crand() * TAU, d = Math.sqrt(crand()) * rad, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+      if (x > 20 && y > 20 && x < WORLD_W - 20 && y < WORLD_H - 20) trees.push({ x, y, r: 10 + crand() * 6 });
+    }
+  };
+  for (let i = 0; i < 16; i++) {
+    const t = crand() * WORLD_W, side = i % 4;
+    cluster(side === 2 ? 70 : side === 3 ? WORLD_W - 70 : t, side === 0 ? 70 : side === 1 ? WORLD_H - 70 : t, 9, 50);
+  }
+  for (let i = 0, n = 0; i < 400 && n < 12; i++) {
+    const x = crand() * WORLD_W, y = crand() * WORLD_H;
+    if (forestAt(x, y) < 0.3) { n++; cluster(x, y, 8, 55); }
   }
   trees.sort((a, b) => a.y - b.y);
 

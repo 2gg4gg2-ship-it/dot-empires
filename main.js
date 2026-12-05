@@ -8,6 +8,7 @@ import {
 } from './economy.js';
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count } from './world.js';
 import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './worldview.js';
+import { drawCastles } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { seaBytes } from './land.js';
@@ -434,7 +435,7 @@ function onTap(sx, sy) {
   // 3. замок столицы
   for (const c of st.countries) {
     const px = (c.x - cam.x) * cam.scale + cam.viewW / 2, py = (c.y - cam.y) * cam.scale + cam.viewH / 2;
-    if (Math.hypot(px - sx, py - sy) < Math.max(24, 50 * cam.scale)) {
+    if (Math.hypot(px - sx, py - sy) < Math.max(30, 62 * cam.scale)) {
       if (placeKind) { toast('Слишком близко к столице', true); return; }
       selB = { kind: 'castle', id: 0, owner: c.id }; renderTools(); renderCard(true);
       return;
@@ -507,6 +508,7 @@ function frame(now) {
   fxc.clearRect(0, 0, fx.width, fx.height);
   if (st && screen === 'play' && W) {
     const t = now / 1000;
+    drawCastles(fxc, cam, dpr, st, econs.map(e => e.castle), t);
     drawBuildings(fxc, cam, dpr, econs, selB && selB.kind !== 'castle' ? selB : null, t, flash);
     drawSquads(fxc, cam, dpr, W, sel, sprites, t);
     drawLabels(fxc, cam, dpr, st, econs.map(e => e.castle));

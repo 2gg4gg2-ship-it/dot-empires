@@ -34,9 +34,9 @@ void main() {
   vec3 land = mix(base * (1.0 - fill.a) + fill.rgb, base, lake);
 
   float w = d + sin(vW.x * 0.045 + vW.y * 0.021) * 2.5 + sin(vW.y * 0.057 - vW.x * 0.017) * 2.0;
-  vec3 sea = mix(vec3(0.55, 0.86, 0.85), vec3(0.27, 0.68, 0.80), smoothstep(0.0, 18.0, w));
-  sea = mix(sea, vec3(0.18, 0.49, 0.72), smoothstep(18.0, 52.0, w));
-  sea = mix(sea, vec3(0.105, 0.30, 0.50), smoothstep(50.0, 120.0, w));
+  vec3 sea = mix(vec3(0.20, 0.27, 0.28), vec3(0.14, 0.23, 0.27), smoothstep(0.0, 18.0, w));
+  sea = mix(sea, vec3(0.098, 0.18, 0.23), smoothstep(18.0, 52.0, w));
+  sea = mix(sea, vec3(0.059, 0.118, 0.157), smoothstep(50.0, 120.0, w));
 
   // рябь: у каждого сектора свой хеш — место, длина (8–24 px) и фаза, поэтому рядов нет
   vec2 id = floor(vW / vec2(90.0, 70.0));
@@ -47,7 +47,7 @@ void main() {
   float half_ = 4.0 + 8.0 * h3;
   float arc = (1.0 - smoothstep(0.5, 1.1 + px, abs(p.y - p.x * p.x * 0.016))) * (1.0 - smoothstep(half_ * 0.55, half_, abs(p.x)));
   float alpha = max(0.0, sin(uT * 1.2 + h4 * 6.28318)) * 0.25;
-  sea = mix(sea, vec3(0.66, 0.86, 1.0), arc * alpha * step(0.38, hash(k + 5.9)) * smoothstep(14.0, 40.0, d));
+  sea = mix(sea, vec3(0.45, 0.55, 0.58), arc * alpha * step(0.38, hash(k + 5.9)) * smoothstep(14.0, 40.0, d));
 
   // прибой: цикл 3.5 с, пена накатывает на песок и отступает
   float ph = uT * 6.28318 / 3.5 + sin(vW.x * 0.012) + sin(vW.y * 0.015);
@@ -56,13 +56,13 @@ void main() {
   float soft = 1.2 + px;
   vec3 col = mix(land, sea, smoothstep(-soft * 0.6, soft * 0.6, d));
   float wash = smoothstep(edge - 1.0, edge + 2.0, w) * (1.0 - smoothstep(-1.0, 1.0, w));
-  col = mix(col, vec3(0.60, 0.84, 0.82), wash * 0.6);
+  col = mix(col, vec3(0.30, 0.37, 0.37), wash * 0.6);
   float foam = 1.0 - smoothstep(0.8, 1.6 + soft, abs(w - edge));
-  col = mix(col, vec3(0.95, 0.99, 1.0), foam * (0.45 + 0.45 * run));
+  col = mix(col, vec3(0.765, 0.82, 0.84), foam * (0.30 + 0.30 * run));
   float far = 1.0 - smoothstep(0.4, soft, abs(w - 24.0 + 7.0 * sin(ph + 1.8)));
-  col = mix(col, vec3(0.78, 0.94, 0.98), far * 0.4);
+  col = mix(col, vec3(0.5, 0.6, 0.63), far * 0.2);
   float line = 1.0 - smoothstep(0.5, 0.8 + px, abs(d + 0.8));
-  col = mix(col, vec3(0.22, 0.24, 0.17), line * 0.55 * (1.0 - foam));
+  col = mix(col, vec3(0.09, 0.08, 0.07), line * 0.6 * (1.0 - foam));
   gl_FragColor = vec4(col, 1.0);
 }`;
 const SPR_VS = `
@@ -105,7 +105,7 @@ varying vec2 vUv;
 void main() {
   float d = texture2D(uSea, (vUv * (uN - 1.0) + 0.5) / uN).r * 255.0 - 128.0;
   if (d > -1.0 || texture2D(uMask, vUv).a > 0.5) discard;     // над водой границы нет
-  gl_FragColor = vec4(0.039, 0.047, 0.071, 1.0);
+  gl_FragColor = vec4(0.071, 0.063, 0.055, 1.0);
 }`;
 
 const TILE = 256;

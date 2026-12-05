@@ -1,4 +1,5 @@
 // Названия стран и значки столиц в экранных координатах: размер ограничен при любом зуме, всё остаётся чётким.
+import { castleSizePx } from './city.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const labelSize = zoom => clamp(15 * zoom, 11, 22);   // px на экране
@@ -42,7 +43,7 @@ export function layoutLabels(cam, st, measure) {
     const half = measure(c.name, font) / 2 + 3;
     const box = ny => [x - half, ny - font * 0.6, x + half, ny + font * 0.6];
     // у игрока значок — замок на карте, он растёт вместе с картой
-    const lift = c.player ? Math.max(icon, 52 * cam.scale) : icon * 0.6;
+    const lift = castleSizePx(cam, 1) * 0.5;
     let ny = y - lift - font * 0.55, alpha = small ? 1 - 0.25 * far : 1;
     if (hit(box(ny))) {
       const below = y + lift + font * 0.7;
@@ -61,10 +62,9 @@ export function drawLabels(ctx, cam, dpr, st, levels = null) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const list = layoutLabels(cam, st, (t, f) => { ctx.font = font(f); return ctx.measureText(t).width; });
-  for (const l of list) if (!l.c.player) tower(ctx, l.x, l.y, l.icon, 3);
   if (levels) for (const l of list) { // значок уровня замка рядом с городом
     const lv = levels[l.c.id]; if (!lv) continue;
-    const px = l.x + (l.c.player ? Math.max(l.icon, 52 * cam.scale) * 0.95 : l.icon * 0.85) + 12, py = l.y;
+    const px = l.x + castleSizePx(cam, 1) * 0.5 + 12, py = l.y;
     ctx.font = font(11); const w = ctx.measureText('Ур.' + lv).width + 10;
     ctx.globalAlpha = l.alpha;
     ctx.beginPath(); ctx.roundRect ? ctx.roundRect(px - w / 2, py - 9, w, 18, 9) : ctx.rect(px - w / 2, py - 9, w, 18);

@@ -2,6 +2,7 @@
 // Каждое здание рисуется один раз в кэш (worldview.js), каждый кадр рисуются только анимации (лопасти, огонь, дым, флаги).
 // Система координат спрайта: ±100 единиц, (0,0) = центр двора; свет сверху-слева, тень вправо-вниз.
 
+import { featherEllipse, edgeDressing } from './texture.js';
 const OUT = '#1E1B18', LW = 1.3, TAU = Math.PI * 2;
 const SHIFT = -16;     // двор центрируется в точке стройки
 
@@ -30,6 +31,10 @@ function seg(c, p, col, lw) {
 
 // Слой 1: расчищенный двор неровной формы, мягкий край, камешки по периметру
 function yard(c, cx, cy, rx, ry, seed) {
+  featherEllipse(c, cx, cy, rx, ry, q => yardCore(q, cx, cy, rx, ry, seed));
+  edgeDressing(c, cx, cy, rx, ry, seed + 7);
+}
+function yardCore(c, cx, cy, rx, ry, seed) {
   const r = rng(seed), P = [];
   for (let i = 0; i < 30; i++) { const a = (i / 30) * TAU, k = 1 + (r() - 0.5) * 0.16; P.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]); }
   const path = () => { c.beginPath(); P.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
@@ -166,7 +171,7 @@ function farm(c, lv) {
     poly(c, [[x, y + h], [x + w, y + h], [x + w + 10, y], [x + 10, y]], col, 0);
     if (wheat) {
       for (let i = 0; i <= w; i += 7) seg(c, [[x + i, y + h], [x + i + 10, y]], line, 1.3);
-      for (let i = 3; i < w; i += 7) for (let k = 1; k < 5; k++) { const p = lerp([x + i, y + h], [x + i + 10, y], k / 5); seg(c, [p, [p[0], p[1] - 3]], '#EBC964', 1); }
+      for (let i = 3; i < w; i += 7) for (let k = 1; k < 5; k++) { const p = lerp([x + i, y + h], [x + i + 10, y], k / 5); seg(c, [p, [p[0], p[1] - 4]], '#C8922E', 1.2); circ(c, p[0], p[1] - 4.5, 0.9, '#EBC964', 0); }
     } else for (let j = 3; j < h; j += 5) seg(c, [[x + (10 * j) / h, y + h - j], [x + w + (10 * j) / h, y + h - j]], line, 1.6);
     poly(c, [[x, y + h], [x + w, y + h], [x + w + 10, y], [x + 10, y]], null);
   };
@@ -174,6 +179,7 @@ function farm(c, lv) {
   if (lv >= 3) field(-88, 40, 74, 26, '#7a5530', '#4e331c', false);
   const fb = lv >= 3 ? 68 : 38;
   fence(c, [[-92, -2], [-92, fb], [-12, fb]]);
+  fence(c, [[-92, -6], [-4, -6]]);
   const sh = [[[[mx - 17 * s, by], [mx + 17 * s, by], [mx + 17 * s, by + 3], [mx - 17 * s, by + 3]], 52 * s, 28 * s]];
   if (lv >= 4) sh.push(fpBox(24, 84, 38, 14, 26));
   shadow(c, sh);
@@ -193,12 +199,20 @@ function farm(c, lv) {
 }
 function farmAnim(c, lv, t) {
   const [hx, hy, s] = farmHub(lv);
+  const L = 42 * s, x0 = 7 * s, y0 = -1, y1 = -12 * s, N = 5;
   c.save(); c.translate(hx, hy); c.rotate(t * 0.9);
   for (let k = 0; k < 4; k++) {
     c.save(); c.rotate((k * Math.PI) / 2);
-    seg(c, [[0, 0], [40 * s, 0]], '#5a3a1e', 2.2);
-    poly(c, [[7 * s, -1], [39 * s, -1], [39 * s, -10 * s], [7 * s, -10 * s]], '#ece3c9', 1);
-    for (let j = 1; j < 5; j++) seg(c, [[7 * s + j * 6.4 * s, -1], [7 * s + j * 6.4 * s, -10 * s]], 'rgba(90,70,40,.5)', 0.6);
+    seg(c, [[0, 0], [L, 0]], '#3a2412', 2.6);                                   // вал крыла
+    for (let j = 0; j < N; j += 2) {                                            // паруса: через одну ячейку
+      const xa = x0 + ((L - x0) * j) / N, xb = x0 + ((L - x0) * (j + 1)) / N;
+      poly(c, [[xa, y0], [xb, y0], [xb, y1], [xa, y1]], '#d8ccaa', 0);
+      for (let q = 1; q < 3; q++) seg(c, [[xa, y0 + ((y1 - y0) * q) / 3], [xb, y0 + ((y1 - y0) * q) / 3]], 'rgba(90,70,40,.45)', 0.6);
+    }
+    poly(c, [[x0, y0], [L, y0], [L, y1], [x0, y1]], null, 1.3);                 // рама
+    for (let j = 1; j < N; j++) { const x = x0 + ((L - x0) * j) / N; seg(c, [[x, y0], [x, y1]], '#4a2e16', 1.2); }
+    seg(c, [[x0, (y0 + y1) / 2], [L, (y0 + y1) / 2]], '#4a2e16', 1);
+    seg(c, [[x0, y0], [L, y1]], '#4a2e16', 1);                                  // раскос
     c.restore();
   }
   c.restore();

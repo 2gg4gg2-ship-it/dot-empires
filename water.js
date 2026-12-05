@@ -8,7 +8,7 @@
 
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
-const SHORE = 'rgba(206,196,132,0.38)';   // тонкая полупрозрачная кромка: переход трава → песок → вода
+const SHORE = 'rgba(90,84,60,0.45)';   // тонкая полупрозрачная кромка: переход трава → песок → вода
 const THICK = 1.3;        // реки на 30% толще
 
 export function makeWater({ W, H, rand, noise, forestAt, land }) {
@@ -264,11 +264,11 @@ function scaled(pts, cx, cy, f) {
 function paintRiver(ctx, mctx, rv, idx) {
   const R = densify(rv.pts, rv.w);
   ribbonPath(ctx, R, 2.2); ctx.fillStyle = SHORE; ctx.fill();
-  ribbonPath(ctx, R, 1.3); ctx.fillStyle = '#2a5f80'; ctx.fill();    // мягкая кромка берега
+  ribbonPath(ctx, R, 1.3); ctx.fillStyle = '#16242c'; ctx.fill();    // мягкая кромка берега
   // градиент поперёк русла: у берега светлая бирюза, к стрежню глубокая синь; вниз по течению вода темнее
   const c0 = R.c[0], c1 = R.c[R.c.length - 1];
   const lg = ctx.createLinearGradient(c0[0], c0[1], c1[0], c1[1]);
-  lg.addColorStop(0, '#2f9ccc'); lg.addColorStop(1, '#1b5a94');
+  lg.addColorStop(0, '#1f3d4e'); lg.addColorStop(1, '#192E3B');
   const bank = [143, 217, 212], deep = [31, 106, 170];
   const STEPS = 8;
   for (let s2 = 0; s2 < STEPS; s2++) {
@@ -283,13 +283,13 @@ function paintRiver(ctx, mctx, rv, idx) {
   }
   ctx.globalAlpha = 1;
   // светлый блик по центру: узкая светлая линия вдоль стрежня
-  strokeLine(ctx, R.c, Math.max(0.6, Math.max(...rv.w) * 0.28), 'rgba(220,248,255,0.5)');
+  strokeLine(ctx, R.c, Math.max(0.6, Math.max(...rv.w) * 0.28), 'rgba(195,210,215,0.22)');
   // блики по течению: пунктир вдоль стрежня
   const hw = Math.max(0.5, Math.max(...rv.w));
   ctx.setLineDash([Math.max(3, hw * 2.2), Math.max(5, hw * 4)]);
   ctx.lineDashOffset = -idx * 9;
   ctx.lineWidth = Math.max(0.7, hw * 0.22);
-  ctx.strokeStyle = 'rgba(214,246,252,0.42)';
+  ctx.strokeStyle = 'rgba(195,210,215,0.2)';
   ctx.beginPath();
   ctx.moveTo(R.c[0][0], R.c[0][1]);
   for (let i = 1; i < R.c.length; i++) ctx.lineTo(R.c[i][0], R.c[i][1]);
@@ -307,20 +307,20 @@ function paintLake(ctx, mctx, l) {
   const { cx, cy, r, pts } = l;
   const hash = i => { const s = Math.sin(i * 127.1 + cx * 0.37 + cy * 0.71) * 43758.5453; return s - Math.floor(s); };
   // 1. мягкое белое свечение вокруг и песчаная кромка
-  lakePath(ctx, pts); ctx.lineWidth = 26; ctx.strokeStyle = 'rgba(232,250,250,0.16)'; ctx.stroke();
-  lakePath(ctx, pts); ctx.lineWidth = 17; ctx.strokeStyle = 'rgba(214,244,240,0.30)'; ctx.stroke();
-  lakePath(ctx, pts); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(214,200,134,0.46)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = 26; ctx.strokeStyle = 'rgba(195,210,215,0.10)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = 17; ctx.strokeStyle = 'rgba(195,210,215,0.18)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(80,70,52,0.55)'; ctx.stroke();
   // 2. вода: глубокий центр, яркое мелководье у берега
   const g = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r * 1.25);
-  g.addColorStop(0, '#0d4a86');
-  g.addColorStop(0.45, '#1f78bd');
-  g.addColorStop(0.8, '#43b4d2');
-  g.addColorStop(1, '#a6ece4');
+  g.addColorStop(0, '#0F1E28');
+  g.addColorStop(0.45, '#142832');
+  g.addColorStop(0.8, '#192E3B');
+  g.addColorStop(1, '#2a4552');
   lakePath(ctx, pts); ctx.fillStyle = g; ctx.fill();
   ctx.save();
   lakePath(ctx, pts); ctx.clip();
-  lakePath(ctx, pts); ctx.lineWidth = Math.max(8, r * 0.55); ctx.strokeStyle = 'rgba(170,242,236,0.5)'; ctx.stroke();
-  lakePath(ctx, pts); ctx.lineWidth = Math.max(3, r * 0.16); ctx.strokeStyle = 'rgba(240,255,252,0.55)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = Math.max(8, r * 0.55); ctx.strokeStyle = 'rgba(120,150,160,0.25)'; ctx.stroke();
+  lakePath(ctx, pts); ctx.lineWidth = Math.max(3, r * 0.16); ctx.strokeStyle = 'rgba(195,210,215,0.3)'; ctx.stroke();
   ctx.setLineDash([12, 14]);
   for (const f of [0.5, 0.72, 0.9]) {
     lakePath(ctx, scaled(pts, cx, cy, f)); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(236,252,255,0.2)'; ctx.stroke();
@@ -335,9 +335,9 @@ function paintLake(ctx, mctx, l) {
   for (let i = 0; i < nLily; i++) {
     const a = hash(i + 1) * TAU, d = r * (0.38 + hash(i + 40) * 0.34), x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * 0.85, s = 3.2 + hash(i + 80) * 2.4;
     const notch = hash(i + 7) * TAU;
-    ctx.fillStyle = '#3f9a43'; ctx.strokeStyle = '#1f5a2a'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#2a4a28'; ctx.strokeStyle = '#12281a'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, s, notch + 0.35, notch + TAU - 0.35); ctx.closePath(); ctx.fill(); ctx.stroke();
-    if (i % 3 === 0) { ctx.fillStyle = '#ffd8e6'; ctx.beginPath(); ctx.arc(x + 0.4, y - 0.4, s * 0.32, 0, TAU); ctx.fill(); }
+    if (i % 3 === 0) { ctx.fillStyle = '#6a5a60'; ctx.beginPath(); ctx.arc(x + 0.4, y - 0.4, s * 0.32, 0, TAU); ctx.fill(); }
   }
   ctx.restore();
   // 3. камыш у берега (снаружи воды)
@@ -349,7 +349,7 @@ function paintLake(ctx, mctx, l) {
     ctx.lineCap = 'round';
     for (let k = 0; k < 4; k++) {
       const sx = bx + (k - 1.5) * 2.4, h = 7 + hash(i * 5 + k) * 6, lean = (hash(i * 9 + k) - 0.5) * 3;
-      ctx.lineWidth = 1.5; ctx.strokeStyle = k % 2 ? '#2f7a34' : '#4e9a3a';
+      ctx.lineWidth = 1.5; ctx.strokeStyle = k % 2 ? '#1f3d22' : '#2e4a26';
       ctx.beginPath(); ctx.moveTo(sx, by); ctx.lineTo(sx + lean, by - h); ctx.stroke();
       if (k === 1 || k === 2) { ctx.fillStyle = '#7a4d26'; ctx.beginPath(); ctx.ellipse(sx + lean, by - h, 1.2, 2.4, 0, 0, TAU); ctx.fill(); }
     }
