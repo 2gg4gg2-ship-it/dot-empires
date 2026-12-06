@@ -1,10 +1,12 @@
-// Живая вода поверх запечённых чанков (холст fx): редкие блики плывут по течению, на берегах озёр и моря
-// дышат штрихи прибоя; при сильном приближении видимые гальки, камни и осока повторяются чётко, векторами.
+// Живая вода поверх запечённых плиток (холст fx): блики плывут по течению, на берегах дышат штрихи прибоя;
+// при сильном приближении береговые гальки, камни и осока повторяются чётко, векторами.
+// LOD: ниже zoom 0.45 ничего не считается и не рисуется.
 import { densify, drawBankItem } from './water.js';
+import { WORLD_W } from './map.js';
 
 const BANK_ZOOM = 3;       // с этого масштаба берег дорисовывается векторами
-const FLOW_ZOOM = 0.7;     // ниже блики не видны и не считаются
-const GAP = 46;            // среднее расстояние между бликами на реке, px мира
+const FLOW_ZOOM = 0.45;    // ниже блики не видны и не считаются
+const GAP = 46;
 const CELL = 64;
 
 const frac = v => v - Math.floor(v);
@@ -23,7 +25,7 @@ export function createWaterFx(map) {
     shore.push({ x: p[0] + (l.cx - p[0]) * 0.06, y: p[1] + (l.cy - p[1]) * 0.06, a, h: hash(shore.length + 1) });
   }
   const land = map.land, S = 13;
-  for (let y = 0; y < 2048; y += S) for (let x = 0; x < 2048; x += S) {
+  for (let y = 0; y < WORLD_W; y += S) for (let x = 0; x < WORLD_W; x += S) {
     const d = land.dist(x, y);
     if (d < -S / 2 || d > S) continue;
     const gx = land.dist(x + 4, y) - land.dist(x - 4, y), gy = land.dist(x, y + 4) - land.dist(x, y - 4), g = Math.hypot(gx, gy) || 1;
@@ -58,7 +60,6 @@ export function createWaterFx(map) {
         for (const b of buckets.get(j * 1000 + i) || []) if (seen(b.x, b.y)) { drawBankItem(ctx, b); stats.bank++; }
       }
     }
-    // три ступени яркости — три вызова stroke на кадр
     const paths = [new Path2D(), new Path2D(), new Path2D()];
     const bucket = a => paths[Math.min(2, Math.floor(a * 3))];
     rivers.forEach((r, n) => {

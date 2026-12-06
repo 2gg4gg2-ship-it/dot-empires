@@ -57,27 +57,24 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (x < 24 || y < 24 || x > WORLD_W - 24 || y > WORLD_H - 24) return { ok: false, reason: 'За краем карты' };
   const nav = map.nav, cell = nav.cellOf(x, y);
   if (!nav.inMain(x, y)) return { ok: false, reason: 'Здесь вода или берег' };
+  if (!map.geo.buildable(x, y)) return { ok: false, reason: 'Строить можно только на равнине' };
   if (nav.river[cell] || map.geo.water.nearWater(x, y, WATER_CLEAR)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
   if (nearRoad(map, x, y, ROAD_CLEAR)) return { ok: false, reason: 'Рядом дорога или мост' };
   if (nearRoad(map, x, y, PATH_CLEAR, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит тропинка' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
-  for (const c of W.caps) if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к столице' };
+  for (const c of W.caps) {
+    if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к столице' };
+    if (Math.abs(x - c.x) < 14 && y > c.y && y < c.y + 38) return { ok: false, reason: 'Здесь выход из замка' };   // мост и прямой участок дороги
+  }
   for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
   return { ok: true };
 }
 
 // Под фундаментом убираем деревья и кладём утоптанную землю (брёвна и камни закрываются пятном)
 function clearGround(map, W, x, y) {
-  const trees = map.terrain.trees;
-  let removed = 0;
-  for (let i = trees.length - 1; i >= 0; i--) {
-    const t = trees[i];
-    if (Math.hypot(t.x - x, t.y - y) < 10 + (t.r || 4) * 0.5) { trees.splice(i, 1); removed++; }
-  }
-  for (const key of ['logs', 'stumps']) {
-    const arr = map.terrain[key];
-    for (let i = arr.length - 1; i >= 0; i--) if (Math.hypot(arr[i].x - x, arr[i].y - y) < 11) arr.splice(i, 1);
-  }
+  const box = [x - 20, y - 20, x + 20, y + 20];
+  map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < 10 + (t.r || 4) * 0.5);
+  W.treeBoxes.push(box);
   map.paint([x - 12, y - 12, x + 12, y + 12], c => {
     c.save(); c.translate(x, y); c.scale(0.2, 0.2);
     const g = c.createRadialGradient(0, 0, 8, 0, 0, 54);
@@ -95,7 +92,6 @@ function clearGround(map, W, x, y) {
     }
     c.restore();
   });
-  if (removed) W.treeBoxes.push([x - 20, y - 20, x + 20, y + 20]);
 }
 
 export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
@@ -109,12 +105,8 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
   const path = planBranch(map.terrain, [x, y], W.caps.map(c => [c.x, c.y]), others, map.geo);
   if (path) {
     map.terrain.paths.push(path);
-    const trees = map.terrain.trees;                        // тропинка не прячется под кронами
-    for (let i = trees.length - 1; i >= 0; i--) {
-      const q = trees[i];
-      if (q.x < path.bb[0] - TREE_GAP || q.x > path.bb[2] + TREE_GAP || q.y < path.bb[1] - TREE_GAP || q.y > path.bb[3] + TREE_GAP) continue;
-      if (path.pts.some(p => Math.hypot(p[0] - q.x, p[1] - q.y) < TREE_GAP)) trees.splice(i, 1);
-    }
+    const box = [path.bb[0] - TREE_GAP, path.bb[1] - TREE_GAP, path.bb[2] + TREE_GAP, path.bb[3] + TREE_GAP];   // тропинка не прячется под кронами
+    map.cutTrees(box, q => path.pts.some(p => Math.hypot(p[0] - q.x, p[1] - q.y) < TREE_GAP));
     W.treeBoxes.push([path.bb[0] - 20, path.bb[1] - 20, path.bb[2] + 20, path.bb[3] + 20]);
     map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
     dropBank(map, [path], 2.5);
@@ -144,6 +136,7 @@ function findPath(nav, x0, y0, x1, y1) {
   };
   const from = snap(cellAt(x0, y0)), to = snap(cellAt(x1, y1));
   if (from < 0 || to < 0) return null;
+  if (nav.comp && nav.comp[from] !== nav.comp[to]) return null;   // разные материки: сушей не дойти
   const g = new Float32Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
   const heap = [];
   const push = e => {

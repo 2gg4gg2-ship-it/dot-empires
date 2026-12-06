@@ -3,18 +3,18 @@ import { GRID } from './map.js';
 
 export const DAY_LENGTH = 2.5;        // реальных секунд на игровой день при скорости 1
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
-export const CAPITAL_MIN_DIST = 190;  // минимальное расстояние между столицами: деревни (радиус до 85) не слипаются
+export const CAPITAL_MIN_DIST = 1500; // столицы не ближе друг к другу
+export const CAPITAL_MAX_DIST = 2400; // пробуем сначала такую дистанцию, затем уменьшаем до минимума
 export const CLAIM_RADIUS = 330;      // стартовые владения вокруг столицы
-export const MIN_BOTS = 5;
-export const MAX_BOTS = 7;
+export const MIN_BOTS = 9;            // вместе с игроком 10–14 государств
+export const MAX_BOTS = 13;
 
 export const NAMES = ['Велдания', 'Тарсия', 'Кардония', 'Орвения', 'Лиссар', 'Макрена',
-  'Дравия', 'Сельмор', 'Ирвинд', 'Гальтен', 'Ордана', 'Ферания'];
-// 0 — игрок, остальные — ИИ
+  'Дравия', 'Сельмор', 'Ирвинд', 'Гальтен', 'Ордана', 'Ферания', 'Нордрин', 'Азмирия'];
 export const COLORS = [   // приглушённые геральдические цвета; 0 — игрок (тёмный индиго)
   [34, 58, 94], [122, 32, 32], [140, 98, 35], [35, 75, 52], [90, 38, 66],
   [46, 90, 94], [122, 65, 32], [90, 90, 38], [62, 58, 94], [90, 74, 58],
-  [110, 48, 54], [74, 85, 96],
+  [110, 48, 54], [74, 85, 96], [96, 52, 100], [58, 96, 70],
 ];
 
 function rng(seed) {
@@ -40,8 +40,8 @@ export function createStrategy(seed, provinces, canSettle = () => true) {
     owner: new Int16Array(provinces.length).fill(-1), // -1 — ничья земля
     day: 1,
     acc: 0,
-    speed: 0,                                        // 0 — пауза, 1..3 — скорость
-    version: 0,                                      // растёт при каждом изменении владений
+    speed: 0,
+    version: 0,
   };
 }
 
@@ -61,17 +61,20 @@ function neighbors(st, idx) {
 
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-// случайные точки суши не ближе CAPITAL_MIN_DIST друг к другу
-function placeBots(st, first, want) {
+// Столицы ботов: случайные точки пригодной суши (любой материк и обитаемый остров). Начинаем с дистанции
+// CAPITAL_MAX_DIST и уменьшаем до CAPITAL_MIN_DIST, пока не наберётся нужное число; берём лучший набор.
+export function placeBots(st, first, want) {
   const span = Math.sqrt(st.provinces.length) * 128;
   let best = [first];
-  for (let attempt = 0; attempt < 40 && best.length <= want; attempt++) {
-    const list = [first];
-    for (let t = 0; t < 1500 && list.length <= want; t++) {
-      const p = { x: st.rand() * span, y: st.rand() * span };
-      if (st.canSettle(p.x, p.y) && list.every(q => gap(p, q) >= CAPITAL_MIN_DIST)) list.push(p);
+  for (let R = CAPITAL_MAX_DIST; R >= CAPITAL_MIN_DIST && best.length <= want; R -= 100) {
+    for (let attempt = 0; attempt < 6 && best.length <= want; attempt++) {
+      const list = [first];
+      for (let t = 0; t < 6000 && list.length <= want; t++) {
+        const p = { x: st.rand() * span, y: st.rand() * span };
+        if (st.canSettle(p.x, p.y) && list.every(q => gap(p, q) >= R)) list.push(p);
+      }
+      if (list.length > best.length) best = list;
     }
-    if (list.length > best.length) best = list;
   }
   return best;
 }
@@ -79,6 +82,7 @@ function placeBots(st, first, want) {
 function assignTerritory(st) {
   st.owner.fill(-1);
   st.provinces.forEach((p, idx) => {
+    if (!p.land) return;                             // море не владение
     let best = -1, bd = Infinity;
     for (const c of st.countries) {
       const d = Math.hypot(p.cx - c.x, p.cy - c.y);
@@ -90,7 +94,7 @@ function assignTerritory(st) {
   st.version++;
 }
 
-// Каждая страна занимает одну свободную соседнюю провинцию, ближайшую к своей столице
+// Каждая страна занимает одну свободную соседнюю провинцию суши, ближайшую к своей столице
 function expand(st) {
   const ids = st.countries.map(c => c.id);
   for (let k = ids.length - 1; k > 0; k--) {
@@ -101,7 +105,7 @@ function expand(st) {
     const cap = st.provinces[st.countries[id].capital];
     let best = -1, bd = Infinity;
     for (let p = 0; p < st.provinces.length; p++) {
-      if (st.owner[p] !== -1) continue;
+      if (st.owner[p] !== -1 || !st.provinces[p].land) continue;
       if (!neighbors(st, p).some(q => st.owner[q] === id)) continue;
       const d = dist(st.provinces[p], cap);
       if (d < bd) { bd = d; best = p; }
@@ -111,7 +115,7 @@ function expand(st) {
   st.version++;
 }
 
-// Игрок основывает столицу в точке клика, одновременно появляются 5–7 столиц ботов. Потом время идёт.
+// Игрок основывает столицу в точке клика, одновременно появляются столицы ботов. Потом время идёт.
 export function pickCapital(st, point) {
   if (st.phase !== 'pick' || !point || !st.canSettle(point.x, point.y)) return false;
   const want = MIN_BOTS + Math.floor(st.rand() * (MAX_BOTS - MIN_BOTS + 1));

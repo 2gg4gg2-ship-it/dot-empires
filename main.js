@@ -1,6 +1,7 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_PX } from './map.js';
+// Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js';
 import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS } from './strategy.js';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepDay, zoneOutput, zoneUpkeep, buildCost, canPay, armyCap,
@@ -11,7 +12,6 @@ import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './wo
 import { drawCastles, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { seaBytes } from './land.js';
 import { createRenderer } from './render.js';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
@@ -23,8 +23,9 @@ const fx = $('fx');
 const fxc = fx.getContext('2d');
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
 const cam = createCamera(WORLD_W, WORLD_H);
+cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
 const sprites = makeSprites();
-const STEP = 0.1;   // шаг мира в секундах игрового времени
+const STEP = 0.1;   // шаг мира в секундах игровой даты
 
 // крупные карточки панели «Стройка» и красное уведомление об ошибке
 {
@@ -41,16 +42,16 @@ const STEP = 0.1;   // шаг мира в секундах игрового вр
   document.head.appendChild(s);
 }
 
+// пикселей плитки на единицу мира: 2 (текстура 1024) или 1 (512) на слабых телефонах; степень двойки обязательна для мипов
+const CHUNK_RES = (navigator.deviceMemory || 8) <= 4 ? 1 : 2;
 let renderer = null;
-try { renderer = createRenderer(canvas, WORLD_W, WORLD_H, CHUNK_PX); } catch (err) { $('btnNew').disabled = true; }
+try { renderer = createRenderer(canvas, WORLD_W, WORLD_H, CHUNK_SPAN * CHUNK_RES, CHUNK_RES >= 2 ? 2048 : 1024); } catch (err) { $('btnNew').disabled = true; }
 
 let map = null, st = null, W = null;
 let econs = [];            // экономика каждой страны: индекс = номер страны, 0 — игрок
 let botRand = Math.random;
 let overlay = null, overlayKey = '';
 let waterFx = null;
-// пикселей чанка на единицу мира: на слабых телефонах меньше, чтобы хватило памяти
-const CHUNK_RES = (navigator.deviceMemory || 8) <= 4 ? 1.5 : 2;
 let screen = 'menu';       // menu | newgame | pick | play
 let tab = null;            // null | build | army — нижняя панель поверх карты
 let placeKind = null;      // выбранное для постройки здание
@@ -123,26 +124,57 @@ $('btnCreate').onclick = () => {
   }, 40);
 };
 
+// общий вид мира: рисуется на временном холсте, запекается видеокартой, холст освобождается
+function bakeOverview() {
+  const cv = map.paintOverview();
+  renderer.bakeOverview(cv);
+  cv.width = 0;
+  map.ovDirty = false;
+}
+
+// запечь одну плитку: холст живёт только пока идёт запекание
+function bakeTile(t) {
+  const cv = map.paintTile(t);
+  renderer.setTrees(t, map.treesFor(t));
+  renderer.bake(t, cv, map.treesIn(t.x - 10, t.y - 10, t.x + t.size + 10, t.y + t.size + 10));
+  cv.width = 0;
+  t.dirty = false;
+}
+
+// подгрузка плиток: за кадр одна, сначала ближайшая к центру камеры; затем перезапекание изменённых
+function streamTiles(now) {
+  let miss = null, bd = Infinity;
+  for (const t of renderer.wanted(cam)) {
+    if (renderer.has(t)) continue;
+    const d = Math.hypot(t.x + t.size / 2 - cam.x, t.y + t.size / 2 - cam.y);
+    if (d < bd) { bd = d; miss = t; }
+  }
+  if (miss) { bakeTile(miss); return; }
+  if (now - lastBake < 120) return;
+  const c = map.chunks.find(q => q.dirty && renderer.has(q));
+  if (c) { bakeTile(c); lastBake = now; } else if (map.ovDirty) { bakeOverview(); lastBake = now; }
+}
+
 function createWorldMap(seed) {
   if (!renderer) throw new Error('WebGL недоступен');
   map = generateMap(seed, CHUNK_RES);
   waterFx = createWaterFx(map);
   renderer.reset();
+  renderer.setGrid(map.chunks, map.side, map.span);
   renderer.uploadMask(map.mask);
-  renderer.uploadSea(seaBytes(map.land), map.land.size);
+  renderer.uploadSea(map.sea.bytes, map.sea.n);
   renderer.uploadAtlas(map.atlas);
-  renderer.updateTrees(map.terrain.trees);
+  bakeOverview();
   st = createStrategy(seed, map.provinces, map.canSettle);
   econs = [];
   W = null;
   overlay = document.createElement('canvas'); overlay.width = overlay.height = OVER_SIZE;
   overlayKey = '';
   renderer.uploadFill(overlay);
-  for (const c of map.chunks) renderer.bake(c);             // фон запекается один раз
   selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false;
   cam.fit();
   $('btnCapital').disabled = true;
-  $('pickHint').textContent = 'Выбери на карте место для столицы. Время стоит.';
+  $('pickHint').textContent = 'Выбери на карте зелёную равнину для столицы. Время стоит.';
   renderTools(); renderCard();
   showScreen('pick');
 }
@@ -151,8 +183,6 @@ function createWorldMap(seed) {
 $('btnCapital').onclick = () => {
   if (!selected || !pickCapital(st, selected)) return;
   foundRoads(map, st.countries.map(c => [c.x, c.y]));
-  renderer.updateTrees(map.terrain.trees);
-  for (const c of map.chunks) renderer.bake(c);             // дороги вошли в фон
   econs = st.countries.map((c, i) => createEconomy(i, c.name));
   W = createWorld();
   W.caps = st.countries.map(c => ({ x: c.x, y: c.y }));
@@ -272,7 +302,6 @@ function renderTools() {
   updateAfford();
 }
 
-// недоступное по ресурсам приглушаем
 function updateAfford() {
   if (!econs.length) return;
   for (const [t, k, c] of towerBtns) {
@@ -394,7 +423,7 @@ fx.addEventListener('pointermove', e => {
 fx.addEventListener('pointerup', e => {
   const single = pointers.size === 1;
   pointers.delete(e.pointerId);
-  if (box && single && tap && tap.moved) {                      // обводка: выделяем свои отряды внутри рамки
+  if (box && single && tap && tap.moved) {
     const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1), y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
     sel = new Set(W.squads.filter(s => {
       const px = (s.x - cam.x) * cam.scale + cam.viewW / 2, py = (s.y - cam.y) * cam.scale + cam.viewH / 2;
@@ -416,12 +445,11 @@ function onTap(sx, sy) {
     const ok = map.canSettle(wx, wy);
     selected = ok ? { x: wx, y: wy } : null;
     $('btnCapital').disabled = !ok;
-    $('pickHint').textContent = ok ? 'Основать столицу здесь?' : 'Здесь нельзя: нужна суша материка, подальше от воды.';
+    $('pickHint').textContent = ok ? 'Основать столицу здесь?' : 'Здесь нельзя основать столицу: выберите зелёную равнину';
     return;
   }
   if (screen !== 'play') return;
 
-  // 1. отряды
   const mineSq = squadAtScreen(W, cam, sx, sy, 0);
   if (mineSq) { sel = sel.has(mineSq.id) && sel.size === 1 ? new Set() : new Set([mineSq.id]); selB = null; renderCard(); return; }
   const foe = squadAtScreen(W, cam, sx, sy);
@@ -431,8 +459,6 @@ function onTap(sx, sy) {
     else toast(`${TYPES[foe.type].name} · ${st.countries[foe.owner].name} · ${count(foe)} точек`);
     return;
   }
-  // 2. здания и замки: из того, что под пальцем, берётся то, к чьему центру тап относительно ближе.
-  // При выбранной стройке тап — это всегда попытка поставить здание (занятое место проверит placeBuilding)
   if (!placeKind) {
     const b = buildingAtScreen(econs, cam, sx, sy), c = castleAtScreen(sx, sy);
     if (b && (!c || b.score < c.score)) {
@@ -443,7 +469,6 @@ function onTap(sx, sy) {
     }
     if (c) { selB = { kind: 'castle', id: 0, owner: c.id }; renderTools(); renderCard(true); return; }
   }
-  // 4. постройка: запрещённое место — красное уведомление, ресурсы не списываются
   if (placeKind) {
     const r = placeBuilding(map, st, econs, W, 0, placeKind, wx, wy);
     if (!r.ok) { toast(r.reason, true); return; }
@@ -453,7 +478,6 @@ function onTap(sx, sy) {
     resKey = ''; renderTools();
     return;
   }
-  // 5. приказ отрядам
   const mine = W.squads.filter(s => sel.has(s.id));
   if (mine.length) {
     const n = orderMove(map, W, mine, wx, wy);
@@ -465,7 +489,6 @@ function onTap(sx, sy) {
   toast(c ? `${c.name}${c.player ? ' · это вы' : ''}` : 'Ничья земля');
 }
 
-// замок под пальцем: радиус растёт с зумом, но не меньше 22 px; из соседних берётся ближайший
 function castleAtScreen(sx, sy) {
   let best = null, bs = 1;
   for (const c of st.countries) {
@@ -522,13 +545,8 @@ function frame(now) {
     }
     if (guard <= 0) acc = 0;
   }
-  if (map && renderer) {                                 // правки местности под новыми зданиями: только задетые чанки
-    if (W && W.treeBoxes.length) { renderer.updateTrees(map.terrain.trees, W.treeBoxes); W.treeBoxes = []; }
-    if (now - lastBake > 120) {
-      const c = map.chunks.find(q => q.dirty);
-      if (c) { renderer.bake(c); lastBake = now; }
-    }
-  }
+  if (W) W.treeBoxes = [];                                // вырубки уже пометили плитки грязными (map.cutTrees)
+  if (map && renderer && (screen === 'pick' || screen === 'play')) streamTiles(now);
   if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
@@ -556,7 +574,7 @@ renderBar();
 showScreen('menu');
 requestAnimationFrame(frame);
 
-// ---------- клавиатура: WASD и стрелки, скорость — доля экрана в секунду, не зависит от зума ----------
+// ---------- клавиатура: WASD и стрелки ----------
 const PAN_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const heldKeys = new Set();
 window.addEventListener('keydown', e => {
@@ -573,4 +591,4 @@ function panByKeys(dt) {
   const sp = 0.9 * Math.min(cam.viewW, cam.viewH) * dt;
   cam.pan(-dx * sp, -dy * sp);
 }
-fx.addEventListener('contextmenu', e => e.preventDefault());        // ПКМ тянет карту, а не открывает меню браузера
+fx.addEventListener('contextmenu', e => e.preventDefault());
