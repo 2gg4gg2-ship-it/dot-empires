@@ -416,18 +416,42 @@ const offset = (pts, d) => pts.map((p, i) => {
   return [p[0] - dy / l * d, p[1] + dx / l * d];
 });
 
-const EDGE = [[2.1, 'rgba(40,34,20,0.30)'], [1.55, 'rgba(40,30,18,0.5)'], [1.18, '#2b2014']];
+const EDGE = [[1.7, 'rgba(70,72,44,0.22)'], [1.42, 'rgba(70,70,44,0.4)'], [1.18, '#6b664b']];
 const FILL = [[1, '#4a3b2a'], [0.74, '#54432f'], [0.4, '#5c4a34']];
 // проход 1: только тёмные обводки всех линий
 function drawEdges(ctx, lines) {
   for (const [k, col] of EDGE) for (const l of lines) strokeLine(ctx, l.pts, l.w * k, col);
 }
 // проход 2: заливка всех линий, затем колеи. Цвета непрозрачные, поэтому участок можно перерисовывать повторно
+// грунтовка: травянисто-землистые края (#6b664b) плавно переходят в пыльно-песочную середину (#9e8e74); ширина слегка гуляет
+function wavy(ctx, l, k, col, li, amp) {
+  const p = l.pts;
+  ctx.strokeStyle = col; ctx.lineCap = 'round';
+  for (let i = 1; i < p.length; i++) {
+    const w = l.w * k * (1 + (hr(li, i, 21) - 0.5) * amp);
+    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(p[i - 1][0], p[i - 1][1]); ctx.lineTo(p[i][0], p[i][1]); ctx.stroke();
+  }
+}
 function drawFills(ctx, lines) {
-  for (const [k, col] of FILL) for (const l of lines) strokeLine(ctx, l.pts, l.w * k, col);
+  lines.forEach(l => { const li = l.bb[0] * 7 + l.bb[1]; wavy(ctx, l, 1.18, '#6b664b', li | 0, 0.22); wavy(ctx, l, 1.0, '#847a60', li | 0, 0.16); wavy(ctx, l, 0.66, '#9e8e74', li | 0, 0.14); wavy(ctx, l, 0.3, '#a89a7e', li | 0, 0.1); });
+  lines.forEach(l => {                                          // зерно песка, трещинки сухой земли
+    const li = (l.bb[0] * 7 + l.bb[1]) | 0;
+    for (let i = 0; i < l.pts.length; i++) {
+      const p = l.pts[i];
+      for (let k = 0; k < 3; k++) {
+        const a = hr(li, i, 30 + k) * 6.283, d = (hr(li, i, 33 + k) - 0.5) * l.w * 0.9;
+        ctx.fillStyle = hr(li, i, 36 + k) < 0.5 ? 'rgba(60,50,34,0.35)' : 'rgba(214,200,164,0.4)';
+        ctx.fillRect(p[0] + Math.cos(a) * d, p[1] + Math.sin(a) * d, RS * 0.9, RS * 0.9);
+      }
+      if (hr(li, i, 40) < 0.18) {
+        const x = p[0] + (hr(li, i, 41) - 0.5) * l.w * 0.6, y = p[1] + (hr(li, i, 42) - 0.5) * l.w * 0.6;
+        ctx.strokeStyle = 'rgba(70,58,38,0.5)'; ctx.lineWidth = 0.5 * RS; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (hr(li, i, 43) - 0.5) * 3 * RS, y + (hr(li, i, 44) - 0.5) * 3 * RS); ctx.lineTo(x + (hr(li, i, 45) - 0.5) * 5 * RS, y + (hr(li, i, 46) - 0.5) * 4 * RS); ctx.stroke();
+      }
+    }
+  });
   for (const l of lines) {
     const pts = l.at ? l.pts.slice(0, -2) : l.pts;             // колея тропинки не пересекает тракт
-    if (pts.length > 1) for (const s of [-1, 1]) strokeLine(ctx, offset(pts, s * l.w * 0.23), (l.at ? 0.8 : 0.9) * RS, '#2d2216');
+    if (pts.length > 1) for (const s of [-1, 1]) strokeLine(ctx, offset(pts, s * l.w * 0.23), (l.at ? 0.8 : 0.9) * RS, 'rgba(88,74,50,0.55)');
   }
   for (const l of lines) if (l.at) yardFade(ctx, l);
 }

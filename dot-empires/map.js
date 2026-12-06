@@ -1,6 +1,6 @@
 import { makeTerrain, LV } from './terrain.js';
 import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js';
-import { buildMountains, drawMountains, drawScree } from './mountains.js';
+import { buildMountains, drawMountains, drawScree, MOUNT_H } from './mountains.js';
 import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js';
 import { CASTLE_WATER } from './scale.js';
 // Мир 8192x8192. Данные (высоты, биомы, деревья) лёгкие и считаются по seed; картинка рисуется лениво:
@@ -217,7 +217,7 @@ export function generateMap(seed = 12345, res = 2) {
   const T = makeTerrain(WORLD_W, rng((seed * 52361 + 7) >>> 0));
   const water = makeWater({ W: WORLD_W, H: WORLD_H, rand: rng((seed * 9176 + 3) >>> 0), noise: (x, y) => vnoise(x, y, 5), T });
   const land = { dist: T.dist, size: T.N, step: T.step };
-  const mount = buildMountains(T, seed);
+  const mount = buildMountains(T, seed, (x, y) => T.dist(x, y) < -20 && water.wdist(x, y) > 14 && T.heightAt(x, y) < MOUNT_H);
   const bank = makeBank(water);
 
   // провинции: углы сетки, внутренние сдвигаются; land — есть ли в провинции суша
@@ -323,12 +323,14 @@ export function generateMap(seed = 12345, res = 2) {
   };
 
   // ---- земля: цвет по биому ----
-  const C = { grass: [55, 74, 39], grass2: [82, 110, 52], dry: [104, 100, 58], forest: [24, 40, 22], sand: [166, 148, 104], wet: [112, 96, 68], foot: [92, 88, 76], rock: [66, 68, 72] };
+  const C = { grass: [88, 110, 59], grass2: [117, 125, 71], moss: [59, 82, 41], dry: [117, 125, 71], forest: [48, 70, 33], sand: [166, 148, 104], wet: [112, 96, 68], foot: [96, 92, 78], rock: [74, 71, 66] };
   const mx = (a, b, t) => a + (b - a) * t;
   function colorAt(x, y, o) {
     const h = T.heightAt(x, y), m = T.moistAt(x, y), d = T.dist(x, y);
     const t = smooth(0.3, 0.7, 0.6 * vnoise(x / 240, y / 240, 1) + 0.4 * vnoise(x / 60, y / 60, 2)), n3 = vnoise(x / 17, y / 17, 3);
     let r = mx(C.grass[0], C.grass2[0], t), g = mx(C.grass[1], C.grass2[1], t), b = mx(C.grass[2], C.grass2[2], t);
+    const mo = smooth(0.52, 0.72, vnoise(x / 130 + 9, y / 130, 8)) * 0.8 + smooth(0.6, 0.8, vnoise(x / 40, y / 40, 9)) * 0.25;   // мягкие пятна мха
+    r = mx(r, C.moss[0], mo); g = mx(g, C.moss[1], mo); b = mx(b, C.moss[2], mo);
     const dry = smooth(0.5, 0.25, m) * 0.55;
     r = mx(r, C.dry[0], dry); g = mx(g, C.dry[1], dry); b = mx(b, C.dry[2], dry);
     const f = T.forestAt(x, y) * 0.85;
@@ -341,7 +343,8 @@ export function generateMap(seed = 12345, res = 2) {
     const sa = smooth(-30, -14, d) * (1 - smooth(0.52, 0.6, h)), grain = (n3 - 0.5) * 14;
     r = mx(r, C.sand[0] + grain, sa); g = mx(g, C.sand[1] + grain, sa); b = mx(b, C.sand[2], sa);
     const wt = smooth(-9, -3, d);
-    o[0] = mx(r, C.wet[0], wt); o[1] = mx(g, C.wet[1], wt); o[2] = mx(b, C.wet[2], wt);
+    const v = 1 + (n3 - 0.5) * 0.14 + (vnoise(x / 6, y / 6, 11) - 0.5) * 0.08;
+    o[0] = mx(r, C.wet[0], wt) * v; o[1] = mx(g, C.wet[1], wt) * v; o[2] = mx(b, C.wet[2], wt) * v;
   }
   // базовая окраска прямоугольника через картинку S x S, мягко растянутую на холст (преобразование ctx — мировое)
   const rgb = [0, 0, 0];
@@ -365,9 +368,9 @@ export function generateMap(seed = 12345, res = 2) {
       for (let ci = Math.max(0, Math.floor((t.x - M) / CELL)); ci <= Math.min(WORLD_W / CELL - 1, Math.floor((t.x + t.size + M) / CELL)); ci++) {
         const r = rng(cellSeed(ci, cj, 7)), cx = ci * CELL, cy = cj * CELL;
         const hc = T.heightAt(cx + CELL / 2, cy + CELL / 2), fc = T.forestAt(cx + CELL / 2, cy + CELL / 2);
-        for (let k = 0; k < 14; k++) {
+        for (let k = 0; k < 22; k++) {
           const x = cx + r() * CELL, y = cy + r() * CELL, h = (3.5 + r() * 4) * OBJ_K, e = (r() - 0.5) * 2;
-          if (hc < 0.66 && ok(x, y, 14)) (k & 1 ? light : dark).push(x, y, h, e);
+          if (hc < 0.66 && ok(x, y, 14)) (k % 3 ? light : dark).push(x, y, h, e);
         }
         for (let k = 0; k < 2; k++) {                                                   // мелкие камешки
           const x = cx + r() * CELL, y = cy + r() * CELL, rx = (1.5 + r() * 1.8) * OBJ_K;
