@@ -1,0 +1,18 @@
+<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;background:#111">
+<script type="module">
+import { generateMap } from '../map.js';
+window.build = (seed) => {
+  const t0 = performance.now();
+  const m = generateMap(seed);
+  window.M = m;
+  return { ms: Math.round(performance.now() - t0), rivers: m.water.rivers.map(r => r.pts[Math.floor(r.pts.length / 2)]), lakes: m.water.lakes.map(l => [l.cx, l.cy]), trees: m.terrain.trees.length };
+};
+window.crop = (x, y, w, h, out = 900) => {
+  const c = document.createElement('canvas');
+  c.width = out; c.height = Math.round(out * h / w);
+  const g = c.getContext('2d'), s = out / w;
+  for (const q of M.chunks) g.drawImage(q.canvas, (q.x - x) * s, (q.y - y) * s, q.size * s, q.size * s);
+  return c.toDataURL('image/png');
+};
+window.done = true;
+</script>

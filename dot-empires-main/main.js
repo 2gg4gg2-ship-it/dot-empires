@@ -1,0 +1,755 @@
+// Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
+// стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
+// Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js';
+import {
+  createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, armyCap,
+  barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
+  levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP,
+} from './economy.js';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
+import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './worldview.js';
+import { drawCastles, drawCities, castleSizePx } from './city.js';
+import { drawLabels } from './labels.js';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
+import { createRenderer } from './render.js';
+import { createCamera } from './camera.js';
+import { makeSprites } from './sprites.js';
+import { createWaterFx } from './waterfx.js';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js';
+import { createDipView } from './dipview.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('game');
+const fx = $('fx');
+const fxc = fx.getContext('2d');
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+const cam = createCamera(WORLD_W, WORLD_H);
+cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
+const sprites = makeSprites();
+let dipView = null;   // создаётся ниже, когда готовы toast и ctx
+const STEP = 0.1;   // шаг мира в секундах игровой даты
+
+// крупные карточки панели «Стройка» и красное уведомление об ошибке
+{
+  const s = document.createElement('style');
+  s.textContent = `#dock{max-height:200px}
+#tools .tc{width:122px;height:96px;gap:4px}
+#tools .tc svg{width:38px;height:38px}
+#tools .tc>span:not(.price){font-size:14px}
+#tools .price{font-size:14px;padding:3px 9px;border-radius:8px}
+#tools .price svg{width:15px;height:15px}
+#tools .pc{gap:3px;margin:0 3px}
+#bar button{height:48px}
+#toast.bad{background:rgba(196,36,36,.96);color:#fff;font-weight:700}`;
+  document.head.appendChild(s);
+}
+
+// пикселей плитки на единицу мира: 2 (текстура 1024) или 1 (512) на слабых телефонах; степень двойки обязательна для мипов
+const CHUNK_RES = (navigator.deviceMemory || 8) <= 4 ? 1 : 2;
+let renderer = null;
+try { renderer = createRenderer(canvas, WORLD_W, WORLD_H, CHUNK_SPAN * CHUNK_RES, CHUNK_RES >= 2 ? 2048 : 1024); } catch (err) { $('btnNew').disabled = true; }
+
+let map = null, st = null, W = null;
+let econs = [];            // экономика каждой страны: индекс = номер страны, 0 — игрок
+let botRand = Math.random;
+let overlay = null, overlayKey = '';
+let waterFx = null;
+let screen = 'menu';       // menu | newgame | pick | play
+let tab = null;            // null | build | army — нижняя панель поверх карты
+let placeKind = null;      // выбранное для постройки здание
+let selB = null;           // здание (или { kind: 'castle' }) с открытым окошком
+let hubId = 0;             // казарма, где нанимаем
+let sel = new Set();       // выбранные отряды
+let boxMode = false, box = null;
+let flash = null;
+let selected = null;
+let acc = 0, last = performance.now(), lastBake = 0, savedSpeed = 1;
+const SAVE_KEY = 'dotEmpires.save.v2';
+let foundMode = false;     // кнопка «Основать город»: на карте зелёное кольцо допустимой зоны
+let lastSave = 0;
+
+// ---------- экраны ----------
+function showScreen(name) {
+  screen = name;
+  const set = (id, on) => $(id).classList.toggle('show', on);
+  set('menu', name === 'menu');
+  set('newgame', name === 'newgame');
+  set('pick', name === 'pick');
+  set('hud', name === 'pick' || name === 'play');
+  set('speed', name === 'play');
+  set('dock', name === 'play');
+  set('bar', name === 'play');
+  set('tools', name === 'play' && !!tab);
+  document.body.classList.toggle('in-game', name === 'pick' || name === 'play');
+  $('btnContinue').disabled = !st && !hasSave();
+  if (name !== 'play') $('stats').classList.remove('show');
+  syncDock();
+}
+
+let toastTimer = 0;
+function toast(text, bad = false) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.toggle('bad', bad);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), bad ? 2800 : 2200);
+}
+const randomSeed = () => 1 + Math.floor(Math.random() * 999998);
+
+function syncDock() {
+  const dk = $('dock');
+  document.documentElement.style.setProperty('--dock', ((dk && dk.offsetHeight) || 64) + 'px');
+}
+function resize() {
+  canvas.width = Math.round(innerWidth * dpr);
+  canvas.height = Math.round(innerHeight * dpr);
+  fx.width = canvas.width;
+  fx.height = canvas.height;
+  cam.setView(innerWidth, innerHeight);
+  syncDock();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- меню и новый мир ----------
+$('btnNew').onclick = () => { $('seed').value = randomSeed(); showScreen('newgame'); };
+$('btnContinue').onclick = () => {
+  if (st) { showScreen(st.phase === 'pick' ? 'pick' : 'play'); return; }
+  const data = readSave();
+  if (!data) return;
+  const btn = $('btnContinue'); btn.disabled = true; btn.textContent = 'Загрузка…';
+  setTimeout(() => {
+    try { loadGame(data); } catch (err) { toast('Не удалось загрузить: ' + err.message, true); }
+    btn.disabled = false; btn.textContent = 'Продолжить';
+  }, 40);
+};
+$('btnBack').onclick = () => showScreen(st ? (st.phase === 'pick' ? 'pick' : 'play') : 'menu');
+$('btnRoll').onclick = () => { $('seed').value = randomSeed(); };
+$('btnCreate').onclick = () => {
+  const btn = $('btnCreate');
+  btn.disabled = true;
+  btn.textContent = 'Создаём мир…';
+  setTimeout(() => {
+    const seed = Math.max(1, Math.min(999999, Math.floor(Number($('seed').value)) || randomSeed()));
+    try { createWorldMap(seed); } catch (err) { toast('Не удалось создать мир: ' + err.message, true); }
+    btn.disabled = false;
+    btn.textContent = 'Создать мир';
+  }, 40);
+};
+
+// общий вид мира: рисуется на временном холсте, запекается видеокартой, холст освобождается
+function bakeOverview() {
+  const cv = map.paintOverview();
+  renderer.bakeOverview(cv);
+  cv.width = 0;
+  map.ovDirty = false;
+}
+
+// запечь одну плитку: холст живёт только пока идёт запекание
+function bakeTile(t) {
+  const cv = map.paintTile(t);
+  renderer.setTrees(t, map.treesFor(t));
+  renderer.bake(t, cv, map.treesIn(t.x - 10, t.y - 10, t.x + t.size + 10, t.y + t.size + 10));
+  cv.width = 0;
+  t.dirty = false;
+}
+
+// подгрузка плиток: за кадр одна, сначала ближайшая к центру камеры; затем перезапекание изменённых
+function streamTiles(now) {
+  let miss = null, bd = Infinity;
+  for (const t of renderer.wanted(cam)) {
+    if (renderer.has(t)) continue;
+    const d = Math.hypot(t.x + t.size / 2 - cam.x, t.y + t.size / 2 - cam.y);
+    if (d < bd) { bd = d; miss = t; }
+  }
+  if (miss) { bakeTile(miss); return; }
+  if (now - lastBake < 120) return;
+  const c = map.chunks.find(q => q.dirty && renderer.has(q));
+  if (c) { bakeTile(c); lastBake = now; } else if (map.ovDirty) { bakeOverview(); lastBake = now; }
+}
+
+function createWorldMap(seed) {
+  if (!renderer) throw new Error('WebGL недоступен');
+  map = generateMap(seed, CHUNK_RES);
+  waterFx = createWaterFx(map);
+  renderer.reset();
+  renderer.setGrid(map.chunks, map.side, map.span);
+  renderer.uploadMask(map.mask);
+  renderer.uploadSea(map.sea.bytes, map.sea.n);
+  renderer.uploadAtlas(map.atlas);
+  bakeOverview();
+  st = createStrategy(seed, map.provinces, map.canSettle);
+  econs = [];
+  W = null;
+  overlay = document.createElement('canvas'); overlay.width = overlay.height = OVER_SIZE;
+  overlayKey = '';
+  renderer.uploadFill(overlay);
+  selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false; foundMode = false;
+  if (dipView) dipView.close();
+  cam.fit();
+  $('btnCapital').disabled = true;
+  $('pickHint').textContent = 'Выбери на карте зелёную равнину для столицы. Время стоит.';
+  renderTools(); renderCard();
+  showScreen('pick');
+}
+
+// ---------- выбор столицы ----------
+$('btnCapital').onclick = () => {
+  if (!selected || !pickCapital(st, selected)) return;
+  foundRoads(map, st.countries.map(c => [c.x, c.y]));
+  econs = st.countries.map((c, i) => createEconomy(i, c.name));
+  W = createWorld();
+  W.caps = st.countries.map(c => ({ x: c.x, y: c.y }));
+  W.hostile = (a, b) => hostile(st.dip, a, b);          // воюют только страны в статусе «война»
+  W.onLost = o => { st.dip.lost[o]++; };                // счёт потерь для оценки победы
+  botRand = makeRand(st.seed * 7919 + 13);
+  renderBar(); renderTools();
+  showScreen('play');
+  cam.focus(st.countries[0].x, st.countries[0].y, 2.5);
+  toast('Столица основана. Открой «Стройка» внизу.');
+};
+
+// ---------- время ----------
+function makeRand(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => setSpeed(st, Number(b.dataset.speed)); });
+
+// доход идёт непрерывно в кадре (stepEconomy); раз в день только решения ботов
+function onNewDay(day) {
+  if (!econs.length) return;
+  for (let i = 1; i < econs.length; i++) botDay(map, st, econs, W, i, botRand, day);
+  if (st.dip) dipDay(st.dip, dctx(), day);
+}
+const dctx = () => ({ st, econs, W, map });
+
+// ---------- иконки (inline SVG) ----------
+const ICONS = {
+  farm: '<path d="M12 3v18M12 8c-3-1-4-3-4-5 3 0 4 2 4 5zm0 0c3-1 4-3 4-5-3 0-4 2-4 5zm0 6c-3-1-4-3-4-5 3 0 4 2 4 5zm0 0c3-1 4-3 4-5-3 0-4 2-4 5z" fill="currentColor" stroke="currentColor" stroke-width="1.2"/>',
+  barracks: '<path d="M3 20V10l9-6 9 6v10zM9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  infantry: '<path d="M4 20L19 5M17 4l3 0 0 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4 20l3-3" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
+  sniper: '<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
+  cavalry: '<path d="M8 21c0-5 2-8 0-11l3-6 1 3c3 0 7 3 7 8l-3 1c0-2-1-3-3-3l-1 8z" fill="currentColor"/>',
+  artillery: '<circle cx="12" cy="7" r="4" fill="currentColor"/><circle cx="7" cy="16" r="4" fill="currentColor"/><circle cx="17" cy="16" r="4" fill="currentColor"/>',
+  tank: '<rect x="2.5" y="13" width="19" height="6" rx="3" fill="currentColor"/><rect x="6" y="8.5" width="9" height="5" rx="1.5" fill="currentColor"/><path d="M14 11h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  dip: '<path d="M3 12l4-4 4 2 4-2 6 4M3 12l5 6 3-2M21 12l-5 6-3-2M8 18l2 2M16 18l-2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  build: '<path d="M14 4l6 6-3 3-6-6zM12 9L4 17l3 3 8-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  army: '<path d="M4 20L18 6M20 20L6 6M17 4h3v3M4 4h3v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  city: '<path d="M3 20V10h5v10M8 20V5h5v15M13 20v-8h8v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  wood: '<rect x="3" y="5" width="18" height="4" rx="2" fill="currentColor"/><rect x="3" y="11" width="18" height="4" rx="2" fill="currentColor"/><rect x="3" y="17" width="18" height="4" rx="2" fill="currentColor"/>',
+  coin: '<circle cx="12" cy="12" r="8.5" fill="currentColor"/><circle cx="12" cy="12" r="5" fill="none" stroke="#3a2a08" stroke-width="1.4" opacity=".6"/>',
+  iron: '<path d="M2.5 18l3.5-8h12l3.5 8z" fill="currentColor"/><path d="M6 10l2-4h8l2 4" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  sawmill: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="1.8"/>',
+  forge: '<path d="M3 9h14c2 0 3 1 3 3H3z" fill="currentColor"/><rect x="8" y="12.5" width="5" height="4" fill="currentColor"/><rect x="5" y="17" width="11" height="3" rx="1" fill="currentColor"/>',
+  market: '<path d="M3 10l2-5h14l2 5z" fill="currentColor"/><path d="M5 10v9h14v-9" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/>',
+  select: '<path d="M4 4h5M4 4v5M20 4h-5M20 4v5M4 20h5M4 20v-5M20 20h-5M20 20v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  all: '<circle cx="8" cy="9" r="3" fill="currentColor"/><circle cx="16" cy="9" r="3" fill="currentColor"/><circle cx="12" cy="16" r="3" fill="currentColor"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+};
+const svg = (name, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name]}</svg>`;
+const RES_ICON = { food: 'farm', wood: 'wood', gold: 'coin', iron: 'iron', manpower: 'all' };
+const KIND_ICON = { castle: 'city', city: 'city', farm: 'farm', sawmill: 'sawmill', forge: 'forge', market: 'market', barracks: 'barracks' };
+const num = v => { const r = Math.round(v * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
+const fmt = n => (n > 0.05 ? '+' : n < -0.05 ? '−' : '+') + num(Math.abs(n));
+const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+const chips = (cost, econ) => Object.entries(cost).map(([r, v]) => `<span class="pc">${svg(RES_ICON[r])}${v}</span>`).join('');
+const me = () => econs[0];
+
+// ---------- нижняя панель: СТРОЙКА / АРМИЯ / МЕНЮ ----------
+const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['city', 'Основать город'], ['menu', 'Меню']];
+function renderBar() {
+  $('bar').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k || (k === 'city' && foundMode) ? 'on' : ''}">${svg(k)}<span>${n}</span></button>`).join('');
+  $('bar').querySelectorAll('button').forEach(b => { b.onclick = () => onTab(b.dataset.tab); });
+}
+function onTab(k) {
+  if (k === 'menu') { openStats(); return; }
+  if (k === 'city') {
+    foundMode = !foundMode; tab = null; placeKind = null; boxMode = false; selB = null;
+    renderBar(); renderTools(); renderCard();
+    $('tools').classList.remove('show');
+    syncDock();
+    if (foundMode) toast(`Основать город: ${cityCost().gold} золота, ${cityCost().wood} дерева, ${cityCost().food} еды. Тапни по зелёному кольцу`);
+    return;
+  }
+  foundMode = false;
+  if (k === 'dip') { dipView.open(0); return; }
+  tab = tab === k ? null : k;
+  placeKind = null; boxMode = false;
+  renderBar(); renderTools(); renderCard();
+  $('tools').classList.toggle('show', screen === 'play' && !!tab);
+  syncDock();
+}
+
+let towerBtns = [];
+function el(tag, cls, html = '') { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; }
+function renderTools() {
+  const tools = $('tools');
+  tools.innerHTML = '';
+  towerBtns = [];
+  if (!tab || !econs.length) { tools.classList.remove('show'); syncDock(); return; }
+  const block = (title, cards) => {
+    const b = el('div', 'blk');
+    b.appendChild(el('div', 'cap', title));
+    const row = el('div', 'row');
+    cards.forEach(c => row.appendChild(c));
+    b.appendChild(row);
+    return b;
+  };
+  if (tab === 'build') {
+    const cards = ORDER.map(k => {
+      const c = el('button', 'tc' + (placeKind === k ? ' sel' : ''), `${svg(KIND_ICON[k])}<span>${BUILDINGS[k].short}</span><span class="price">${chips(buildCost(me(), k))}</span>`);
+      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; renderTools(); renderCard(); if (placeKind) toast('Тапни по своей земле: здание встанет сразу'); };
+      towerBtns.push(['b', k, c]);
+      return c;
+    });
+    tools.appendChild(block(placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
+  } else {
+    const ctl = [
+      ['all', 'Все', () => { sel = new Set(W.squads.filter(s => s.owner === 0).map(s => s.id)); toast(`Выбрано отрядов: ${sel.size}`); }],
+      ['select', boxMode ? 'Рамка ✓' : 'Рамка', () => { boxMode = !boxMode; renderTools(); if (boxMode) toast('Проведи пальцем по карте: отряды внутри рамки выделятся'); }],
+      ['stop', 'Стоп', () => { for (const s of W.squads) if (sel.has(s.id)) { s.path = null; s.dest = null; } }],
+    ].map(([i, n, f]) => { const c = el('button', 'tc' + (n.startsWith('Рамка ✓') ? ' sel' : ''), `${svg(i)}<span>${n}</span>`); c.onclick = f; return c; });
+    tools.appendChild(block('Управление', ctl));
+    const hire = TROOP_ORDER.map(k => {
+      const T = TROOPS[k], locked = barracksLevel(me()) < T.need;
+      const c = el('button', 'tc' + (locked ? ' lock' : ''), locked
+        ? `${svg('lock', 'class="lockic"')}${svg(k)}<span>${TYPES[k].name}</span><span class="price">Казарма ${T.need}</span>`
+        : `${svg(k)}<span>${TYPES[k].name}</span><span class="price">${chips(T.cost)}</span>`);
+      if (!locked) c.onclick = () => {
+        const r = hireSquad(map, econs, W, 0, k, hubId);
+        if (!r.ok) { toast(r.reason, true); return; }
+        sel = new Set([r.s.id]);
+        toast(`${TYPES[k].name}: отряд у казармы`);
+        resKey = ''; renderTools();
+      };
+      towerBtns.push(['t', k, c]);
+      return c;
+    });
+    tools.appendChild(block(`Найм · отряды ${squadCount(W, 0)}/${armyCap(me())}`, hire));
+  }
+  tools.classList.add('show');
+  syncDock();
+  updateAfford();
+}
+
+function updateAfford() {
+  if (!econs.length) return;
+  for (const [t, k, c] of towerBtns) {
+    if (t === 'b') c.classList.toggle('dim', !canPay(me(), buildCost(me(), k)));
+    else if (!c.classList.contains('lock')) c.classList.toggle('dim', !canPay(me(), TROOPS[k].cost));
+  }
+}
+
+// ---------- карточка здания (снизу): название, Ур. X/5, HP, прирост, «Улучшить» и «Починить» ----------
+function netText(kind, lv) {
+  const out = Object.entries(zoneOutput(kind, lv)).map(([r, v]) => `+${num(v)} ${RES_GEN[r].toLowerCase()}`);
+  const up = Object.entries(zoneUpkeep(kind)).map(([r, v]) => `−${num(v)} ${RES_GEN[r].toLowerCase()}`);
+  return [...out, ...up].join(', ') + ' / д';
+}
+function nameOf(econ, b) {
+  if (b.kind === 'castle') return `Столица · ${econ.name}`;
+  if (b.kind === 'city') return `Город ${econ.cities.indexOf(b) + 1}`;
+  return BUILDINGS[b.kind].name;
+}
+let cardKey = '';
+function renderCard(force) {
+  const box = $('bcard');
+  if (!selB || !econs.length) { box.classList.remove('show'); cardKey = ''; return; }
+  const b = selB, mineB = b.owner === 0, econ = econs[b.owner];
+  const castle = b.kind === 'castle', big = castle || b.kind === 'city';
+  const lv = levelOf(econ, b), hp = Math.round(hpOf(econ, b)), mhp = maxHpFor(econ, b);
+  const chk = mineB ? canUpgrade(econ, b) : { ok: false, reason: '' };
+  const rp = mineB ? repairInfo(econ, b) : null;
+  const key = [b.kind, b.id, lv, hp, chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
+  if (!force && key === cardKey && box.classList.contains('show')) return;
+  cardKey = key;
+  const done = lv >= MAX_LV;
+  const cost = chk.cost || {};
+  const chipsHtml = o => Object.entries(o).map(([r, v]) => `<span class="chip${econ.res[r] >= v ? '' : ' no'}">${svg(RES_ICON[r])}${v}</span>`).join('');
+  const pct = Math.max(0, Math.min(100, hp / mhp * 100));
+  box.innerHTML =
+    `<button class="x" aria-label="Закрыть">✕</button>` +
+    `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${nameOf(econ, b)}</b><small>Ур. ${lv} / ${MAX_LV}</small></div></div>` +
+    `<div class="hp"><div class="bar"><i class="${pct < 35 ? 'low' : ''}" style="width:${pct}%"></i></div><span>${hp} / ${mhp} HP</span></div>` +
+    `<div class="ln"><span>Прирост</span><b>${netText(b.kind, lv)}</b></div>` +
+    (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${netText(b.kind, lv + 1)} · ${mhp + (maxHpOf(b.kind, lv + 1) - maxHpOf(b.kind, lv))} HP</b></div>` : '') +
+    (mineB ? `<div class="act"><div class="chips">${done ? '' : chipsHtml(cost)}</div><div class="btns">` +
+      (big ? '' : `<button class="rm">Снести</button>`) +
+      `<button class="rp" ${rp.missing > 0 && rp.units > 0 ? '' : 'disabled'}>Починить</button>` +
+      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : 'Улучшить'}</button></div></div>` +
+      (rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
+      (!chk.ok && !done ? `<div class="why">${cap1(chk.reason)}</div>` : '') : `<div class="why" style="color:#a3a593">Чужая страна</div>`);
+  box.classList.add('show');
+  box.querySelector('.x').onclick = () => { selB = null; renderCard(); };
+  const go = box.querySelector('.go');
+  if (go) go.onclick = () => {
+    const r = upgrade(econ, b);
+    if (!r.ok) { toast(cap1(r.reason), true); return; }
+    toast(`${nameOf(econ, b)}: уровень ${levelOf(econ, b)}`);
+    resKey = ''; renderCard(true); renderTools(); saveGame();
+  };
+  const rpb = box.querySelector('.rp');
+  if (rpb) rpb.onclick = () => {
+    const r = repair(econ, b);
+    if (!r.ok) { toast(cap1(r.reason), true); return; }
+    toast(r.full ? 'Отремонтировано' : `Отремонтировано частично: +${r.hp} HP`);
+    resKey = ''; renderCard(true); saveGame();
+  };
+  const rm = box.querySelector('.rm');
+  if (rm) rm.onclick = () => {
+    const back = demolish(econ, b);
+    selB = null; renderCard();
+    toast('Снесено' + (back ? `: возвращено ${Object.entries(back).filter(([, v]) => v).map(([r, v]) => `${v} ${RES_GEN[r].toLowerCase()}`).join(', ')}` : ''));
+    resKey = ''; renderTools(); saveGame();
+  };
+}
+
+// ---------- меню / статистика ----------
+function openStats() {
+  savedSpeed = st.speed || 1;
+  setSpeed(st, 0);
+  const rows = st.countries.map((c, i) => {
+    const e = econs[i];
+    const [r, g, b] = COLORS[i];
+    return `<tr><td><i style="background:rgb(${r},${g},${b})"></i>${c.name}${c.player ? ' (вы)' : ''}</td><td>${ownedBy(st, i)}</td><td>${e.buildings.length}</td><td>${squadCount(W, i)}</td><td>${i ? STATUS_NAME[statusOf(st.dip, 0, i)] : '—'}</td></tr>`;
+  }).join('');
+  $('statsBody').innerHTML = `<table><thead><tr><th>Страна</th><th>Земли</th><th>Здания</th><th>Отряды</th><th>Статус</th></tr></thead><tbody>${rows}</tbody></table>` +
+    `<p class="sub" style="margin:10px 0 0">Дипломатия и ветки фокусов — следующий этап.</p>`;
+  $('stats').classList.add('show');
+}
+$('btnResume').onclick = () => { $('stats').classList.remove('show'); setSpeed(st, savedSpeed); };
+$('btnStatsNew').onclick = () => { $('stats').classList.remove('show'); $('seed').value = randomSeed(); showScreen('newgame'); };
+
+// ---------- верхняя панель ресурсов: запас и чистый прирост в день (+14/д) ----------
+let resKey = '';
+function updateRes() {
+  const show = screen === 'play' && econs.length;
+  const bar = $('res');
+  bar.classList.toggle('show', !!show);
+  if (!show) return;
+  const inc = dailyIncome(me()), mp = maxManpower(me());
+  const key = RESOURCES.map(r => Math.floor(me().res[r]) + '/' + Math.round(inc[r] * 10)).join(',') + '/' + mp;
+  if (key !== resKey) {
+    resKey = key;
+    bar.innerHTML = RESOURCES.map(r =>
+      `<span title="${RES_NAME[r]}">${svg(RES_ICON[r])}${Math.floor(me().res[r])}${r === 'manpower' ? `<small class="cap">/${mp}</small>` : ''}<small class="inc${inc[r] < -0.05 ? ' neg' : Math.abs(inc[r]) <= 0.05 ? ' zero' : ''}">${fmt(inc[r])}/д</small></span>`).join('');
+    updateAfford(); renderCard();
+  }
+}
+
+// ---------- ввод: тащить — камера, короткое касание — действие ----------
+const pointers = new Map();
+let lastDist = 0, lastMid = null, tap = null;
+
+fx.addEventListener('pointerdown', e => {
+  fx.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  tap = pointers.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), moved: false } : null;
+  box = boxMode && pointers.size === 1 && screen === 'play' ? { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY } : null;
+  lastDist = 0; lastMid = null;
+});
+fx.addEventListener('pointermove', e => {
+  const prev = pointers.get(e.pointerId);
+  if (!prev) return;
+  const cur = { x: e.clientX, y: e.clientY };
+  pointers.set(e.pointerId, cur);
+  if (tap && Math.hypot(cur.x - tap.x, cur.y - tap.y) > 10) tap.moved = true;
+  if (pointers.size === 1) {
+    if (box) { box.x1 = cur.x; box.y1 = cur.y; } else cam.pan(cur.x - prev.x, cur.y - prev.y);
+  } else {
+    box = null;
+    const [a, b] = pointers.values();
+    const dist = Math.hypot(a.x - b.x, a.y - b.y), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (lastDist > 0) { cam.zoomAt(lastMid.x, lastMid.y, dist / lastDist); cam.pan(mid.x - lastMid.x, mid.y - lastMid.y); }
+    lastDist = dist; lastMid = mid; tap = null;
+  }
+});
+fx.addEventListener('pointerup', e => {
+  const single = pointers.size === 1;
+  pointers.delete(e.pointerId);
+  if (box && single && tap && tap.moved) {
+    const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1), y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
+    sel = new Set(W.squads.filter(s => {
+      const px = (s.x - cam.x) * cam.scale + cam.viewW / 2, py = (s.y - cam.y) * cam.scale + cam.viewH / 2;
+      return s.owner === 0 && px >= x0 && px <= x1 && py >= y0 && py <= y1;
+    }).map(s => s.id));
+    toast(sel.size ? `Выбрано отрядов: ${sel.size}` : 'В рамке нет ваших отрядов');
+    boxMode = false; renderTools();
+  } else if (single && tap && !tap.moved && performance.now() - tap.t < 400) onTap(e.clientX, e.clientY);
+  box = null; tap = null; lastDist = 0; lastMid = null;
+});
+fx.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); tap = null; box = null; lastDist = 0; lastMid = null; });
+fx.addEventListener('wheel', e => { e.preventDefault(); cam.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.001)); }, { passive: false });
+
+function onTap(sx, sy) {
+  if (!map) return;
+  const wx = cam.x + (sx - cam.viewW / 2) / cam.scale, wy = cam.y + (sy - cam.viewH / 2) / cam.scale;
+
+  if (screen === 'pick') {
+    const ok = map.canSettle(wx, wy);
+    selected = ok ? { x: wx, y: wy } : null;
+    $('btnCapital').disabled = !ok;
+    $('pickHint').textContent = ok ? 'Основать столицу здесь?' : 'Здесь нельзя основать столицу: выберите зелёную равнину';
+    return;
+  }
+  if (screen !== 'play') return;
+
+  if (foundMode) {
+    const r = foundCity(map, st, econs, W, 0, wx, wy);
+    if (!r.ok) { toast(r.reason, true); return; }
+    flash = { x: wx, y: wy, t: performance.now() / 1000 };
+    foundMode = false; resKey = ''; renderBar(); renderTools();
+    toast(r.road ? 'Город основан, дорога проложена' : 'Город основан (по суше к своим городам дороги нет)');
+    saveGame();
+    return;
+  }
+  const mineSq = squadAtScreen(W, cam, sx, sy, 0);
+  if (mineSq) { sel = sel.has(mineSq.id) && sel.size === 1 ? new Set() : new Set([mineSq.id]); selB = null; renderCard(); return; }
+  const foe = squadAtScreen(W, cam, sx, sy);
+  if (foe && foe.owner !== 0) {
+    const mine = W.squads.filter(s => sel.has(s.id));
+    if (mine.length) { orderMove(map, W, mine, foe.x, foe.y); toast(`Атака: ${TYPES[foe.type].name} · ${st.countries[foe.owner].name}`); }
+    else toast(`${TYPES[foe.type].name} · ${st.countries[foe.owner].name} · ${count(foe)} точек`);
+    return;
+  }
+  if (!placeKind) {
+    const b = buildingAtScreen(econs, cam, sx, sy), c = castleAtScreen(sx, sy);
+    if (b && (!c || b.score < c.score)) {
+      selB = b.b; if (selB.owner === 0 && selB.kind === 'barracks') hubId = selB.id;
+      if (tab === 'build') renderTools();
+      renderCard(true);
+      return;
+    }
+    if (c && c.owner !== 0) { selB = null; renderCard(); dipView.open(c.owner); return; }   // чужой замок или город: окно дипломатии
+    if (c) { selB = c.kind === 'city' ? c.city : { kind: 'castle', id: 0, owner: c.owner }; renderTools(); renderCard(true); return; }
+  }
+  if (placeKind) {
+    const r = placeBuilding(map, st, econs, W, 0, placeKind, wx, wy);
+    if (!r.ok) { toast(r.reason, true); return; }
+    flash = { x: wx, y: wy, t: performance.now() / 1000 };
+    if (placeKind === 'barracks') hubId = r.b.id;
+    toast(`${BUILDINGS[placeKind].short} построена`);
+    resKey = ''; renderTools(); saveGame();
+    return;
+  }
+  const mine = W.squads.filter(s => sel.has(s.id));
+  if (mine.length) {
+    const n = orderMove(map, W, mine, wx, wy);
+    if (!n) toast('Туда не добраться по суше', true);
+    return;
+  }
+  selB = null; renderCard();
+  const c = countryAt(st, map.provinceAt(wx, wy));
+  toast(c ? `${c.name}${c.player ? ' · это вы' : ''}` : 'Ничья земля');
+}
+
+function castleAtScreen(sx, sy) {
+  let best = null, bs = 1;
+  const test = (x, y, lv, kk, obj) => {
+    const R = Math.max(30 * kk, castleSizePx(cam, lv, kk) * 0.55);   // палец: не меньше 30 px и весь увеличенный замок
+    const px = (x - cam.x) * cam.scale + cam.viewW / 2, py = (y - cam.y) * cam.scale + cam.viewH / 2;
+    const score = Math.hypot(px - sx, py - sy) / R;
+    if (score < bs) { bs = score; best = { ...obj, score }; }
+  };
+  for (const c of st.countries) test(c.x, c.y, econs[c.id].castle, 1, { kind: 'castle', id: 0, owner: c.id });
+  for (const e of econs) for (const c of e.cities) test(c.x, c.y, c.lv, CITY_K, { kind: 'city', city: c, owner: e.id });
+  return best;
+}
+
+// место будущей столицы: кольцо в точке касания
+function drawPick() {
+  const x = (selected.x - cam.x) * cam.scale + cam.viewW / 2, y = (selected.y - cam.y) * cam.scale + cam.viewH / 2;
+  const r = Math.max(11, 18 * cam.scale);
+  fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const [w, col] of [[6, '#0a0c12'], [3, '#ffd45a']]) {
+    fxc.strokeStyle = col; fxc.lineWidth = w;
+    fxc.beginPath(); fxc.arc(x, y, r, 0, Math.PI * 2); fxc.stroke();
+  }
+}
+
+// допустимая зона нового города: зелёное полупрозрачное кольцо 300–650 px вокруг своих городов, красные круги 300 px у чужих
+function drawFoundZone() {
+  fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sc = cam.scale, toS = (x, y) => [(x - cam.x) * sc + cam.viewW / 2, (y - cam.y) * sc + cam.viewH / 2];
+  const near = (x, y, r) => { const [px, py] = toS(x, y); return px > -r * sc && py > -r * sc && px < cam.viewW + r * sc && py < cam.viewH + r * sc; };
+  const mineC = [W.caps[0], ...me().cities];
+  for (const c of mineC) {
+    if (!near(c.x, c.y, CITY_RING[1])) continue;
+    const [px, py] = toS(c.x, c.y);
+    fxc.beginPath(); fxc.arc(px, py, CITY_RING[1] * sc, 0, Math.PI * 2); fxc.arc(px, py, CITY_RING[0] * sc, 0, Math.PI * 2, true);
+    fxc.fillStyle = 'rgba(70,210,100,0.22)'; fxc.fill('evenodd');
+    fxc.lineWidth = 2; fxc.strokeStyle = 'rgba(130,255,150,0.75)';
+    fxc.beginPath(); fxc.arc(px, py, CITY_RING[1] * sc, 0, Math.PI * 2); fxc.stroke();
+    fxc.setLineDash([8, 6]); fxc.beginPath(); fxc.arc(px, py, CITY_RING[0] * sc, 0, Math.PI * 2); fxc.stroke(); fxc.setLineDash([]);
+  }
+  econs.forEach((e, i) => {
+    if (i === 0) return;
+    for (const c of [W.caps[i], ...e.cities]) {
+      if (!near(c.x, c.y, CITY_FOE_GAP)) continue;
+      const [px, py] = toS(c.x, c.y);
+      fxc.beginPath(); fxc.arc(px, py, CITY_FOE_GAP * sc, 0, Math.PI * 2); fxc.fillStyle = 'rgba(220,60,60,0.18)'; fxc.fill();
+      fxc.lineWidth = 1.5; fxc.strokeStyle = 'rgba(255,110,110,0.6)'; fxc.stroke();
+    }
+  });
+}
+
+// ---------- HUD ----------
+function hudUpdate() {
+  if (!st || screen === 'menu' || screen === 'newgame') return;
+  if (screen === 'pick') { $('hudTitle').textContent = 'Выбор столицы'; $('hudSub').textContent = 'Время остановлено'; return; }
+  const c = countryAt(st, map.provinceAt(cam.x, cam.y));
+  $('hudTitle').textContent = `День ${st.day} · ${c ? c.name : 'Ничья земля'}`;
+  $('hudSub').textContent = `Земли ${ownedBy(st, 0)} · отряды ${squadCount(W, 0)}/${armyCap(me())} · дух ${Math.round(me().morale)}% · стран ${st.countries.length}`;
+  document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.speed) === st.speed));
+}
+
+// ---------- цикл ----------
+function frame(now) {
+  const real = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  panByKeys(real);
+  if (st) {
+    tick(st, real, onNewDay);
+    if (st.version !== overlayKey) {
+      paintOverlay(overlay, st);
+      renderer.uploadBorders(borderSegments(st));
+      renderer.uploadFill(overlay);
+      overlayKey = st.version;
+    }
+  }
+  if (W && screen === 'play' && st.speed > 0) {
+    const secs = real * st.speed, days = secs / DAY_LENGTH;      // непрерывно: ratePerDay / 5.0 * dt * gameSpeed
+    for (const e of econs) stepEconomy(e, days, secs);
+    W.morale = econs.map(e => e.morale / 100);
+    acc += real * st.speed;
+    let guard = 40;
+    while (acc >= STEP && guard--) {
+      const dead = stepWorld(map, W, STEP);
+      if (dead.length) for (const id of dead) sel.delete(id);
+      acc -= STEP;
+    }
+    if (guard <= 0) acc = 0;
+  }
+  if (W) W.treeBoxes = [];                                // вырубки уже пометили плитки грязными (map.cutTrees)
+  if (map && renderer && (screen === 'pick' || screen === 'play')) streamTiles(now);
+  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
+  fxc.setTransform(1, 0, 0, 1, 0, 0);
+  fxc.clearRect(0, 0, fx.width, fx.height);
+  if (waterFx && (screen === 'pick' || screen === 'play')) waterFx.draw(fxc, cam, dpr, now / 1000);
+  if (screen === 'pick' && selected) drawPick();
+  if (st && screen === 'play' && W) {
+    const t = now / 1000;
+    drawCastles(fxc, cam, dpr, st, econs.map(e => e.castle), t);
+    drawCities(fxc, cam, dpr, st, econs, t);
+    if (foundMode) drawFoundZone();
+    drawBuildings(fxc, cam, dpr, econs, selB && selB.kind !== 'castle' ? selB : null, t, flash);
+    drawSquads(fxc, cam, dpr, W, sel, sprites, t);
+    drawLabels(fxc, cam, dpr, st, econs.map(e => e.castle));
+    if (box) {
+      fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fxc.fillStyle = 'rgba(74,168,255,.16)'; fxc.strokeStyle = '#4aa8ff'; fxc.lineWidth = 2; fxc.setLineDash([7, 5]);
+      fxc.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0); fxc.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+      fxc.setLineDash([]);
+    }
+  }
+  hudUpdate();
+  updateRes();
+  if (W && screen === 'play' && now - lastSave > 4000) { lastSave = now; saveGame(); }
+  dipFrame(now);
+  requestAnimationFrame(frame);
+}
+
+dipView = createDipView({ $, ctx: dctx, toast, onChange: () => { selB = null; renderCard(); resKey = ''; } });
+let evtNext = 0;
+function dipFrame(now) {
+  const play = screen === 'play' && st && st.dip;
+  dipView.tick(now, !!play);
+  if (!play && dipView.isOpen) dipView.close();
+  if (play && st.dip.events.length && now > evtNext) { const e = st.dip.events.shift(); toast(e.text, e.bad); evtNext = now + 2600; }
+}
+renderBar();
+showScreen('menu');
+requestAnimationFrame(frame);
+
+// ---------- клавиатура: WASD и стрелки ----------
+const PAN_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const heldKeys = new Set();
+window.addEventListener('keydown', e => {
+  if (!PAN_KEYS[e.code] || e.target instanceof HTMLInputElement) return;
+  if (screen !== 'play' && screen !== 'pick') return;
+  heldKeys.add(e.code); e.preventDefault();
+});
+window.addEventListener('keyup', e => heldKeys.delete(e.code));
+window.addEventListener('blur', () => heldKeys.clear());
+function panByKeys(dt) {
+  let dx = 0, dy = 0;
+  for (const k of heldKeys) { dx += PAN_KEYS[k][0]; dy += PAN_KEYS[k][1]; }
+  if ((!dx && !dy) || !cam.viewW) return;
+  const sp = 0.9 * Math.min(cam.viewW, cam.viewH) * dt;
+  cam.pan(-dx * sp, -dy * sp);
+}
+fx.addEventListener('contextmenu', e => e.preventDefault());
+
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__game = { cam, get map() { return map; }, get st() { return st; }, renderer: () => renderer, get W() { return W; }, get econs() { return econs; }, foundCity, cityCheck, saveGame, readSave,
+    found(x, y) { selected = { x, y }; $('btnCapital').disabled = false; $('btnCapital').click(); } };
+}
+
+
+// ---------- сохранение в localStorage ----------
+function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; } }
+function readSave() {
+  try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); return d && d.v === 2 ? d : null; } catch { return null; }
+}
+// мир восстанавливается по seed; сохраняются: страны и владения, время и скорость, экономика (ресурсы, дух, столица, города, здания, HP, уровни), отряды
+function saveGame() {
+  if (!st || !W || st.phase !== 'play') return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 2, seed: st.seed,
+      st: { countries: st.countries, owner: Array.from(st.owner), day: st.day, acc: st.acc, speed: st.speed, dip: packDip(st.dip) },
+      econs, W: { squads: W.squads, nextSquad: W.nextSquad, caps: W.caps },
+    }));
+  } catch { /* переполнено или запрещено: игра идёт без сохранения */ }
+}
+// дипломатия: типизированные массивы и Map превращаем в обычные структуры
+function packDip(d) {
+  if (!d) return null;
+  return { n: d.n, t: d.t, rel: Array.from(d.rel), status: d.status, until: Array.from(d.until), wars: [...d.wars], cb: d.cb, ready: d.ready, offers: d.offers, cd: [...d.cd], vassalOf: Array.from(d.vassalOf), lost: d.lost };
+}
+function unpackDip(p, n, seed) {
+  const d = createDiplomacy(n, seed);
+  if (!p || p.n !== n) return d;
+  d.t = p.t; d.rel = Float32Array.from(p.rel); d.status = p.status; d.until = Float32Array.from(p.until);
+  d.wars = new Map(p.wars); d.cb = p.cb; d.ready = p.ready; d.offers = p.offers; d.cd = new Map(p.cd);
+  d.vassalOf = Int16Array.from(p.vassalOf); d.lost = p.lost;
+  return d;
+}
+function loadGame(d) {
+  createWorldMap(d.seed);
+  st.countries = d.st.countries;
+  st.owner = Int16Array.from(d.st.owner);
+  st.day = d.st.day; st.acc = d.st.acc || 0; st.phase = 'play'; st.speed = d.st.speed; st.version++;
+  st.rand = makeRand(st.seed + 7 + st.day);
+  st.dip = unpackDip(d.st.dip, st.countries.length, st.seed);
+  econs = d.econs.map((e, i) => ({ cities: [], capHp: 1500, morale: 100, ...e, res: { manpower: 0, ...e.res } }));
+  W = createWorld();
+  W.squads = d.W.squads; W.nextSquad = d.W.nextSquad; W.caps = d.W.caps;
+  W.hostile = (a, b) => hostile(st.dip, a, b);
+  W.onLost = o => { st.dip.lost[o]++; };
+  foundRoads(map, st.countries.map(c => [c.x, c.y]));
+  restoreSites(map, econs, W);
+  botRand = makeRand(st.seed * 7919 + 13 + st.day);
+  renderBar(); renderTools();
+  showScreen('play');
+  cam.focus(st.countries[0].x, st.countries[0].y, 2.5);
+  toast('Игра загружена');
+}
+window.addEventListener('pagehide', saveGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
