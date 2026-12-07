@@ -1,5 +1,6 @@
 // Симуляция боя и башенной обороны (ТД). Без DOM: фиксированный шаг, один seed — один бой.
 import { WORLD_W, WORLD_H } from './map.js';
+import { hostile as dipHostile } from './diplomacy.js';
 
 export const DT = 0.05;
 export const TOTAL_WAVES = 8;
@@ -126,6 +127,11 @@ function spawnArmy(state, team, list, x0) {
   });
 }
 
+// дипломатия: команды боя соответствуют странам owners[team]; не воюющие страны не атакуют друг друга
+export function bindDiplomacy(state, dip, owners = [0, 1]) {
+  state.friendly = (a, b) => !dipHostile(dip, owners[a], owners[b]);
+}
+
 export function createSim({ seed = 1, mode = 'battle', terrain }) {
   const state = {
     mode, t: 0, rand: rng(seed), squads: [], towers: [], nextId: 1,
@@ -158,7 +164,7 @@ export function createSim({ seed = 1, mode = 'battle', terrain }) {
 function nearestEnemy(state, s, maxD) {
   let best = null, bd = maxD;
   for (const o of state.squads) {
-    if (o.dead || o.team === s.team) continue;
+    if (o.dead || o.team === s.team || (state.friendly && state.friendly(s.team, o.team))) continue;
     const d = dist(s.x, s.y, o.x, o.y);
     if (d < bd) { bd = d; best = o; }
   }

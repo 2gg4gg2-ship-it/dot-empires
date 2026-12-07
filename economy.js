@@ -131,6 +131,7 @@ export function dailyIncome(econ) {
     for (const [r, v] of Object.entries(zoneOutput(b.kind, b.lv))) inc[r] += v;
     for (const [r, v] of Object.entries(zoneUpkeep(b.kind, b.lv))) inc[r] -= v;
   }
+  inc.gold += econ.tribute || 0;           // дань вассала (−) или сюзерену (+), см. diplomacy.js
   return inc;
 }
 

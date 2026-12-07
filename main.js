@@ -16,6 +16,8 @@ import { createRenderer } from './render.js';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME } from './diplomacy.js';
+import { createDipView } from './dipview.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -25,6 +27,7 @@ const dpr = Math.min(window.devicePixelRatio || 1, 2);
 const cam = createCamera(WORLD_W, WORLD_H);
 cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
 const sprites = makeSprites();
+let dipView = null;   // создаётся ниже, когда готовы toast и ctx
 const STEP = 0.1;   // шаг мира в секундах игровой даты
 
 // крупные карточки панели «Стройка» и красное уведомление об ошибке
@@ -172,6 +175,7 @@ function createWorldMap(seed) {
   overlayKey = '';
   renderer.uploadFill(overlay);
   selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false;
+  if (dipView) dipView.close();
   cam.fit();
   $('btnCapital').disabled = true;
   $('pickHint').textContent = 'Выбери на карте зелёную равнину для столицы. Время стоит.';
@@ -186,6 +190,8 @@ $('btnCapital').onclick = () => {
   econs = st.countries.map((c, i) => createEconomy(i, c.name));
   W = createWorld();
   W.caps = st.countries.map(c => ({ x: c.x, y: c.y }));
+  W.hostile = (a, b) => hostile(st.dip, a, b);          // воюют только страны в статусе «война»
+  W.onLost = o => { st.dip.lost[o]++; };                // счёт потерь для оценки победы
   let a = (st.seed * 7919 + 13) >>> 0;
   botRand = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   renderBar(); renderTools();
@@ -201,7 +207,9 @@ function onNewDay(day) {
   if (!econs.length) return;
   stepDay(econs[0]);
   for (let i = 1; i < econs.length; i++) botDay(map, st, econs, W, i, botRand, day);
+  if (st.dip) dipDay(st.dip, dctx(), day);
 }
+const dctx = () => ({ st, econs, W, map });
 
 // ---------- иконки (inline SVG) ----------
 const ICONS = {
@@ -212,6 +220,7 @@ const ICONS = {
   cavalry: '<path d="M8 21c0-5 2-8 0-11l3-6 1 3c3 0 7 3 7 8l-3 1c0-2-1-3-3-3l-1 8z" fill="currentColor"/>',
   artillery: '<circle cx="12" cy="7" r="4" fill="currentColor"/><circle cx="7" cy="16" r="4" fill="currentColor"/><circle cx="17" cy="16" r="4" fill="currentColor"/>',
   tank: '<rect x="2.5" y="13" width="19" height="6" rx="3" fill="currentColor"/><rect x="6" y="8.5" width="9" height="5" rx="1.5" fill="currentColor"/><path d="M14 11h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  dip: '<path d="M3 12l4-4 4 2 4-2 6 4M3 12l5 6 3-2M21 12l-5 6-3-2M8 18l2 2M16 18l-2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   build: '<path d="M14 4l6 6-3 3-6-6zM12 9L4 17l3 3 8-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
   army: '<path d="M4 20L18 6M20 20L6 6M17 4h3v3M4 4h3v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
@@ -236,13 +245,14 @@ const chips = (cost, econ) => Object.entries(cost).map(([r, v]) => `<span class=
 const me = () => econs[0];
 
 // ---------- нижняя панель: СТРОЙКА / АРМИЯ / МЕНЮ ----------
-const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['menu', 'Меню']];
+const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['menu', 'Меню']];
 function renderBar() {
   $('bar').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${svg(k)}<span>${n}</span></button>`).join('');
   $('bar').querySelectorAll('button').forEach(b => { b.onclick = () => onTab(b.dataset.tab); });
 }
 function onTab(k) {
   if (k === 'menu') { openStats(); return; }
+  if (k === 'dip') { dipView.open(0); return; }
   tab = tab === k ? null : k;
   placeKind = null; boxMode = false;
   renderBar(); renderTools(); renderCard();
@@ -367,9 +377,9 @@ function openStats() {
   const rows = st.countries.map((c, i) => {
     const e = econs[i];
     const [r, g, b] = COLORS[i];
-    return `<tr><td><i style="background:rgb(${r},${g},${b})"></i>${c.name}${c.player ? ' (вы)' : ''}</td><td>${ownedBy(st, i)}</td><td>${e.buildings.length}</td><td>${squadCount(W, i)}</td></tr>`;
+    return `<tr><td><i style="background:rgb(${r},${g},${b})"></i>${c.name}${c.player ? ' (вы)' : ''}</td><td>${ownedBy(st, i)}</td><td>${e.buildings.length}</td><td>${squadCount(W, i)}</td><td>${i ? STATUS_NAME[statusOf(st.dip, 0, i)] : '—'}</td></tr>`;
   }).join('');
-  $('statsBody').innerHTML = `<table><thead><tr><th>Страна</th><th>Земли</th><th>Здания</th><th>Отряды</th></tr></thead><tbody>${rows}</tbody></table>` +
+  $('statsBody').innerHTML = `<table><thead><tr><th>Страна</th><th>Земли</th><th>Здания</th><th>Отряды</th><th>Статус</th></tr></thead><tbody>${rows}</tbody></table>` +
     `<p class="sub" style="margin:10px 0 0">Дипломатия и ветки фокусов — следующий этап.</p>`;
   $('stats').classList.add('show');
 }
@@ -467,6 +477,7 @@ function onTap(sx, sy) {
       renderCard(true);
       return;
     }
+    if (c && c.id !== 0) { selB = null; renderCard(); dipView.open(c.id); return; }   // чужой замок: окно дипломатии
     if (c) { selB = { kind: 'castle', id: 0, owner: c.id }; renderTools(); renderCard(true); return; }
   }
   if (placeKind) {
@@ -567,9 +578,18 @@ function frame(now) {
   }
   hudUpdate();
   updateRes();
+  dipFrame(now);
   requestAnimationFrame(frame);
 }
 
+dipView = createDipView({ $, ctx: dctx, toast, onChange: () => { selB = null; renderCard(); resKey = ''; } });
+let evtNext = 0;
+function dipFrame(now) {
+  const play = screen === 'play' && st && st.dip;
+  dipView.tick(now, !!play);
+  if (!play && dipView.isOpen) dipView.close();
+  if (play && st.dip.events.length && now > evtNext) { const e = st.dip.events.shift(); toast(e.text, e.bad); evtNext = now + 2600; }
+}
 renderBar();
 showScreen('menu');
 requestAnimationFrame(frame);

@@ -137,6 +137,34 @@
   #bcard { color:#d9cfb8; }
   #btnCapital { background:linear-gradient(#a8844c,#6e522b); color:#14100a; font-family:var(--serif); border-radius:4px; }
   button.primary { background:linear-gradient(#a8844c,#6e522b); color:#14100a; border-radius:4px; font-family:var(--serif); }
+
+  /* ===== дипломатия ===== */
+  #cbs { position:fixed; left:12px; right:12px; top:calc(var(--top) + 112px); z-index:3; display:flex; flex-wrap:wrap; gap:6px; pointer-events:none; }
+  .cbchip { pointer-events:auto; display:flex; align-items:center; gap:6px; padding:4px 8px 4px 6px; border-radius:6px; font-family:var(--serif); color:#d9cfb8;
+    background:linear-gradient(#202327,#181A1D); border:2px solid #8C6D3F; box-shadow:inset 0 0 6px rgba(0,0,0,.7),0 2px 6px rgba(0,0,0,.6); }
+  .cbchip.foe { border-color:#c24a3a; } .cbchip.ready { border-color:#e8c970; animation:pulse 1.2s ease-in-out infinite; } .cbchip.foe.ready { border-color:#ff6b5a; }
+  @keyframes pulse { 50% { box-shadow:inset 0 0 6px rgba(0,0,0,.7),0 0 10px 2px rgba(232,201,112,.7); } }
+  .cbi { display:flex; flex-direction:column; gap:3px; min-width:84px; }
+  .cbbar { display:block; height:5px; border-radius:3px; background:rgba(0,0,0,.55); overflow:hidden; } .cbbar i { display:block; height:100%; background:linear-gradient(#e8c970,#b8955a); }
+  .cbchip.foe .cbbar i { background:linear-gradient(#ff8a7a,#c24a3a); } .cbchip small { font-size:11px; line-height:1; white-space:nowrap; text-align:left; }
+  #dip { z-index:6; position:fixed; inset:0; align-items:center; justify-content:center; background:rgba(5,10,16,.66); }
+  .dipcard { position:relative; width:min(440px,96vw); max-height:92vh; overflow:auto; padding:14px 14px 10px; border-radius:6px; font-family:var(--serif);
+    background:linear-gradient(#202327,#181A1D); border:2px solid #8C6D3F; box-shadow:inset 0 0 8px rgba(0,0,0,.7),0 8px 30px rgba(0,0,0,.7); }
+  .dipcard .x { position:absolute; right:8px; top:8px; width:30px; height:30px; padding:0; border-radius:50%; background:rgba(0,0,0,.4); font-size:14px; }
+  .dh { display:flex; gap:12px; align-items:center; margin-bottom:8px; } .dn { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .dipcard select { font:inherit; font-size:15px; color:#d9cfb8; background:#101214; border:1px solid #8C6D3F; border-radius:4px; padding:5px 6px; max-width:100%; }
+  .dst { font-size:13px; color:#c9b98f; } .dst.s-war { color:#ff8a7a; } .dst.s-alliance { color:#8fe08f; } .dst.s-truce { color:#9cc9ff; } .dst.s-vassal { color:#e8c970; }
+  .dstats { display:flex; flex-direction:column; gap:2px; font-size:12px; color:#a39a84; margin-bottom:8px; }
+  .rel { margin-bottom:10px; } .rbar { position:relative; height:10px; border-radius:5px; background:linear-gradient(90deg,#8a2b24,#4a4a44 50%,#2f7a3a); border:1px solid #0c0d0f; }
+  .rbar .mid { position:absolute; left:50%; top:-2px; bottom:-2px; width:2px; background:#d9cfb8; opacity:.6; }
+  .rbar .pt { position:absolute; top:-4px; width:6px; height:18px; margin-left:-3px; border-radius:2px; background:#e8c970; border:1px solid #0c0d0f; transition:left .25s; }
+  .rv { display:flex; justify-content:space-between; font-size:11px; color:#a39a84; margin-top:3px; } .rv b { color:#e8c970; font-size:13px; }
+  .acts { display:flex; flex-direction:column; gap:6px; }
+  .act { display:flex; align-items:center; gap:8px; padding:7px 8px; border:1px solid rgba(140,109,63,.55); border-radius:4px; background:rgba(0,0,0,.25); }
+  .act .at { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; } .act .at b { font-size:14px; color:#e6dcc0; } .act .at small { font-size:11px; color:#a39a84; line-height:1.25; }
+  .act .pc { flex:none; min-width:40px; text-align:right; font-weight:800; font-size:13px; color:#e8c970; } .act .pc.hi { color:#8fe08f; } .act .pc.lo { color:#ff8a7a; }
+  .act button { flex:none; padding:9px 12px; border-radius:4px; font-family:var(--serif); font-weight:700; font-size:13px; background:linear-gradient(#a8844c,#6e522b); color:#14100a; }
+  .act button:disabled { background:#3a3d3f; color:#7d7a6e; opacity:1; }
 </style>
 </head>
 <body>
@@ -192,6 +220,8 @@
   </div>
 </section>
 
+<div id="cbs"></div>
+<section id="dip" class="ui"></section>
 <div id="toast"></div>
 <script type="module" src="main.js"></script>
 </body>

@@ -32,7 +32,7 @@ export const count = s => (s.hp > 0 ? Math.max(1, Math.ceil(s.hp / TYPES[s.type]
 const SPEED_K = 1.5;   // карта большая: отряды идут быстрее, чем в тестовом бою
 
 export function createWorld() {
-  return { squads: [], nextSquad: 1, caps: [], treeBoxes: [] };
+  return { squads: [], nextSquad: 1, caps: [], treeBoxes: [], hostile: null, onLost: null };   // hostile(a, b): воюют ли страны (diplomacy.js)
 }
 
 // ---------- стройка ----------
@@ -238,12 +238,13 @@ const reachOf = s => Math.max(36, Math.min(TYPES[s.type].range * 0.8, 110));
 // Один шаг мира: движение, бой. Возвращает id погибших отрядов.
 export function stepWorld(map, W, dt) {
   const sq = W.squads, nav = map.nav;
+  const hostile = W.hostile || ((a, b) => a !== b);
   for (const s of sq) s.pend = 0;
   for (const s of sq) {
     const T = TYPES[s.type];
     let best = null, bd = Infinity;
     for (const e of sq) {
-      if (e.owner === s.owner) continue;
+      if (!hostile(s.owner, e.owner)) continue;
       const d = Math.hypot(e.x - s.x, e.y - s.y);
       if (d < bd) { bd = d; best = e; }
     }
@@ -275,7 +276,7 @@ export function stepWorld(map, W, dt) {
   }
   const dead = [];
   for (const s of sq) { s.hp -= s.pend; if (s.hp <= 0) dead.push(s.id); }
-  if (dead.length) W.squads = sq.filter(s => s.hp > 0);
+  if (dead.length) { if (W.onLost) for (const s of sq) if (s.hp <= 0) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0); }
   return dead;
 }
 
@@ -328,10 +329,10 @@ export function botDay(map, st, econs, W, owner, rand, day) {
     if (opts.length) hireSquad(map, econs, W, owner, rand() < 0.55 ? opts[0] : opts[Math.floor(rand() * opts.length)]);
   }
   const idle = W.squads.filter(s => s.owner === owner && !s.path && !s.fight);
-  if (day >= 14 && idle.length >= 2 && rand() < 0.16) {
+  if (day >= 14 && idle.length >= 2 && rand() < 0.25) {
     const me = W.caps[owner];
     let best = -1, bd = Infinity;
-    W.caps.forEach((c, i) => { const d = Math.hypot(c.x - me.x, c.y - me.y); if (i !== owner && d < bd) { bd = d; best = i; } });
+    W.caps.forEach((c, i) => { const d = Math.hypot(c.x - me.x, c.y - me.y); if (i !== owner && (!W.hostile || W.hostile(owner, i)) && d < bd) { bd = d; best = i; } });
     if (best >= 0) orderMove(map, W, idle, W.caps[best].x, W.caps[best].y);
   }
 }

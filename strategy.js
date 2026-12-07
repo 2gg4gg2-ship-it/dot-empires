@@ -1,7 +1,8 @@
 // Стратегический слой: страны, столицы, владельцы провинций, время и расширение. Без DOM.
 import { GRID } from './map.js';
+import { createDiplomacy, tick as tickDiplomacy, DAY_SEC } from './diplomacy.js';
 
-export const DAY_LENGTH = 2.5;        // реальных секунд на игровой день при скорости 1
+export const DAY_LENGTH = DAY_SEC;    // реальных секунд на игровой день при скорости 1 (5.0)
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
 export const CAPITAL_MIN_DIST = 1500; // столицы не ближе друг к другу
 export const CAPITAL_MAX_DIST = 2400; // пробуем сначала такую дистанцию, затем уменьшаем до минимума
@@ -124,6 +125,7 @@ export function pickCapital(st, point) {
     id, name: NAMES[id], color: COLORS[id], x: p.x, y: p.y, capital: at(p.x, p.y), player: id === 0,
   }));
   assignTerritory(st);
+  st.dip = createDiplomacy(st.countries.length, st.seed);
   st.phase = 'play';
   st.speed = 1;
   return true;
@@ -136,6 +138,7 @@ export function setSpeed(st, speed) {
 export function tick(st, dt, onDay) {
   if (st.phase !== 'play' || st.speed <= 0) return;
   st.acc += dt * st.speed;
+  if (st.dip) tickDiplomacy(st.dip, dt * st.speed);   // таймеры дипломатии: реальное время * скорость
   while (st.acc >= DAY_LENGTH) {
     st.acc -= DAY_LENGTH;
     st.day++;
