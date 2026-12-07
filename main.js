@@ -317,12 +317,13 @@ function renderTools() {
     tools.appendChild(block(placeKind === 'fort' ? 'Крепость · вторая соединится стеной сама' : placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
     if (selW) {                                                                 // выбранная стена: ворота бесплатно в середине
       const open = !!(selW.gate || selW.segs.some(g => g.gate));
-      const gc = el('button', 'tc' + (open ? ' lock' : ''), `${svg('fort')}<span>${open ? 'Ворота есть' : 'Ворота посередине'}</span><span class="price">${open ? '—' : 'бесплатно'}</span>`);
+      const gc = el('button', 'tc' + (open ? ' lock' : ''), `${svg('fort')}<span>${open ? 'Ворота есть' : 'Ворота на дороге'}</span><span class="price">${open ? '—' : 'бесплатно'}</span>`);
       gc.onclick = () => {
         if (open) return;
         const r = openGate(map, econs, W, 0, selW);
         if (!r.ok) { toast(r.reason, true); return; }
-        toast(r.path ? 'Ворота открыты: дорога проложена' : 'Ворота открыты, но сеть дорог не дотянулась', !r.path);
+        const ok = !!(r.path || (selW.gate && selW.gate.onRoad));
+        toast(selW.gate && selW.gate.onRoad ? 'Ворота встали на дороге' : ok ? 'Ворота открыты: дорога проложена' : 'Ворота открыты, но сеть дорог не дотянулась', !ok);
         selW = null; resKey = ''; renderTools(); saveGame();
       };
       tools.appendChild(block('Стена · ворота', [gc]));

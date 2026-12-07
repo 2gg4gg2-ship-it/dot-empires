@@ -248,10 +248,15 @@ export function makeSprites() {
 // ---------- оборона 2.5D: процедурные спрайты, запекаются в offscreen-canvas при первом обращении ----------
 export const TOWER_WORLD = 2.6 * ROAD_W;       // радиус «зоны башни» для проверки расстояний (forts.js)
 export const GATE_WORLD = 2.4 * ROAD_W;
-export const GATE_CLEAR = 2 * TOWER_WORLD;     // ворота не ближе этого к башням
-export const TOWER_SIZE = 2.2 * TOWER_WORLD;   // размер спрайта башни на карте, world px (основание внизу по центру)
-export const GATE_SIZE = 3.2 * GATE_WORLD;     // размер спрайта ворот
-export const WALL_H = { 1: 16, 2: 24, 3: 32 }; // высота стены, world px (ось -Y)
+export const FORT_K = 0.42;                                  // общий масштаб укреплений (стены, башни, ворота)
+export const GATE_CLEAR = 2.2 * TOWER_WORLD * FORT_K;        // ворота не ближе этого к башням
+export const TOWER_SIZE = 2.2 * TOWER_WORLD * FORT_K;        // размер спрайта башни на карте, world px (основание внизу по центру)
+export const GATE_SIZE = 3.2 * GATE_WORLD * FORT_K;          // размер спрайта ворот (вдвое меньше столицы)
+export const GATE_GAP = GATE_SIZE * 0.34;                    // полуширина разрыва стены под воротами
+export const WALL_H = { 1: 16 * FORT_K, 2: 24 * FORT_K, 3: 32 * FORT_K }; // высота стены, world px (ось -Y)
+export const TOWER_EXTRA = 14;                               // на 3-м уровне башня выше стены минимум на столько
+// размер спрайта башни: видимая часть спрайта ~0.92 его стороны, на ур. 3 верх башни выше зубцов на TOWER_EXTRA
+export const towerSize = lv => Math.max(TOWER_SIZE, (WALL_H[lv] + (lv === 3 ? TOWER_EXTRA : 8)) / 0.92);
 const BASE_ROW = 122, OUTLINE = '#1a1c20', TAU4 = Math.PI * 2;
 const LV3 = {
   1: { face: '#5c3d28', dark: '#2e1d12', light: '#7a5236', walk: '#6e4a30', roofA: '#8d6240', roofB: '#4e3220' },
@@ -381,18 +386,20 @@ function bakeGate(level) {
   c.strokeStyle = OUTLINE; c.lineWidth = 1.2; c.strokeRect(bl, bt, br - bl, B - bt);
   c.fillStyle = P.walk; c.fillRect(bl - 2, bt - 5, br - bl + 4, 6);
   for (let x = bl - 2; x < br + 2; x += 6) { c.fillStyle = P.light; c.fillRect(x, bt - 10, 4, 5); c.strokeStyle = OUTLINE; c.strokeRect(x, bt - 10, 4, 5); }
-  const ax0 = cx - 9, ax1 = cx + 9, at = 92;
-  c.beginPath(); c.moveTo(ax0, B); c.lineTo(ax0, at); c.arc(cx, at, 9, Math.PI, 0); c.lineTo(ax1, B); c.closePath();
-  c.fillStyle = '#15171a'; c.fill();
-  if (level === 1) {                                                                                                  // деревянные створки открыты
+  const ax0 = cx - 13, ax1 = cx + 13, at = 86, archPath = () => { c.beginPath(); c.moveTo(ax0, B); c.lineTo(ax0, at); c.arc(cx, at, 13, Math.PI, 0); c.lineTo(ax1, B); c.closePath(); };
+  c.save(); c.globalCompositeOperation = 'destination-out'; archPath(); c.fillStyle = '#000'; c.fill(); c.restore();      // сквозной проезд: под аркой видна дорога карты
+  const ig = c.createLinearGradient(0, at - 13, 0, B); ig.addColorStop(0, 'rgba(6,7,9,0.92)'); ig.addColorStop(0.6, 'rgba(6,7,9,0.55)'); ig.addColorStop(1, 'rgba(6,7,9,0.22)');
+  archPath(); c.fillStyle = ig; c.fill();
+  if (level === 1) {                                                                                                  // деревянные створки распахнуты
     c.fillStyle = P.light; c.fillRect(ax0, at, 4, B - at); c.fillRect(ax1 - 4, at, 4, B - at);
-    c.strokeStyle = P.dark; c.lineWidth = 1; for (let x = ax0 + 6; x < ax1 - 5; x += 4) { c.beginPath(); c.moveTo(x, at + 2); c.lineTo(x, B); c.stroke(); }
-  } else {                                                                                                            // опущенная решётка
-    c.strokeStyle = '#3b3b40'; c.lineWidth = 1.4;
-    for (let y = at + 4; y < B - 2; y += 6) { c.beginPath(); c.moveTo(ax0, y); c.lineTo(ax1, y); c.stroke(); }
-    c.strokeStyle = '#8f96a0'; c.lineWidth = 1; c.beginPath(); c.moveTo(ax0, at + 3); c.lineTo(ax1, at + 3); c.stroke();
+    c.strokeStyle = P.dark; c.lineWidth = 1; for (let x = ax0 + 6; x < ax1 - 5; x += 4) { c.beginPath(); c.moveTo(x, at - 6); c.lineTo(x, at + 10); c.stroke(); }
+  } else {                                                                                                            // опущенная решётка сверху
+    c.save(); archPath(); c.clip(); c.strokeStyle = '#3b3b40'; c.lineWidth = 1.4;
+    for (let x = ax0 + 3; x < ax1; x += 4.5) { c.beginPath(); c.moveTo(x, at - 14); c.lineTo(x, at + 16); c.stroke(); }
+    for (let y = at - 6; y < at + 16; y += 6) { c.beginPath(); c.moveTo(ax0, y); c.lineTo(ax1, y); c.stroke(); }
+    c.strokeStyle = '#8f96a0'; c.lineWidth = 1; c.beginPath(); c.moveTo(ax0, at + 16); c.lineTo(ax1, at + 16); c.stroke(); c.restore();
   }
-  c.strokeStyle = OUTLINE; c.lineWidth = 1.2; c.beginPath(); c.moveTo(ax0, B); c.lineTo(ax0, at); c.arc(cx, at, 9, Math.PI, 0); c.lineTo(ax1, B); c.stroke();
+  c.strokeStyle = OUTLINE; c.lineWidth = 1.2; c.beginPath(); c.moveTo(ax0, B); c.lineTo(ax0, at); c.arc(cx, at, 13, Math.PI, 0); c.lineTo(ax1, B); c.stroke();
   if (level === 1) {                                                                                                  // амбарная двускатная крыша
     const rg = c.createLinearGradient(30, 0, 98, 0); rg.addColorStop(0, P.roofA); rg.addColorStop(1, P.roofB);
     c.beginPath(); c.moveTo(cx, 22); c.lineTo(28, bt - 3); c.lineTo(100, bt - 3); c.closePath(); c.fillStyle = rg; c.fill();
@@ -432,11 +439,15 @@ export function drawWallFace(ctx, x0, y0, x1, y1, H, T, level = 2) {
   ctx.lineWidth = 1; ctx.strokeStyle = OUTLINE; ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x0, y0 - H); ctx.lineTo(x1, y1 - H); ctx.lineTo(x1 + ox, y1 - H + oy); ctx.lineTo(x0 + ox, y0 - H + oy); ctx.closePath();
   ctx.fillStyle = P.walk; ctx.fill(); ctx.stroke();                                                            // верхняя площадка
-  const q = Math.max(1.5, T * 0.7), step = Math.max(2.5, q * 1.9);
-  for (let d = 0; d <= L; d += step) {
-    const px = x0 + ux * d + ox, py = y0 - H + uy * d + oy;
-    if (level === 1) { ctx.beginPath(); ctx.moveTo(px - q * 0.6, py); ctx.lineTo(px, py - q * 1.5); ctx.lineTo(px + q * 0.6, py); ctx.closePath(); ctx.fillStyle = P.light; ctx.fill(); ctx.stroke(); }
-    else { ctx.fillStyle = P.light; ctx.fillRect(px - q / 2, py - q, q, q); ctx.strokeRect(px - q / 2, py - q, q, q); }
+  // зубцы и колья: равный шаг вдоль вектора стены, основание лежит на верхнем крае, высота отсчитывается строго вверх по экрану
+  const bw = Math.max(1.6, T * 0.8), ch = Math.max(1.6, T * (level === 1 ? 1.5 : 1.0));
+  const cnt = Math.max(1, Math.round(L / (bw * 1.9))), st = L / cnt;
+  for (let k = 0; k < cnt; k++) {
+    const d = st * k + (st - bw) / 2, ax = x0 + ux * d + ox, ay = y0 - H + uy * d + oy, bx = ax + ux * bw, by = ay + uy * bw;
+    ctx.beginPath();
+    if (level === 1) { ctx.moveTo(ax, ay); ctx.lineTo((ax + bx) / 2, (ay + by) / 2 - ch); ctx.lineTo(bx, by); }
+    else { ctx.moveTo(ax, ay); ctx.lineTo(ax, ay - ch); ctx.lineTo(bx, by - ch); ctx.lineTo(bx, by); }
+    ctx.closePath(); ctx.fillStyle = P.light; ctx.fill(); ctx.stroke();
   }
   ctx.restore();
 }

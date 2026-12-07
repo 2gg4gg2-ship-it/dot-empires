@@ -4,7 +4,7 @@
 // Плитка = текстура 1024x1024 (запечённые земля, море и деревья); 2D-холст плитки живёт только на время запекания.
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
 import { borderWidth } from './overlay.js';
-import { drawWallFace, drawTower25, drawGate25, drawFlag, WALL_H, GATE_CLEAR, TOWER_SIZE, GATE_SIZE } from './sprites.js';
+import { drawWallFace, drawTower25, drawGate25, drawFlag, WALL_H, GATE_CLEAR, GATE_SIZE, GATE_GAP, FORT_K, towerSize } from './sprites.js';
 import { ROAD_W } from './scale.js';
 
 export const LOD_ZOOM = 0.45;     // ниже: только общий вид, границы, столицы и подписи
@@ -524,50 +524,58 @@ function gateSpot(w) {
 export function drawWalls(ctx, cam, dpr, econs, t) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const sc = cam.scale, S = (x, y) => [(x - cam.x) * sc + cam.viewW / 2, (y - cam.y) * sc + cam.viewH / 2];
-  const full = sc >= 0.35, shadows = [], ents = [];
+  const full = sc >= 0.35, shadows = [], spans = [], tops = [];
+  // вырезает из пролёта [a, b] разрыв под воротами [g0, g1]
+  const cut = (a, b, g0, g1) => { if (b <= g0 || a >= g1) return [[a, b]]; const o = []; if (a < g0) o.push([a, g0]); if (b > g1) o.push([g1, b]); return o; };
   for (const e of econs) for (const w of e.walls || []) {
-    const [ax, ay] = S(w.ax, w.ay), [bx, by] = S(w.bx, w.by), m = 40 * sc;
+    const [ax, ay] = S(w.ax, w.ay), [bx, by] = S(w.bx, w.by), m = 60 * sc;
     if (Math.max(ax, bx) < -m || Math.min(ax, bx) > cam.viewW + m || Math.max(ay, by) < -m || Math.min(ay, by) > cam.viewH + m) continue;
-    const lv = w.level || 2, H = WALL_H[lv] * sc, T = Math.max(2.5, 0.7 * ROAD_W * sc);
-    // тени на земле: один проход под всеми фасадами, падают вправо-вниз
-    for (let i = 0; i < w.segs.length; i++) {
+    const lv = w.level || 2, H = WALL_H[lv] * sc, T = Math.max(1.6, 0.7 * ROAD_W * FORT_K * sc), L = w.len || 1;
+    const n = w.segs.length, gate = gateSpot(w), P = d => [w.ax + (w.bx - w.ax) * d / L, w.ay + (w.by - w.ay) * d / L];
+    // слой 1: только пролёты стен, с разрывом под воротами; тени на земле падают вправо-вниз
+    for (let i = 0; i < n; i++) {
       if (w.segs[i].hp <= 0) continue;
-      const q = wseg(w, i), [x0, y0] = S(q[0], q[1]), [x1, y1] = S(q[2], q[3]);
-      shadows.push([x0, y0, x1, y1]);
-      ents.push({ y: Math.max(y0, y1), draw: () => drawWallFace(ctx, x0, y0, x1, y1, H, T, lv) });
+      const pieces = gate ? cut(i / n * L, (i + 1) / n * L, gate.d - GATE_GAP, gate.d + GATE_GAP) : [[i / n * L, (i + 1) / n * L]];
+      for (const [a, b] of pieces) {
+        if (b - a < 0.5) continue;
+        const [x0, y0] = S(...P(a)), [x1, y1] = S(...P(b));
+        shadows.push([x0, y0, x1, y1]);
+        spans.push({ y: Math.max(y0, y1), draw: () => drawWallFace(ctx, x0, y0, x1, y1, H, T, lv) });
+      }
     }
     if (!full) continue;
-    const n = w.segs.length, gate = gateSpot(w);
-    const tower = (x, y) => {
-      const [px, py] = S(x, y), size = TOWER_SIZE * sc;
-      ents.push({ y: py + 0.5, draw: () => { drawTower25(ctx, px, py, size, lv); if (lv === 3) drawFlag(ctx, px, py - size * 0.2, size, t); } });
+    // слой 2: башни и надвратная башня поверх стыков; башня вынесена вперёд от плоскости стены (вниз по экрану)
+    const size = towerSize(lv) * sc, fwd = T * 0.5;
+    const tower = d => {
+      if (w.segs[Math.min(n - 1, Math.floor(d / L * n))].hp <= 0 && d > 0 && d < L) return;
+      const [px, py0] = S(...P(d)), py = py0 + fwd;
+      tops.push({ y: py, draw: () => { drawTower25(ctx, px, py, size, lv); if (lv === 3) drawFlag(ctx, px, py - size * 0.2, size, t); } });
     };
-    if (w.segs[0].hp > 0) tower(w.ax, w.ay);
-    if (w.segs[n - 1].hp > 0) tower(w.bx, w.by);
-    for (let d = WALL.tower; d < w.len - 20; d += WALL.tower) {
-      if (gate && Math.abs(d - gate.d) < GATE_CLEAR) continue;     // рядом с воротами башни не ставим
-      const i = Math.min(n - 1, Math.floor(d / w.len * n));
-      if (w.segs[i].hp > 0) tower(w.ax + (w.bx - w.ax) * d / w.len, w.ay + (w.by - w.ay) * d / w.len);
+    if (w.segs[0].hp > 0) tower(0);
+    if (w.segs[n - 1].hp > 0) tower(L);
+    for (let d = WALL.tower; d < L - 20; d += WALL.tower) {
+      if (gate && Math.abs(d - gate.d) < GATE_CLEAR) continue;      // рядом с воротами башни не ставим
+      tower(d);
     }
     if (gate) {
-      const [px, py] = S(gate.x, gate.y), size = GATE_SIZE * sc;
-      ents.push({ y: py + 0.6, draw: () => drawGate25(ctx, px, py, size, lv) });
+      const [px, py0] = S(gate.x, gate.y), py = py0 + fwd, gs = GATE_SIZE * sc;
+      tops.push({ y: py + 0.5, draw: () => drawGate25(ctx, px, py, gs, lv) });
     }
   }
   ctx.save();
   for (const [x0, y0, x1, y1] of shadows) {
-    ctx.beginPath(); ctx.moveTo(x0 + 4 * sc, y0 + 5 * sc); ctx.lineTo(x1 + 4 * sc, y1 + 5 * sc);
-    ctx.lineWidth = Math.max(3, 0.7 * ROAD_W * sc * 1.6); ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineCap = 'butt'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0 + 4 * sc * FORT_K * 2, y0 + 5 * sc * FORT_K * 2); ctx.lineTo(x1 + 4 * sc * FORT_K * 2, y1 + 5 * sc * FORT_K * 2);
+    ctx.lineWidth = Math.max(2, 0.7 * ROAD_W * FORT_K * sc * 1.6); ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineCap = 'butt'; ctx.stroke();
   }
   ctx.restore();
-  ents.sort((a, b) => a.y - b.y);                                  // Y-сортировка: дальние объекты первыми, ближние перекрывают
-  for (const e of ents) e.draw();
+  spans.sort((a, b) => a.y - b.y); for (const e of spans) e.draw();   // сначала все пролёты
+  tops.sort((a, b) => a.y - b.y); for (const e of tops) e.draw();     // затем башни и ворота: они закрывают стыки
   // руины пробитых сегментов
   ctx.fillStyle = 'rgba(120,115,105,0.8)';
   for (const e of econs) for (const w of e.walls || []) w.segs.forEach((g, i) => {
     if (g.hp > 0) return;
     const q = wseg(w, i), [x0, y0] = S(q[0], q[1]), [x1, y1] = S(q[2], q[3]);
-    for (let k = 0; k < 4; k++) { const u = (k + 0.5) / 4; ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + (k % 2 ? 2 : -2) * sc, 2.2 * sc + 0.6, 0, 6.2832); ctx.fill(); }
+    for (let k = 0; k < 4; k++) { const u = (k + 0.5) / 4; ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + (k % 2 ? 1 : -1) * sc, 1.2 * sc + 0.5, 0, 6.2832); ctx.fill(); }
   });
 }
 const WALL = { tower: 90 };

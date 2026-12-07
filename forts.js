@@ -244,28 +244,51 @@ function stubRoad(map, w, gx, gy, E = null) {
   }
   return null;
 }
+// Точка пересечения оси стены с дорогой: ворота ставятся строго там, чтобы дорога шла под центральной аркой
+function roadCrossing(map, w, clear) {
+  const L = w.len, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, wx0 = Math.min(w.ax, w.bx) - 20, wx1 = Math.max(w.ax, w.bx) + 20, wy0 = Math.min(w.ay, w.by) - 20, wy1 = Math.max(w.ay, w.by) + 20;
+  let best = null;
+  for (const r of [...(map.terrain.roads || []), ...(map.terrain.paths || [])]) {
+    const p = r.pts, bb = r.bb;
+    if (!p || (bb && (bb[2] < wx0 || bb[0] > wx1 || bb[3] < wy0 || bb[1] > wy1))) continue;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const ax = p[i][0], ay = p[i][1], d1x = p[i + 1][0] - ax, d1y = p[i + 1][1] - ay, d2x = w.bx - w.ax, d2y = w.by - w.ay;
+      const den = d1x * d2y - d1y * d2x;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = w.ax - ax, qy = w.ay - ay, t = (qx * d2y - qy * d2x) / den, u = (qx * d1y - qy * d1x) / den;
+      if (t < 0 || t > 1 || u <= 0 || u >= 1) continue;
+      const d = u * L;
+      if (!clear(d)) continue;
+      const score = Math.abs(d - L / 2);
+      if (!best || score < best.score) best = { d, score, G: [ax + d1x * t, ay + d1y * t], dir: [d1x, d1y] };
+    }
+  }
+  return best;
+}
 export function openGate(map, econs, W, owner, w) {
   if (w.owner !== owner) return { ok: false, reason: 'Это не ваша стена' };
   if (w.gate || w.segs.some(g => g.gate)) return { ok: false, reason: 'Ворота уже есть' };
   const L = w.len, n = w.segs.length, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L;
-  // башни на концах и каждые 90 px: ворота не ближе GATE_CLEAR к ним; если середина занята — сдвигаем к ближайшему свободному месту
+  // башни на концах и каждые 90 px: ворота не ближе GATE_CLEAR к ним
   const towers = [0, L];
   for (let t = WALL.tower; t < L - 20; t += WALL.tower) towers.push(t);
   const clear = t => towers.every(q => Math.abs(q - t) >= GATE_CLEAR);
-  let d = null;
-  for (let off = 0; off <= L / 2 && d === null; off += 2) {
+  const hit = roadCrossing(map, w, clear);                         // 1) строго в точке пересечения стены с дорогой
+  let d = hit ? hit.d : null;
+  for (let off = 0; off <= L / 2 && d === null; off += 2) {         // 2) иначе ближайшее к середине свободное место
     for (const sg of [1, -1]) { const c = L / 2 + sg * off; if (c > 0 && c < L && clear(c)) { d = c; break; } }
   }
   if (d === null) return { ok: false, reason: 'Здесь не поставить ворота: башни слишком близко' };
-  const G = [w.ax + ux * d, w.ay + uy * d], nx = -uy, ny = ux, EXT = 1.05 * ROAD_W + 4;
-  let E = null;                                                   // выход строго перпендикулярно стене, в проходимую сторону
-  for (const sg of [1, -1]) {
+  const G = hit ? hit.G : [w.ax + ux * d, w.ay + uy * d], nx = -uy, ny = ux, EXT = 1.05 * ROAD_W + 4;
+  let E = null;
+  if (!hit) for (const sg of [1, -1]) {                             // выход строго перпендикулярно стене, в проходимую сторону
     const ex = G[0] + nx * sg * EXT, ey = G[1] + ny * sg * EXT;
     if (map.nav.pass[map.nav.cellOf(ex, ey)]) { E = [ex, ey]; break; }
   }
   const gi = Math.min(n - 1, Math.floor(d / L * n));
   w.segs[gi].gate = true; w.segs[gi].max = WALL.gateHp; w.segs[gi].hp = WALL.gateHp;
-  w.gate = { d, G, E };
+  w.gate = { d, G, E, onRoad: !!hit };
+  if (hit) return { ok: true, path: null, G, E: null };             // дорога уже проходит под аркой
   const path = (E && gateRoad(map, econs, W, E[0], E[1], [G, E])) || stubRoad(map, w, G[0], G[1], E);
   return { ok: true, path, G, E };
 }
