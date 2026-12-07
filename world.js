@@ -2,6 +2,7 @@
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
 import { WORLD_W, WORLD_H } from './map.js';
 import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
+import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING, START_BUILDINGS } from './scale.js';
 import { dropBank } from './water.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
@@ -9,14 +10,14 @@ import {
 } from './economy.js';
 
 const TAU = Math.PI * 2;
-export const BUILD_SPACING = 13;     // минимальное расстояние между зданиями
-export const CAPITAL_CLEAR = 26;     // и до замка столицы
-export const WATER_CLEAR = 22;       // отступ от реки, озера и моря
+export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
+export const CAPITAL_CLEAR = 110;             // и до замка столицы: частокол 61 + площадка 26 + запас
+export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
 export const ROAD_CLEAR = BUILD_ZONE; // тракт не заходит в круг постройки
-export const PATH_CLEAR = 10;        // новое здание не встаёт поверх чужой тропинки
-export const BOT_SPACING = 15;       // бот ставит свои здания не ближе друг к другу
-export const BOT_RING = [35, 85];    // кольцо деревни вокруг замка
-export const BOT_MAX_BUILDINGS = 7;  // и не больше стольких зданий на страну
+export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
+export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
+export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
+export const BOT_MAX_BUILDINGS = 9;  // и не больше стольких зданий на страну
 const BOT_BUILD_EVERY = [6, 8];      // бот строит не чаще раза в 6–8 игровых дней
 
 // n — точек в отряде, hp — прочность одной точки, dps — урон точки в секунду, dot — радиус точки
@@ -64,7 +65,7 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
   for (const c of W.caps) {
     if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к столице' };
-    if (Math.abs(x - c.x) < 14 && y > c.y && y < c.y + 38) return { ok: false, reason: 'Здесь выход из замка' };   // мост и прямой участок дороги
+    if (Math.abs(x - c.x) < 45 && y > c.y && y < c.y + 150) return { ok: false, reason: 'Здесь выход из замка' };   // мост и прямой участок дороги
   }
   for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
   return { ok: true };
@@ -72,11 +73,11 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
 
 // Под фундаментом убираем деревья и кладём утоптанную землю (брёвна и камни закрываются пятном)
 function clearGround(map, W, x, y) {
-  const box = [x - 20, y - 20, x + 20, y + 20];
-  map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < 10 + (t.r || 4) * 0.5);
+  const box = [x - 20 * K3, y - 20 * K3, x + 20 * K3, y + 20 * K3];
+  map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < 10 * K3 + (t.r || 4) * 0.5);
   W.treeBoxes.push(box);
-  map.paint([x - 12, y - 12, x + 12, y + 12], c => {
-    c.save(); c.translate(x, y); c.scale(0.2, 0.2);
+  map.paint([x - 12 * K3, y - 12 * K3, x + 12 * K3, y + 12 * K3], c => {
+    c.save(); c.translate(x, y); c.scale(BUILDING_SCALE, BUILDING_SCALE);
     const g = c.createRadialGradient(0, 0, 8, 0, 0, 54);
     g.addColorStop(0, 'rgba(150,122,74,0.96)');
     g.addColorStop(0.62, 'rgba(136,114,66,0.86)');
@@ -100,18 +101,48 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
   const econ = econs[owner], cost = buildCost(econ, kind);
   if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
   const b = addBuilding(econ, kind, x, y);
+  settle(map, econs, W, b);
+  return { ok: true, b };
+}
+
+// площадка, тропинка к ближайшей дороге и вырубка вокруг только что поставленного здания
+function settle(map, econs, W, b) {
+  const { x, y } = b;
   clearGround(map, W, x, y);
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
   const path = planBranch(map.terrain, [x, y], W.caps.map(c => [c.x, c.y]), others, map.geo);
   if (path) {
     map.terrain.paths.push(path);
-    const box = [path.bb[0] - TREE_GAP, path.bb[1] - TREE_GAP, path.bb[2] + TREE_GAP, path.bb[3] + TREE_GAP];   // тропинка не прячется под кронами
-    map.cutTrees(box, q => path.pts.some(p => Math.hypot(p[0] - q.x, p[1] - q.y) < TREE_GAP));
+    map.cutAlong(path.pts, TREE_GAP);                                                  // тропинка не прячется под кронами
     W.treeBoxes.push([path.bb[0] - 20, path.bb[1] - 20, path.bb[2] + 20, path.bb[3] + 20]);
     map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
     dropBank(map, [path], 2.5);
   }
-  return { ok: true, b };
+}
+
+// Стартовая деревня: 4–5 построек (мельница, лесопилка, рынок, казарма, кузница) в кольце 140–290 px вокруг замка,
+// равномерно по сектору. Бесплатно; все проверки placeCheck (вода 55, дороги, соседи 70) соблюдаются.
+export function spawnVillage(map, st, econs, W, owner, rand) {
+  const econ = econs[owner], cap = W.caps[owner], kinds = ['farm', 'sawmill', 'market', 'barracks', 'forge'];
+  const want = START_BUILDINGS[0] + (rand() < 0.5 ? 0 : START_BUILDINGS[1] - START_BUILDINGS[0]);
+  const base = rand() * TAU, placed = [];
+  for (let k = 0; k < want; k++) {
+    let spot = null;
+    for (let t = 0; t < 400 && !spot; t++) {
+      const a = t < 200 ? base + (k + (rand() - 0.5) * 0.7) * TAU / want : rand() * TAU;
+      const r = BUILD_RING[0] + rand() * (BUILD_RING[1] - BUILD_RING[0]);
+      const x = cap.x + Math.cos(a) * r, y = cap.y + Math.sin(a) * r;
+      if (placed.some(p => Math.hypot(p[0] - x, p[1] - y) < BUILD_SPACING)) continue;
+      if (placeCheck(map, st, econs, W, owner, x, y).ok) spot = [x, y];
+    }
+    if (!spot) continue;
+    const b = { id: econ.nextId++, owner: econ.id, kind: kinds[k], lv: 1, x: spot[0], y: spot[1], spent: {} };
+    if (b.kind === 'forge') econ.age = Math.max(econ.age, 2);
+    econ.buildings.push(b);
+    placed.push(spot);
+    settle(map, econs, W, b);
+  }
+  return placed.length;
 }
 
 export function allBuildings(econs) { return econs.flatMap(e => e.buildings); }
@@ -121,6 +152,7 @@ export function allBuildings(econs) { return econs.flatMap(e => e.buildings); }
 function findPath(nav, x0, y0, x1, y1) {
   const n = nav.n, C = WORLD_W / n, N = n * n;
   const okc = q => nav.pass[q] && (!nav.river[q] || nav.road[q]);
+  const noCut = (x, y, a, b) => a && b && !(okc(y * n + x + a) && okc((y + b) * n + x));   // по диагонали мимо реки не проскочить
   const cellAt = (x, y) => Math.min(n - 1, Math.max(0, (y / C) | 0)) * n + Math.min(n - 1, Math.max(0, (x / C) | 0));
   const snap = c => {                       // ближайшая проходимая клетка (кольцами)
     if (okc(c)) return c;
@@ -171,7 +203,7 @@ function findPath(nav, x0, y0, x1, y1) {
       const i = x + a, j = y + b;
       if ((!a && !b) || i < 0 || j < 0 || i >= n || j >= n) continue;
       const q = j * n + i;
-      if (!okc(q)) continue;
+      if (!okc(q) || noCut(x, y, a, b)) continue;
       const v = g[c] + Math.hypot(a, b) * (nav.road[q] ? 0.55 : 1);
       if (v < g[q]) { g[q] = v; prev[q] = c; push([v + Math.hypot(i - tx, j - ty) * 0.55, q]); }
     }
@@ -209,9 +241,9 @@ export function hireSquad(map, econs, W, owner, type, hubId = 0) {
   const hub = hubs.find(b => b.id === hubId) || hubs.sort((a, b) => Math.hypot(a.x - cap.x, a.y - cap.y) - Math.hypot(b.x - cap.x, b.y - cap.y))[0];
   pay(econ, T.cost);
   const nav = map.nav, seed = W.nextSquad * 97;
-  let x = hub.x, y = hub.y + 12;
+  let x = hub.x, y = hub.y + 12 * K3;
   for (let k = 0; k < 16; k++) {
-    const a = seed + k * 2.4, r = 12 + (k % 4) * 3;
+    const a = seed + k * 2.4, r = (12 + (k % 4) * 3) * K3;
     const px = hub.x + Math.cos(a) * r, py = hub.y + Math.sin(a) * r;
     if (passableAt(nav, px, py)) { x = px; y = py; break; }
   }

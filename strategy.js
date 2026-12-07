@@ -1,13 +1,13 @@
 // Стратегический слой: страны, столицы, владельцы провинций, время и расширение. Без DOM.
-import { GRID } from './map.js';
+import { GRID, WORLD_W } from './map.js';
 
 export const DAY_LENGTH = 2.5;        // реальных секунд на игровой день при скорости 1
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
-export const CAPITAL_MIN_DIST = 1500; // столицы не ближе друг к другу
-export const CAPITAL_MAX_DIST = 2400; // пробуем сначала такую дистанцию, затем уменьшаем до минимума
-export const CLAIM_RADIUS = 330;      // стартовые владения вокруг столицы
-export const MIN_BOTS = 9;            // вместе с игроком 10–14 государств
-export const MAX_BOTS = 13;
+export const CAPITAL_MIN_DIST = 900;  // столицы не ближе друг к другу
+export const CAPITAL_MAX_DIST = 1350; // пробуем сначала такую дистанцию, затем уменьшаем до минимума
+export const CLAIM_RADIUS = 260;      // стартовые владения вокруг столицы
+export const MIN_BOTS = 7;            // вместе с игроком 8–10 государств
+export const MAX_BOTS = 9;
 
 export const NAMES = ['Велдания', 'Тарсия', 'Кардония', 'Орвения', 'Лиссар', 'Макрена',
   'Дравия', 'Сельмор', 'Ирвинд', 'Гальтен', 'Ордана', 'Ферания', 'Нордрин', 'Азмирия'];
@@ -64,9 +64,9 @@ const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // Столицы ботов: случайные точки пригодной суши (любой материк и обитаемый остров). Начинаем с дистанции
 // CAPITAL_MAX_DIST и уменьшаем до CAPITAL_MIN_DIST, пока не наберётся нужное число; берём лучший набор.
 export function placeBots(st, first, want) {
-  const span = Math.sqrt(st.provinces.length) * 128;
+  const span = WORLD_W;
   let best = [first];
-  for (let R = CAPITAL_MAX_DIST; R >= CAPITAL_MIN_DIST && best.length <= want; R -= 100) {
+  for (let R = CAPITAL_MAX_DIST; R >= CAPITAL_MIN_DIST && best.length <= want; R -= 50) {
     for (let attempt = 0; attempt < 6 && best.length <= want; attempt++) {
       const list = [first];
       for (let t = 0; t < 6000 && list.length <= want; t++) {

@@ -1,13 +1,13 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
-// Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js';
+// Мир 5000x5000: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
+import { generateMap, foundRoads, WORLD_W, WORLD_H, tilePxFor } from './map.js';
 import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS } from './strategy.js';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepDay, zoneOutput, zoneUpkeep, buildCost, canPay, armyCap,
   barracksLevel, levelCap, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, CASTLE_MAX, CASTLE,
 } from './economy.js';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count } from './world.js';
+import { createWorld, spawnVillage, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count } from './world.js';
 import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './worldview.js';
 import { drawCastles, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
@@ -45,7 +45,7 @@ const STEP = 0.1;   // шаг мира в секундах игровой дат
 // пикселей плитки на единицу мира: 2 (текстура 1024) или 1 (512) на слабых телефонах; степень двойки обязательна для мипов
 const CHUNK_RES = (navigator.deviceMemory || 8) <= 4 ? 1 : 2;
 let renderer = null;
-try { renderer = createRenderer(canvas, WORLD_W, WORLD_H, CHUNK_SPAN * CHUNK_RES, CHUNK_RES >= 2 ? 2048 : 1024); } catch (err) { $('btnNew').disabled = true; }
+try { renderer = createRenderer(canvas, WORLD_W, WORLD_H, tilePxFor(CHUNK_RES), CHUNK_RES >= 2 ? 2048 : 1024); } catch (err) { $('btnNew').disabled = true; }
 
 let map = null, st = null, W = null;
 let econs = [];            // экономика каждой страны: индекс = номер страны, 0 — игрок
@@ -188,9 +188,10 @@ $('btnCapital').onclick = () => {
   W.caps = st.countries.map(c => ({ x: c.x, y: c.y }));
   let a = (st.seed * 7919 + 13) >>> 0;
   botRand = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  st.countries.forEach((c, i) => spawnVillage(map, st, econs, W, i, botRand));      // у каждой столицы (и у игрока) сразу 4–5 построек
   renderBar(); renderTools();
   showScreen('play');
-  cam.focus(st.countries[0].x, st.countries[0].y, 2.5);
+  cam.focus(st.countries[0].x, st.countries[0].y, 1.3);
   toast('Столица основана. Открой «Стройка» внизу.');
 };
 
@@ -492,7 +493,7 @@ function onTap(sx, sy) {
 function castleAtScreen(sx, sy) {
   let best = null, bs = 1;
   for (const c of st.countries) {
-    const R = Math.max(22, castleSizePx(cam, econs[c.id].castle) * 0.5);
+    const R = Math.max(30, castleSizePx(cam, econs[c.id].castle) * 0.55);    // палец: не меньше 30 px и весь увеличенный замок
     const px = (c.x - cam.x) * cam.scale + cam.viewW / 2, py = (c.y - cam.y) * cam.scale + cam.viewH / 2;
     const score = Math.hypot(px - sx, py - sy) / R;
     if (score < bs) { bs = score; best = c; }
@@ -547,7 +548,7 @@ function frame(now) {
   }
   if (W) W.treeBoxes = [];                                // вырубки уже пометили плитки грязными (map.cutTrees)
   if (map && renderer && (screen === 'pick' || screen === 'play')) streamTiles(now);
-  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam);
+  if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
   if (waterFx && (screen === 'pick' || screen === 'play')) waterFx.draw(fxc, cam, dpr, now / 1000);
@@ -592,3 +593,8 @@ function panByKeys(dt) {
   cam.pan(-dx * sp, -dy * sp);
 }
 fx.addEventListener('contextmenu', e => e.preventDefault());
+
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__game = { cam, get map() { return map; }, get st() { return st; }, get econs() { return econs; }, get W() { return W; }, renderer: () => renderer,
+    found(x, y) { selected = { x, y }; $('btnCapital').disabled = false; $('btnCapital').click(); } };
+}

@@ -1,4 +1,4 @@
-// Вода (море — в land.js и шейдере): реки от леса до устья, озёра с неровным берегом.
+// Вода (море — в terrain.js и шейдере): реки от леса до устья, озёра с неровным берегом.
 // Геометрия считается один раз для seed. Русла и озёра прорубают просеку: деревья, брёвна и пни у воды
 // убирает карта (см. map.js), поэтому река не упирается в лес и не обрывается посреди суши.
 // Отрисовка идёт в два холста:
@@ -6,6 +6,7 @@
 //  — маска воды (белым), по которой шейдер не красит воду цветом стран.
 // Всё рисуется в мировых координатах (0..W, 0..H).
 
+import { chamfer } from './terrain.js';
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
 // палитра воды — как во рвах замков
@@ -13,14 +14,20 @@ export const WATER = { base: '#1d4e5f', deep: '#143846', shallow: '#2d6a78' };
 const WET = 'rgba(58,48,32,0.55)';       // влажная земля у кромки
 const MUD = '#4a3f2c';
 const FOAM = 'rgba(182,212,208,0.55)';   // тонкая линия прибоя
-const THICK = 1.3 * 1.4;    // реки на 40% толще (к прежним 30%): вся длина, от истока к устью расширение сохраняется
+const THICK = 1.3 * 1.4 * 1.8;    // полуширина русла: от ~2 ед. у истока до ~16 у устья
 
-export function makeWater({ W, H, rand, noise, forestAt, land }) {
+export const RIVER_K = 1.8;                       // реки в 1.8 раза шире прежних: рядом с дорогой 6 px они не выглядят ручьями
+const WN = 1024;                                  // растр расстояний до воды: клетка 8 ед.
 
-  const isSea = (x, y) => land.dist(x, y) > 0;
-
-  // ---- озёра: неровный берег из шума и мелкой дрожи ----
+// Реки текут от подножия гор к морю: по склону вниз (градиент высоты) и на ближайший берег (градиент расстояния до моря).
+// Озёра: родниковые в предгорьях (из них вытекает часть рек) и отдельные на равнинах.
+export function makeWater({ W, H, rand, noise, T }) {
+  const land = { dist: T.dist };
+  const isSea = (x, y) => T.dist(x, y) > 0;
   const lakes = [], rivers = [];
+  const TAU2 = Math.PI * 2;
+  let field = null;                               // расстояние до ближайшей воды (реки, озёра), ед.; null пока не построено
+
   const makeLake = (cx, cy, r) => {
     const pts = [], ph = rand() * TAU, ph2 = rand() * TAU, N = 64;
     let R = 0;
@@ -48,9 +55,10 @@ export function makeWater({ W, H, rand, noise, forestAt, land }) {
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
     return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
   };
+  const fieldAt = (x, y) => field[Math.min(WN - 1, Math.max(0, (y / 8) | 0)) * WN + Math.min(WN - 1, Math.max(0, (x / 8) | 0))];
 
-  // ---- реки: [точки, полуширины]; ширина растёт от ручья к устью ----
   const inRiver = (x, y) => {
+    if (field && fieldAt(x, y) > 12) return false;
     for (const rv of rivers) {
       const b = rv.bb;
       if (x < b[0] || y < b[1] || x > b[2] || y > b[3]) continue;
@@ -60,127 +68,106 @@ export function makeWater({ W, H, rand, noise, forestAt, land }) {
     }
     return false;
   };
-  const isWater = (x, y) => isSea(x, y) || inRiver(x, y) ||
-    lakes.some(l => Math.hypot(x - l.cx, y - l.cy) <= l.R && inPoly(x, y, l.pts));
-  // есть ли вода ближе r от точки: русла и озёра проверяются по отрезкам берега, море — по линии берега
+  const inLake = (x, y) => lakes.some(l => Math.hypot(x - l.cx, y - l.cy) <= l.R && inPoly(x, y, l.pts));
+  const isWater = (x, y) => isSea(x, y) || inRiver(x, y) || inLake(x, y);
+  // есть ли вода ближе r: море — по линии берега, реки и озёра — по растру расстояний (погрешность до 4 ед.)
   const nearWater = (x, y, r) => {
-    if (isWater(x, y)) return true;
-    for (const rv of rivers) {
-      const b = rv.bb;
-      if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) continue;
-      for (let i = 0; i + 1 < rv.pts.length; i++) {
-        if (segDist(x, y, rv.pts[i], rv.pts[i + 1]) <= (rv.w[i] + rv.w[i + 1]) / 2 + r) return true;
-      }
-    }
-    for (const l of lakes) {
-      if (Math.hypot(x - l.cx, y - l.cy) > l.R + r) continue;
-      for (let i = 0; i < l.pts.length; i++) {
-        if (segDist(x, y, l.pts[i], l.pts[(i + 1) % l.pts.length]) <= r) return true;
-      }
-    }
     if (land.dist(x, y) > -r) return true;
-    return false;
+    return field ? fieldAt(x, y) < r : isWater(x, y);
   };
-
   const nearLake = (x, y, r) => lakes.some(l => Math.hypot(x - l.cx, y - l.cy) <= l.R + r &&
     (inPoly(x, y, l.pts) || l.pts.some((p, i) => segDist(x, y, p, l.pts[(i + 1) % l.pts.length]) <= r)));
 
-  // полуширина: у истока ~1 px (ширина 2 px), у устья ~4.5 px (ширина 9 px)
   const halfWidth = (i, n) => THICK * (0.55 + 4.0 * Math.pow(Math.min(1, i / Math.max(1, n)), 0.8));
-  // иссякающее русло: крепнет от истока, у конца сужается до острия (без устья)
-  const dryWidth = (i, n) => {
-    const t = i / Math.max(1, n);
-    const body = 0.55 + 3.2 * Math.pow(Math.min(1, t / 0.6), 0.8);
-    const tail = Math.min(1, (1 - t) / 0.35);
-    return THICK * (0.3 + (body - 0.3) * Math.pow(tail, 0.7));
-  };
-
-  // течение: курс на цель, плавные извилины и мелкие колебания. Русло идёт до моря, озера, реки или края карты.
-  // budget — длина в px: если русло её выработало раньше, оно иссякает на суше (dry = true)
   const LSTEP = 6;
-  const growRiver = (x0, y0, ang0, budget = Infinity) => {
-    const pts = [[x0, y0]];
-    let x = x0, y = y0, ang = ang0, len = 0;
-    const phase = rand() * TAU, drift = rand() * 300;
-    const target = pickTarget(x, y);
-    for (let i = 1; i < 700; i++) {
-      const want = Math.atan2(target[1] - y, target[0] - x);
-      let da = want - ang;
-      da = Math.atan2(Math.sin(da), Math.cos(da));
-      const nz = noise(x / 150 + drift, y / 150) - 0.5;
-      ang += da * 0.06 + nz * 0.34 + Math.sin(i * 0.42 + phase) * 0.12;
-      x += Math.cos(ang) * LSTEP;
-      y += Math.sin(ang) * LSTEP;
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const grad = (f, x, y, e) => [(f(x + e, y) - f(x - e, y)) / (2 * e), (f(x, y + e) - f(x, y - e)) / (2 * e)];
+  const unit = ([x, y]) => { const l = Math.hypot(x, y); return l > 1e-9 ? [x / l, y / l] : [0, 0]; };
+
+  // русло от (x0, y0): вниз по склону и к берегу; заканчивается в море (устье), в уже существующей реке или озере
+  const growRiver = (x0, y0) => {
+    const pts = [[x0, y0]], phase = rand() * TAU, drift = rand() * 300;
+    let [dx, dy] = unit(grad(T.heightAt, x0, y0, 12)); dx = -dx; dy = -dy;
+    let ang = dx || dy ? Math.atan2(dy, dx) : rand() * TAU, x = x0, y = y0, joined = null;
+    for (let i = 1; i < 2600; i++) {
+      const dh = unit(grad(T.heightAt, x, y, 12)), ds = unit(grad(T.dist, x, y, 12));
+      const sea = Math.min(0.85, 0.42 + i * 0.0006);                        // чем длиннее путь, тем настойчивее к морю
+      const want = Math.atan2(-dh[1] * (1 - sea) + ds[1] * sea, -dh[0] * (1 - sea) + ds[0] * sea);
+      ang += wrap(want - ang) * 0.1 + (noise(x / 170 + drift, y / 170) - 0.5) * 0.3 + Math.sin(i * 0.21 + phase) * 0.06;
+      x += Math.cos(ang) * LSTEP; y += Math.sin(ang) * LSTEP;
       pts.push([x, y]);
-      len += LSTEP;
-      if (x < 0 || y < 0 || x > W || y > H) return { pts, dry: false };   // ушла за край карты
-      if (i * LSTEP > 60 && isWater(x, y)) {                              // впала в море, озеро или реку
-        for (let k = 0, m = isSea(x, y) ? 2 : 0; k < m; k++) {             // морское устье заходит в воду; приток кончается в реке
-          x += Math.cos(ang) * LSTEP;
-          y += Math.sin(ang) * LSTEP;
-          pts.push([x, y]);
-        }
-        return { pts, dry: false };
+      if (x < 0 || y < 0 || x > W || y > H) return { pts, ok: false };
+      if (isSea(x, y)) {
+        for (let k = 0; k < 3; k++) { x += Math.cos(ang) * LSTEP; y += Math.sin(ang) * LSTEP; pts.push([x, y]); }
+        return { pts, ok: true };
       }
-      if (len >= budget) return { pts, dry: true };                       // иссякла на суше
+      if (i > 12 && (inLake(x, y) || inRiver(x, y))) return { pts, ok: true, joined: true };
     }
-    return { pts, dry: true };
-  };
-  // цель: край карты (там море) или уже существующая вода
-  const pickTarget = (x, y) => {
-    const water = [];
-    for (const rv of rivers) for (let k = 0; k < rv.pts.length; k += 6) water.push(rv.pts[k]);
-    for (const l of lakes) water.push([l.cx, l.cy]);
-    if (water.length && rand() < 0.5) {
-      const p = water[(rand() * water.length) | 0];
-      if (Math.hypot(p[0] - x, p[1] - y) > 160) return p;
-    }
-    const e = (rand() * 4) | 0, k = rand() * W;
-    return [[k, -30], [k, H + 30], [-30, k], [W + 30, k]][e];
+    return { pts, ok: false };
   };
 
-  // источник: в лесу или у его края, подальше от другой воды
-  for (let attempt = 0, made = 0; attempt < 2500 && made < 9; attempt++) {
-    const x0 = 150 + rand() * (W - 300), y0 = 150 + rand() * (H - 300);
-    if (forestAt(x0, y0) < 0.3 || isWater(x0, y0) || land.dist(x0, y0) > -90) continue;
-    if (rivers.some(rv => rv.pts.some(p => Math.hypot(p[0] - x0, p[1] - y0) < 110))) continue;
-    if (lakes.some(l => Math.hypot(l.cx - x0, l.cy - y0) < l.r + 90)) continue;
-    // треть рек вытекает из родникового озера
-    let start = [x0, y0], ang = rand() * TAU, src = null;
-    if (rand() < 0.35) {
-      src = makeLake(x0, y0, 20 + rand() * 12);
-      lakes.push(src);
-      start = [x0 + Math.cos(ang) * src.r * 0.4, y0 + Math.sin(ang) * src.r * 0.4];
-    }
-    // примерно 40% рек иссякают на полпути: длина 280–800 px, то есть до середины карты или раньше
-    const budget = rand() < 0.4 ? 280 + rand() * 520 : Infinity;
-    const res = growRiver(start[0], start[1], ang, budget);
-    if (res.pts.length < (res.dry ? 30 : 24)) {
-      if (src) lakes.pop();
-      continue;
-    }
-    const n = res.pts.length;
-    const rv = {
-      pts: res.pts, dry: res.dry,
-      w: res.pts.map((_, i) => (res.dry ? dryWidth(i, n - 1) : halfWidth(i, n - 1))),
-    };
-    const xs = res.pts.map(p => p[0]), ys = res.pts.map(p => p[1]);
-    rv.bb = [Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) + 20, Math.max(...ys) + 20];
-    rivers.push(rv);
-    made++;
+  const finish = rv => {
+    const xs = rv.pts.map(p => p[0]), ys = rv.pts.map(p => p[1]);
+    rv.bb = [Math.min(...xs) - 40, Math.min(...ys) - 40, Math.max(...xs) + 40, Math.max(...ys) + 40];
+    return rv;
+  };
+  const touch = (x, y, r) => rivers.some(rv => x > rv.bb[0] - r && x < rv.bb[2] + r && y > rv.bb[1] - r && y < rv.bb[3] + r &&
+    rv.pts.some((p, k) => k % 3 === 0 && Math.hypot(p[0] - x, p[1] - y) < r));
+
+  // источники: предгорья (h 0.66–0.78), в глубине суши
+  const springs = [];
+  for (let y = 40; y < H - 40; y += 24) for (let x = 40; x < W - 40; x += 24) {
+    const h = T.heightAt(x, y);
+    if (h > 0.66 && h < 0.78 && T.dist(x, y) < -110) springs.push([x, y]);
   }
-
-  // отдельные озёра, куда не попали реки
-  for (let attempt = 0; attempt < 1200 && lakes.length < 9; attempt++) {
-    const r = 26 + rand() * 34;
-    const x = 160 + rand() * (W - 320), y = 160 + rand() * (H - 320);
-    if (isWater(x, y) || land.dist(x, y) > -r - 60) continue;
-    if (lakes.some(l => Math.hypot(l.cx - x, l.cy - y) < l.r + r + 60)) continue;
-    if (rivers.some(rv => rv.pts.some(p => Math.hypot(p[0] - x, p[1] - y) < r + 40))) continue;
+  for (let k = springs.length - 1; k > 0; k--) { const j = (rand() * (k + 1)) | 0; [springs[k], springs[j]] = [springs[j], springs[k]]; }
+  const WANT = 9;
+  for (const [x0, y0] of springs) {
+    if (rivers.length >= WANT) break;
+    if (touch(x0, y0, 260) || lakes.some(l => Math.hypot(l.cx - x0, l.cy - y0) < l.r + 260)) continue;
+    let sx = x0, sy = y0, src = null;
+    if (rand() < 0.3) {                                                     // родниковое озеро; река вытекает из него
+      src = makeLake(x0, y0, 30 + rand() * 20);
+      const a = rand() * TAU;
+      sx = x0 + Math.cos(a) * src.r * 0.5; sy = y0 + Math.sin(a) * src.r * 0.5;
+      lakes.push(src);
+    }
+    const res = growRiver(sx, sy);
+    if (!res.ok || res.pts.length < 60) { if (src) lakes.pop(); continue; }
+    const n = res.pts.length, rv = { pts: res.pts, dry: false, w: res.pts.map((_, i) => halfWidth(i, n - 1)) };
+    if (res.joined) {                                                       // приток тоньше реки, в которую впадает
+      const e = res.pts[n - 1];
+      let best = 1e9, hw = 0;
+      for (const o of rivers) for (let i = 0; i + 1 < o.pts.length; i++) { const d = segDist(e[0], e[1], o.pts[i], o.pts[i + 1]); if (d < best) { best = d; hw = o.w[i]; } }
+      const k = best < 40 && hw ? Math.min(1, 0.75 * hw / rv.w[n - 1]) : 1;
+      rv.w = rv.w.map((v, i) => Math.max(THICK * 0.55, v * (k < 1 ? 1 - (1 - k) * Math.pow(i / (n - 1), 1.5) : 1)));
+    }
+    rivers.push(finish(rv));
+  }
+  // отдельные озёра на равнинах
+  for (let attempt = 0; attempt < 2500 && lakes.length < rivers.length * 0.3 + 7; attempt++) {
+    const r = 40 + rand() * 55, x = 200 + rand() * (W - 400), y = 200 + rand() * (H - 400), h = T.heightAt(x, y);
+    if (h < 0.44 || h > 0.64 || T.dist(x, y) > -r - 150) continue;
+    if (lakes.some(l => Math.hypot(l.cx - x, l.cy - y) < l.r + r + 200) || touch(x, y, r + 140)) continue;
     lakes.push(makeLake(x, y, r));
   }
 
-  return { rivers, lakes, isWater, isSea, nearWater, nearLake };
+  // растр расстояний до воды (для nearWater и быстрого отсева)
+  const seed = new Uint8Array(WN * WN);
+  const stamp = (x, y, r) => {
+    for (let j = Math.max(0, ((y - r) / 8) | 0); j <= Math.min(WN - 1, ((y + r) / 8) | 0); j++) for (let i = Math.max(0, ((x - r) / 8) | 0); i <= Math.min(WN - 1, ((x + r) / 8) | 0); i++) {
+      if (Math.hypot((i + 0.5) * 8 - x, (j + 0.5) * 8 - y) <= r) seed[j * WN + i] = 1;
+    }
+  };
+  for (const rv of rivers) { const R = densify(rv.pts, rv.w); R.c.forEach((p, i) => stamp(p[0], p[1], R.hw[i] + 1)); }
+  for (const l of lakes) for (let j = Math.max(0, ((l.cy - l.R) / 8) | 0); j <= Math.min(WN - 1, ((l.cy + l.R) / 8) | 0); j++) for (let i = Math.max(0, ((l.cx - l.R) / 8) | 0); i <= Math.min(WN - 1, ((l.cx + l.R) / 8) | 0); i++) {
+    if (inPoly((i + 0.5) * 8, (j + 0.5) * 8, l.pts)) seed[j * WN + i] = 1;
+  }
+  const dd = chamfer(seed, 1, WN);
+  field = new Float32Array(WN * WN);
+  for (let i = 0; i < field.length; i++) field[i] = dd[i] * 8;
+
+  return { rivers, lakes, isWater, isSea, nearWater, nearLake, inRiver, inLake, field, FN: WN, wdist: fieldAt };
 }
 
 // ---- отрисовка ----
@@ -273,7 +260,7 @@ export function makeBank(water) {
     const u = r(), d = u < 0.5 ? 0.9 + r() * 1.8 : 0.6 + r() * 2.6;
     const px = x + nx * d, py = y + ny * d;
     if (water.isWater(px, py)) return;
-    out.push({ x: px, y: py, k: u < 0.5 ? 0 : u < 0.68 ? 1 : 2, s: 0.7 + r() * 0.7, h: r() });   // 0 галька, 1 камень, 2 осока
+    out.push({ x: px, y: py, k: u < 0.5 ? 0 : u < 0.68 ? 1 : 2, s: (0.7 + r() * 0.7) * 1.6, h: r() });   // 0 галька, 1 камень, 2 осока
   };
   for (const rv of water.rivers) {
     const R = densify(rv.pts, rv.w);
@@ -343,16 +330,17 @@ export function flowLine(R, f, phase) {
 // весь рельеф воды слоями сразу по всем рекам и озёрам, поэтому слияния и устья без швов.
 // ctx — цвет, mctx — маска (мировые координаты)
 export function paintWater(ctx, mctx, water, bank = []) {
+  const G = 1.6;                                                    // реки шире прежних: береговые полосы и штрихи растут вместе с ними
   ctx.lineCap = ctx.lineJoin = 'round';
   const rivers = water.rivers.map(rv => densify(rv.pts, rv.w));
   const fillRivers = (grow, col, k = 1) => { ctx.fillStyle = col; for (const R of rivers) { ribbonPath(ctx, R, grow, k); ctx.fill(); } };
   const strokeLakes = (lw, col) => { ctx.lineWidth = lw; ctx.strokeStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.stroke(); } };
   const fillLakes = col => { ctx.fillStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.fill(); } };
   // 1. берег: мягкий переход травы во влажную землю
-  fillRivers(4.2, 'rgba(92,80,52,0.22)'); fillRivers(2.8, WET); fillRivers(1.6, MUD);
-  strokeLakes(9, 'rgba(92,80,52,0.22)'); strokeLakes(6, WET); strokeLakes(3.4, MUD);
+  fillRivers(4.2 * G, 'rgba(92,80,52,0.22)'); fillRivers(2.8 * G, WET); fillRivers(1.6 * G, MUD);
+  strokeLakes(9 * G, 'rgba(92,80,52,0.22)'); strokeLakes(6 * G, WET); strokeLakes(3.4 * G, MUD);
   // 2. тонкая пена, поверх неё отмель: от пены остаётся только кромка
-  fillRivers(0.55, FOAM); strokeLakes(1.1, FOAM);
+  fillRivers(0.55 * G, FOAM); strokeLakes(1.1 * G, FOAM);
   fillLakes(WATER.shallow); fillRivers(0, WATER.shallow);
   // 3. глубина русла: плавно от отмели к основе и стрежню
   const mix = (a, b, t) => { const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16); return `rgb(${[16, 8, 0].map(s => Math.round(((p >> s) & 255) * (1 - t) + ((q >> s) & 255) * t)).join(',')})`; };
@@ -365,26 +353,29 @@ export function paintWater(ctx, mctx, water, bank = []) {
     g.addColorStop(0, WATER.deep); g.addColorStop(0.35, WATER.deep); g.addColorStop(0.62, WATER.base);
     g.addColorStop(0.86, 'rgba(29,78,95,0.45)'); g.addColorStop(1, 'rgba(45,106,120,0)');
     ctx.fillStyle = g; ctx.fillRect(l.cx - l.R, l.cy - l.R, l.R * 2, l.R * 2);
-    ctx.lineWidth = 0.45; ctx.strokeStyle = 'rgba(180,225,235,0.18)';
-    [0.42, 0.62, 0.8].forEach((f, i) => { ctx.setLineDash([5 + i * 3, 7 + i * 2]); lakePath(ctx, scaled(l.pts, l.cx, l.cy, f)); ctx.stroke(); });
+    ctx.lineWidth = 0.45 * G; ctx.strokeStyle = 'rgba(180,225,235,0.18)';
+    [0.42, 0.62, 0.8].forEach((f, i) => { ctx.setLineDash([(5 + i * 3) * G, (7 + i * 2) * G]); lakePath(ctx, scaled(l.pts, l.cx, l.cy, f)); ctx.stroke(); });
     ctx.setLineDash([]);
     for (let i = 0; i < 5; i++) {                                    // кувшинки на отмели
       const a = (i * 2.4 + l.cx) % TAU, d = l.r * (0.55 + (i % 3) * 0.08), x = l.cx + Math.cos(a) * d, y = l.cy + Math.sin(a) * d * 0.85;
-      ctx.fillStyle = '#34542f'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 1.5, a + 0.4, a + TAU - 0.4); ctx.fill();
+      ctx.fillStyle = '#34542f'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 2.6, a + 0.4, a + TAU - 0.4); ctx.fill();
     }
     ctx.restore();
   }
   // 5. тонкие линии течения, повторяющие изгибы
   rivers.forEach((R, n) => {
     [-0.48, -0.08, 0.38].forEach((f, i) => {
-      ctx.setLineDash([9 + i * 4, 6 + ((n + i) % 3) * 4]); ctx.lineDashOffset = n * 7 + i * 11;
-      strokeLine(ctx, flowLine(R, f, n + i * 2), 0.42, 'rgba(180,225,235,0.18)');
+      ctx.setLineDash([(9 + i * 4) * G, (6 + ((n + i) % 3) * 4) * G]); ctx.lineDashOffset = n * 7 + i * 11;
+      strokeLine(ctx, flowLine(R, f, n + i * 2), 0.42 * G, 'rgba(180,225,235,0.18)');
     });
   });
   ctx.setLineDash([]); ctx.lineDashOffset = 0;
   for (const b of bank) drawBankItem(ctx, b);
-  // маска воды
+  if (mctx) paintMask(mctx, water);
+}
+// маска воды (белым)
+export function paintMask(mctx, water, grow = 0.5) {
   mctx.fillStyle = '#fff';
-  for (const R of rivers) { ribbonPath(mctx, R, 0.5); mctx.fill(); }
+  for (const rv of water.rivers) { ribbonPath(mctx, densify(rv.pts, rv.w), grow); mctx.fill(); }
   for (const l of water.lakes) { lakePath(mctx, l.pts); mctx.fill(); }
 }

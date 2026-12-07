@@ -7,8 +7,9 @@ import { COLORS } from './strategy.js';
 import { TYPES, count } from './world.js';
 import { drawMuddyGround, grimGrade, applyWeatheringAndMoss, featherEllipse, edgeDressing } from './texture.js';
 
-export const BUILD_W = 17;     // сторона спрайта здания в мировых единицах (было 85: в 5 раз меньше)
-const MIN_PX = 6;              // при отдалении здание не мельче этого
+import { BUILD_W as BUILD_WIDTH } from './scale.js';
+export const BUILD_W = BUILD_WIDTH;   // сторона спрайта здания в мировых единицах: 85 * BUILDING_SCALE (0.6) = 51
+const MIN_PX = 8;              // при отдалении здание не мельче этого
 const SPR = 320;               // логическая сторона спрайта
 const TIERS = [48, 96, 192, 384, 512];   // спрайт перерисовывается векторами под размер на экране
 const tierOf = px => TIERS.find(t => t >= px) || TIERS[TIERS.length - 1];
@@ -192,7 +193,7 @@ export function squadAtScreen(W, cam, sx, sy, owner = -1) {
 }
 
 export function buildingAtScreen(econs, cam, sx, sy) {
-  const R = Math.max(14, sizePx(cam) * 0.5);        // палец: не меньше 14 px; из соседних берётся ближайшее
+  const R = Math.max(24, sizePx(cam) * 0.55);       // палец: не меньше 24 px и вся площадь увеличенного здания; из соседних берётся ближайшее
   let best = null, bd = Infinity;
   for (const e of econs) for (const b of e.buildings) {
     const d = Math.hypot((b.x - cam.x) * cam.scale + cam.viewW / 2 - sx, (b.y - cam.y) * cam.scale + cam.viewH / 2 - sy);

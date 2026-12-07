@@ -1,7 +1,7 @@
 // Камера: масштаб и позиция карты. Экран в CSS-пикселях, мир в пикселях карты.
 // minScale считается под экран: весь мир помещается между верхней и нижней панелями (insets).
 
-export const MAX_SCALE = 8;
+export const MAX_SCALE = 5;
 
 export function createCamera(worldW, worldH) {
   const cam = { x: worldW / 2, y: worldH / 2, scale: 1, viewW: 1, viewH: 1, top: 0, bottom: 0 };

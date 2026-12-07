@@ -1,4 +1,4 @@
-// Отрисовка карты через WebGL. Мир 8192x8192 делится на плитки; видеопамять защищена LRU-кэшем:
+// Отрисовка карты через WebGL. Мир 5000x5000 делится на плитки; видеопамять защищена LRU-кэшем:
 //  — общий вид мира (overview, 2048 px) запекается один раз и рисуется при zoom < LOD_ZOOM;
 //  — при zoom >= LOD_ZOOM рисуются только видимые плитки (отсечение по камере), остальные освобождаются из кэша.
 // Плитка = текстура 1024x1024 (запечённые земля, море и деревья); 2D-холст плитки живёт только на время запекания.
@@ -6,7 +6,7 @@
 import { borderWidth } from './overlay.js';
 
 export const LOD_ZOOM = 0.45;     // ниже: только общий вид, границы, столицы и подписи
-export const MAX_TILES = 18;      // максимум запечённых плиток в видеопамяти (16–20)
+export const MAX_TILES = 14;      // максимум запечённых плиток в видеопамяти (12–16 из 25)
 
 const HEAD = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -119,14 +119,28 @@ void main() {
   gl_FragColor = vec4(c * (1.0 - f.a) + f.rgb, 1.0);
 }`;
 const SPR_VS = `
-attribute vec2 aPos, aTex;
-uniform vec2 uCam, uView, uWorld; uniform float uScale, uFlip;
+attribute vec2 aPos, aTex, aAnchor;
+attribute float aK;
+uniform vec2 uCam, uView, uWorld; uniform float uScale, uFlip, uSway;
+uniform vec3 uPh;                 // фазы времени: 0.8t, 2.4t, 1.9t (по модулю 2pi)
 varying vec2 vTex, vUv;
 void main() {
-  vec2 p = aPos;
+  float gust = 0.65 + 0.35 * sin(uPh.x + aAnchor.x * 0.0015);
+  float swayX = sin(uPh.y + aAnchor.x * 0.012 + aAnchor.y * 0.008) * 3.8 * gust;
+  float swayY = cos(uPh.z + aAnchor.x * 0.009 + aAnchor.y * 0.011) * 1.9 * gust;
+  vec2 p = aPos + vec2(swayX, swayY) * aK * uSway;
   vec2 ndc = (p - uCam) * uScale / uView * 2.0;
   gl_Position = vec4(ndc.x, ndc.y * uFlip, 0.0, 1.0);
   vTex = aTex; vUv = p / uWorld;
+}`;
+const LAYER_FS = HEAD + `
+uniform sampler2D uTex, uFill;
+varying vec2 vUv, vWorld;
+void main() {
+  vec4 c = texture2D(uTex, vUv);
+  vec4 f = texture2D(uFill, vWorld) * 2.0;
+  c.rgb = c.rgb * (1.0 - f.a * 0.5) + f.rgb * 0.5 * c.a;
+  gl_FragColor = c;
 }`;
 const SPR_FS = HEAD + `
 uniform sampler2D uTex, uFill;
@@ -159,7 +173,7 @@ void main() {
 }`;
 
 const TILE = 128;                 // клетка деревьев
-const DETAIL_ZOOM = 2.2;          // от этого масштаба деревья повторяются чётким слоем
+const WIND_ZOOM = 0.45;           // от этого масштаба деревья живые (ветер); ниже — статичный слой плитки
 
 // LRU: Map хранит порядок использования (старые первыми). Выбрасывает самые давние плитки, кроме keep.
 export function evictLru(map, cap, keep, onEvict) {
@@ -199,7 +213,8 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
   const bakeP = program(gl, BAKE_VS, BAKE_FS, ['aPos'], ['uRect', 'uScale', 'uWorld', 'uN', 'uBase', 'uSea']);
   const seaP = program(gl, SEA_VS, SEA_FS, ['aPos'], ['uCam', 'uScale', 'uView']);
   const chunkP = program(gl, CHUNK_VS, CHUNK_FS, ['aPos'], ['uRect', 'uCam', 'uScale', 'uView', 'uWorld', 'uN', 'uPx', 'uSize', 'uTex', 'uFill', 'uMask', 'uSea']);
-  const sprP = program(gl, SPR_VS, SPR_FS, ['aPos', 'aTex'], ['uCam', 'uScale', 'uView', 'uWorld', 'uFlip', 'uTex', 'uFill', 'uTint']);
+  const sprP = program(gl, SPR_VS, SPR_FS, ['aPos', 'aTex', 'aAnchor', 'aK'], ['uCam', 'uScale', 'uView', 'uWorld', 'uFlip', 'uTex', 'uFill', 'uTint', 'uSway', 'uPh']);
+  const layerP = program(gl, CHUNK_VS, LAYER_FS, ['aPos'], ['uRect', 'uCam', 'uScale', 'uView', 'uWorld', 'uTex', 'uFill']);
   const lineP = program(gl, LINE_VS, LINE_FS, ['aPos', 'aDir'], ['uCam', 'uScale', 'uView', 'uWorld', 'uW', 'uN', 'uSea', 'uMask']);
   let lines = null, lineCount = 0;
   const buffer = data => {
@@ -253,42 +268,54 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(t);
     }
-    const quad = (out, cell, cx, cy, hx, hy, rot) => {
+    const quad = (out, cell, cx, cy, hx, hy, rot, ax, ay, k) => {
       const c = Math.cos(rot), s = Math.sin(rot);
       for (const [a, b] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) {
         const x = (a * 2 - 1) * hx, y = (b * 2 - 1) * hy;
-        out.push(cx + x * c - y * s, cy + x * s + y * c, (cell % 6 + 0.005 + a * 0.99) * 160 / 1024, (Math.floor(cell / 6) + 0.005 + b * 0.99) * 160 / 1024);
+        out.push(cx + x * c - y * s, cy + x * s + y * c, (cell % 6 + 0.005 + a * 0.99) * 160 / 1024, (Math.floor(cell / 6) + 0.005 + b * 0.99) * 160 / 1024, ax, ay, k);
       }
     };
     const cells = [];
     for (const [key, group] of groups) {
+      group.sort((p, q) => p.y - q.y);
       const crown = [], shade = [];
       for (const t of group) {
         const half = t.r * 1.05 * 80 / 58;
-        quad(crown, t.k, t.x, t.y, half, half, 0);
-        quad(shade, shadowCell, t.x + t.r, t.y + t.r * 0.85, t.r * 2.1, t.r * 1.15, 0.62);
+        for (let l = 0; l < 3; l++) quad(crown, t.k * 3 + l, t.x, t.y, half, half, 0, t.x, t.y, l * 0.5);   // ствол 0, середина 50%, верх 100%
+        quad(shade, shadowCell, t.x + t.r, t.y + t.r * 0.85, t.r * 2.1, t.r * 1.15, 0.62, t.x, t.y, 0);
       }
-      cells.push({ x: (key % 1000) * TILE, y: Math.floor(key / 1000) * TILE, crown: buffer(crown), shade: buffer(shade), count: group.length * 6 });
+      cells.push({ x: (key % 1000) * TILE, y: Math.floor(key / 1000) * TILE, crown: buffer(crown), shade: buffer(shade), count: group.length * 18, scount: group.length * 6 });
     }
     return cells;
   }
   const freeCells = cells => { for (const c of cells) { gl.deleteBuffer(c.crown); gl.deleteBuffer(c.shade); } };
 
-  // деревья: сначала все тени, потом все кроны
-  function drawTrees(cam, flip, tint, x0, y0, x1, y1, sets) {
+  const treeAttribs = b => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    for (const [i, n, o] of [[0, 2, 0], [1, 2, 2], [2, 2, 4], [3, 1, 6]]) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, n, gl.FLOAT, false, 28, o * 4);
+    }
+  };
+  // деревья: сначала все тени, потом все кроны; sway=1 — качаются, 0 — статично (запекание)
+  function drawTrees(cam, flip, tint, x0, y0, x1, y1, sets, sway, time) {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(sprP.prog);
     camera(sprP.u, cam);
     gl.uniform1f(sprP.u.uFlip, flip);
+    gl.uniform1f(sprP.u.uSway, sway ? 1 : 0);
+    const P = Math.PI * 2;
+    gl.uniform3f(sprP.u.uPh, (time * 0.8) % P, (time * 2.4) % P, (time * 1.9) % P);
     bind(0, tex.atlas, sprP.u.uTex);
     bind(2, tex.fill, sprP.u.uFill);
     const seen = [];
     for (const cells of sets) for (const c of cells) if (c.x - 12 < x1 && c.x + TILE + 12 > x0 && c.y - 12 < y1 && c.y + TILE + 12 > y0) seen.push(c);
     for (const [key, t] of [['shade', 0], ['crown', tint]]) {
       gl.uniform1f(sprP.u.uTint, t);
-      for (const c of seen) { attribs(c[key], [[2, 0], [2, 2]], 4); gl.drawArrays(gl.TRIANGLES, 0, c.count); }
+      for (const c of seen) { treeAttribs(c[key]); gl.drawArrays(gl.TRIANGLES, 0, key === 'shade' ? c.scount : c.count); }
     }
+    gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
     gl.disable(gl.BLEND);
   }
 
@@ -301,7 +328,7 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
     return { x: rect.x, y: rect.y, size: rect.size, tex: t, fbo };
   }
   // земля + море (+ деревья) в текстуру b
-  function bakeInto(b, px, canvas, treeCells) {
+  function bakeInto(b, px, canvas) {
     upload(tex.ground, canvas, false);
     gl.bindFramebuffer(gl.FRAMEBUFFER, b.fbo);
     gl.viewport(0, 0, px, px);
@@ -314,7 +341,6 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
     bind(0, tex.ground, bakeP.u.uBase); bind(3, tex.sea, bakeP.u.uSea);
     attribs(screen, [[2, 0]], 2);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
-    if (treeCells) drawTrees({ x: b.x + b.size / 2, y: b.y + b.size / 2, scale: px / b.size, viewW: px, viewH: px }, 1, 0, b.x, b.y, b.x + b.size, b.y + b.size, [treeCells]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, b.tex);
@@ -322,7 +348,7 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     stats.bakes++;
   }
-  function release(t, b) { gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.fbo); const s = treeSets.get(t); if (s) { freeCells(s); treeSets.delete(t); } }
+  function release(t, b) { gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.fbo); if (b.trees) { gl.deleteTexture(b.trees.tex); gl.deleteFramebuffer(b.trees.fbo); } const s = treeSets.get(t); if (s) { freeCells(s); treeSets.delete(t); } }
 
   // плитки, попадающие в кадр
   function visible(cam) {
@@ -388,18 +414,28 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
       let b = baked.get(t);
       if (b) baked.delete(t); else b = target(tilePx, t);
       baked.set(t, b);                                      // в конец очереди LRU
-      const cells = cellsFrom(margin);
-      bakeInto(b, tilePx, canvas, cells);
+      bakeInto(b, tilePx, canvas);
+      // статичный слой деревьев (вдали от ветра): прозрачная текстура вдвое меньше плитки
+      const tpx = tilePx / 2, cells = cellsFrom(margin);
+      if (!b.trees) b.trees = target(tpx, b);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, b.trees.fbo);
+      gl.viewport(0, 0, tpx, tpx);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      drawTrees({ x: b.x + b.size / 2, y: b.y + b.size / 2, scale: tpx / b.size, viewW: tpx, viewH: tpx }, 1, 0, b.x, b.y, b.x + b.size, b.y + b.size, [cells], false, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, b.trees.tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       freeCells(cells);
       stats.chunks = baked.size;
     },
     // общий вид мира: перезапекается при каждой новой дорожной сети и т.п.
     bakeOverview(canvas) {
       if (!ov) ov = target(ovPx, { x: 0, y: 0, size: worldW });
-      bakeInto(ov, ovPx, canvas, null);
+      bakeInto(ov, ovPx, canvas);
     },
 
-    draw(cam) {
+    draw(cam, time = 0) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.disable(gl.BLEND);
       const hw = cam.viewW / 2 / cam.scale, hh = cam.viewH / 2 / cam.scale;
@@ -438,7 +474,21 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
         const gone = evictLru(baked, Math.max(MAX_TILES, vis.length + 2), new Set(vis), release);
         stats.evicted += gone.length; stats.chunks = baked.size;
       }
-      if (cam.scale >= DETAIL_ZOOM) drawTrees(cam, -1, 2, x0, y0, x1, y1, [...treeSets.values()]);
+      if (cam.scale < WIND_ZOOM) {                          // статичные деревья плиток
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(layerP.prog);
+        camera(layerP.u, cam);
+        bind(2, tex.fill, layerP.u.uFill);
+        attribs(screen, [[2, 0]], 2);
+        for (const t of ready) {
+          const b = baked.get(t);
+          bind(0, b.trees.tex, layerP.u.uTex);
+          gl.uniform4f(layerP.u.uRect, b.x, b.y, b.size, b.size);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+        gl.disable(gl.BLEND);
+      } else drawTrees(cam, -1, 2, x0, y0, x1, y1, [...treeSets.values()], true, time);
       if (lineCount) {
         gl.useProgram(lineP.prog);
         camera(lineP.u, cam);

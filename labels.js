@@ -1,6 +1,6 @@
 // Названия стран и плашки уровня замка в экранных координатах: стоят прямо над замком, при отдалении компактнее
 // и никогда не наезжают друг на друга.
-import { castleSizePx } from './city.js';
+import { castleSizePx, CASTLE_TOP, CASTLE_BOTTOM } from './city.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const labelSize = zoom => clamp(10 + 3.2 * Math.log2(Math.max(zoom, 0.25) * 2), 9, 18);   // px на экране
@@ -25,7 +25,8 @@ export function layoutLabels(cam, st, measure, levels = null) {
     const nameW = measure(c.name, font) + 6, plateW = lv ? measure('Ур. ' + lv, pf) + 10 : 0;
     const make = (above, plate) => {
       const h = font + 2 + (plate ? ph + 2 : 0), w = Math.max(nameW, plate ? plateW : 0);
-      const top = above ? y - S * 0.56 - h : y + S * 0.5 + 2;
+      // offsetY: над самой высокой точкой замка (штандарт) с зазором; при отдалении зазор не меньше 3 px
+      const top = above ? y - S * CASTLE_TOP - Math.max(3, S * 0.03) - h : y + S * CASTLE_BOTTOM + 3;
       return { box: [x - w / 2, top, x + w / 2, top + h], ny: top + font / 2 + 1, py: plate ? top + font + 3 + ph / 2 : null };
     };
     const tries = [];
