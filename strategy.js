@@ -5,7 +5,7 @@ export const DAY_LENGTH = 2.5;        // реальных секунд на иг
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
 export const CAPITAL_MIN_DIST = 900;  // столицы не ближе друг к другу
 export const CAPITAL_MAX_DIST = 1350; // пробуем сначала такую дистанцию, затем уменьшаем до минимума
-export const CLAIM_RADIUS = 260;      // стартовые владения вокруг столицы
+export const CLAIM_RADIUS = 400;      // стартовые владения вокруг столицы (кольцо поселения до 360 px должно быть своим)
 export const MIN_BOTS = 7;            // вместе с игроком 8–10 государств
 export const MAX_BOTS = 9;
 

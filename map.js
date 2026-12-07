@@ -1,8 +1,8 @@
 import { makeTerrain, LV } from './terrain.js';
 import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js';
-import { buildMountains, drawMountains, drawScree, MOUNT_H } from './mountains.js';
+import { buildMountains, drawMountains, MOUNT_H, rockNear } from './mountains.js';
 import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js';
-import { CASTLE_WATER } from './scale.js';
+import { CASTLE_WATER, BUILD_WATER } from './scale.js';
 // Мир 5000x5000 (5x5 плиток по 1000). Данные (высоты, биомы, деревья) лёгкие и считаются по seed; картинка рисуется лениво:
 // мир режется на плитки CHUNK_SPAN x CHUNK_SPAN (5x5 = 25), каждая плитка рисуется на временном холсте
 // 1024x1024 только когда попала в камеру, запекается видеокартой и холст сразу освобождается (см. render.js, main.js).
@@ -210,7 +210,16 @@ function makeNav(T, water) {
   // обитаемая суша: материк или остров, где поместится государство (не менее 700 клеток = 70 000 ед.^2)
   const inMain = (x, y) => sizes[comp[cellOf(x, y)]] >= 700;
   // столица: не ближе CASTLE_WATER (142) к рекам, озёрам и берегу моря
-  return { n, pass, comp, sizes, river, wet, road: new Uint8Array(n * n), cellOf, inMain, canSettle: (x, y) => inMain(x, y) && T.settleOk(x, y) && !water.nearWater(x, y, CASTLE_WATER) };
+  // в кольце поселения (r 230) должно быть место хотя бы под 16 из 24 построек: иначе столица на узком острове
+  const ringRoom = (x, y) => {
+    let ok = 0;
+    for (let a = 0; a < 24; a++) {
+      const q = a * Math.PI / 12, px = x + Math.cos(q) * 230, py = y + Math.sin(q) * 230;
+      if (T.buildable(px, py) && !water.nearWater(px, py, BUILD_WATER)) ok++;
+    }
+    return ok >= 16;
+  };
+  return { n, pass, comp, sizes, river, wet, road: new Uint8Array(n * n), cellOf, inMain, canSettle: (x, y) => inMain(x, y) && T.settleOk(x, y) && !water.nearWater(x, y, CASTLE_WATER) && ringRoom(x, y) && !rockNear(T, x, y, 60, 0.72) };
 }
 
 // res — пикселей плитки на единицу мира (2 — чётко, 1 — для слабых телефонов; всегда степень двойки)
@@ -389,10 +398,6 @@ export function generateMap(seed = 12345, res = 2) {
             if (ok(x, y, 12)) small(ctx, x, y, () => drawBush(ctx, x, y, br, r));
           }
           if (r() < 0.07) { const x = cx + r() * CELL, y = cy + r() * CELL, br = 8 + r() * 5; if (ok(x, y, 12)) small(ctx, x, y, () => drawBoulder(ctx, x, y, br, r)); }
-        }
-        if (hc >= 0.72 && hc < 0.82 && r() < 0.6) {                                     // осыпи и валуны: группами у подножия гор (0.75 <= h < 0.79)
-          const x = cx + r() * CELL, y = cy + r() * CELL, hp = T.heightAt(x, y), n = 3 + ((r() * 4) | 0), sd = (r() * 4294967296) >>> 0;
-          if (hp >= 0.75 && hp < 0.79 && T.dist(x, y) < -14 && water.wdist(x, y) > 12) drawScree(ctx, x, y, n, rng(sd));
         }
         if (fc > 0.15) {                                                                // валежник и пни в лесу
           if (r() < 0.25) { const x = cx + r() * CELL, y = cy + r() * CELL, len = 40 + r() * 40, w = 12 + r() * 5, a = r() * Math.PI; if (ok(x, y, 12)) small(ctx, x, y, () => drawLog(ctx, x, y, len, w, a, r)); }

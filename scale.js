@@ -3,7 +3,8 @@
 //  кроны деревьев 24–36 px, валуны 10–24 px; тракт 14.2 px (13–15), тропинка 7.5 px (7–8).
 export const BUILDING_SCALE = 0.64;               // масштаб спрайта ресурсной постройки: сторона 54 ед.
 export const CASTLE_W = 145;                      // ширина спрайта замка; частокол = 216/256 * 145 = 122 ед.
-export const BUILD_W = 85 * BUILDING_SCALE;       // сторона спрайта здания, ед. мира (54)
+export const RESOURCE_SCALE = 2.0;                // ресурсные постройки ×2; замок не меняется
+export const BUILD_W = 85 * BUILDING_SCALE * RESOURCE_SCALE;   // сторона спрайта здания, ед. мира (108.8)
 export const K3 = BUILDING_SCALE / 0.2;           // множитель размеров вокруг зданий относительно исходного масштаба (3.2)
 export const ROAD_W = 12;                         // ширина тракта (lineWidth); со светлой кромкой 1.18 * 12 = 14.2
 export const PATH_W = 0.53;                       // тропинка = ROAD_W * PATH_W = 6.4 (с кромкой 7.5)
@@ -11,8 +12,12 @@ export const BRIDGE_W = 14.5;                     // деревянный мос
 
 // Расстояния (px мира)
 export const CASTLE_WATER = 142;        // отступ центра замка от рек, озёр и моря: 135–150
-export const BUILD_WATER = 55;          // отступ центра ресурсной постройки от воды
-export const BUILD_GAP = 70;            // минимум между центрами соседних построек: 65–75
-export const BOT_GAP = 70;
-export const BUILD_RING = [140, 290];   // радиус стартового спавна построек вокруг замка
+export const BUILD_WATER = 80;          // отступ центра ресурсной постройки от воды и берега: 75–85
+export const BUILD_MOUNT = 85;          // отступ от гор (h >= 0.79)
+export const BUILD_ROAD = 65;           // отступ от осевой линии главного тракта
+export const BUILD_TREE = 65;           // деревья и кусты вырубаются в этом радиусе
+export const BUILD_GAP = 115;           // минимум между центрами соседних построек: 110–125
+export const BOT_GAP = 115;
+export const BUILD_RING = [175, 360];   // радиус стартового спавна построек вокруг замка (зона поселения 165–360)
+export const CASTLE_CLEAR = 175;        // минимум от центра замка до центра постройки: 165–185
 export const START_BUILDINGS = [4, 5];  // сколько построек появляется у каждой столицы

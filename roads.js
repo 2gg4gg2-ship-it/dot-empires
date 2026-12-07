@@ -23,8 +23,8 @@ export const CASTLE_ZONE = CASTLE_HALF + 22;              // запретный 
 export const EXIT_LEN = 20;                               // прямой выход из ворот строго вниз: 20 px
 export const ROAD_WIDE = 25;                              // тракты держатся от стен ещё дальше (кроме южного выхода)
 export const TREE_GAP = 32;                               // деревья не ближе этого к полотну
-export const BUILD_ZONE = 51;                             // круг-препятствие вокруг постройки: площадка 26 + запас 25
-export const PAD = { rx: 8.2 * K3, ry: 5.8 * K3, dy: 1.2 * K3 };   // земляная площадка постройки: диаметр 52
+export const BUILD_ZONE = 60;                             // круг-препятствие вокруг постройки (радиус спрайта 54 + запас)
+export const PAD = { rx: 8.2 * K3 * 2, ry: 5.8 * K3 * 2, dy: 1.2 * K3 * 2 };   // земляная площадка ×2: ~105 x 74 px
 
 export const gateOf = c => [c[0], c[1] + BRIDGE_END];
 export const exitOf = c => [c[0], c[1] + BRIDGE_END + EXIT_LEN];
@@ -530,7 +530,7 @@ function drawBridges(ctx, list, w) {
 // Поиск по мелкой сетке от постройки до ближайшей точки сети дорог и тропинок. Замки и чужие постройки обходятся,
 // тропинка кончается у края земляной площадки. Возвращает { pts, bridges, bb } или null.
 const FINE = 4, REACH = 420;
-const PAD_IN = 4.5 * K3;      // тропинка заходит внутрь площадки, под постройку
+const PAD_IN = 7;             // тропинка заходит на 6–8 px под слой здания
 
 export function planBranch({ roads, paths }, from, caps, others, { land, water }) {
   const [bx, by] = from, n = Math.ceil(REACH * 2 / FINE), ox = bx - REACH, oy = by - REACH;
@@ -545,7 +545,7 @@ export function planBranch({ roads, paths }, from, caps, others, { land, water }
   const bridges = [...(roads.lines || []), ...paths].flatMap(l => l.bridges || []);
   const deck = new Set();                                     // клетки уже проложенной сети: по ним можно и через реку
   for (const r of [...roads, ...paths]) for (const p of resample(r.pts, 3)) { const c = cellOf(p[0], p[1]); if (c >= 0) deck.add(c); }
-  for (const zone of [BUILD_ZONE, 42, 34]) {        // тесная деревня: круг препятствия чуть меньше
+  for (const zone of [BUILD_ZONE, 50, 42]) {        // тесная деревня: круг препятствия чуть меньше
     const cost = new Float32Array(n * n).fill(-1);            // -1 — ещё не считали, 0 — нельзя
     const price = i => {
       if (cost[i] >= 0) return cost[i];

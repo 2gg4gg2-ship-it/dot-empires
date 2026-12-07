@@ -2,8 +2,9 @@
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
 import { WORLD_W, WORLD_H } from './map.js';
 import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
-import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING, START_BUILDINGS } from './scale.js';
+import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING, START_BUILDINGS, BUILD_MOUNT, BUILD_ROAD, BUILD_TREE, CASTLE_CLEAR } from './scale.js';
 import { dropBank } from './water.js';
+import { rockNear } from './mountains.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, stepDay, levelCap,
@@ -11,9 +12,9 @@ import {
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
-export const CAPITAL_CLEAR = 110;             // и до замка столицы: частокол 61 + площадка 26 + запас
+export const CAPITAL_CLEAR = CASTLE_CLEAR;             // и до замка столицы: частокол 61 + площадка 26 + запас
 export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
-export const ROAD_CLEAR = BUILD_ZONE; // тракт не заходит в круг постройки
+export const ROAD_CLEAR = BUILD_ROAD;  // осевая линия главного тракта дальше 65 px от постройки
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
@@ -61,6 +62,7 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (!map.geo.buildable(x, y)) return { ok: false, reason: 'Строить можно только на равнине' };
   if (nav.river[cell] || map.geo.water.nearWater(x, y, WATER_CLEAR)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
   if (nearRoad(map, x, y, ROAD_CLEAR)) return { ok: false, reason: 'Рядом дорога или мост' };
+  if (rockNear(map.T, x, y, BUILD_MOUNT, 0.79) || rockNear(map.T, x, y, 40, 0.72)) return { ok: false, reason: 'Слишком близко к горам или скалам' };
   if (nearRoad(map, x, y, PATH_CLEAR, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит тропинка' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
   for (const c of W.caps) {
@@ -73,11 +75,11 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
 
 // Под фундаментом убираем деревья и кладём утоптанную землю (брёвна и камни закрываются пятном)
 function clearGround(map, W, x, y) {
-  const box = [x - 20 * K3, y - 20 * K3, x + 20 * K3, y + 20 * K3];
-  map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < 10 * K3 + (t.r || 4) * 0.5);
+  const box = [x - BUILD_TREE, y - BUILD_TREE, x + BUILD_TREE, y + BUILD_TREE];
+  map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < BUILD_TREE);
   W.treeBoxes.push(box);
-  map.paint([x - 12 * K3, y - 12 * K3, x + 12 * K3, y + 12 * K3], c => {
-    c.save(); c.translate(x, y); c.scale(BUILDING_SCALE, BUILDING_SCALE);
+  map.paint([x - 80, y - 80, x + 80, y + 80], c => {
+    c.save(); c.translate(x, y); c.scale(BUILDING_SCALE * 2, BUILDING_SCALE * 2);
     const g = c.createRadialGradient(0, 0, 8, 0, 0, 54);
     g.addColorStop(0, 'rgba(150,122,74,0.96)');
     g.addColorStop(0.62, 'rgba(136,114,66,0.86)');
@@ -130,7 +132,7 @@ export function spawnVillage(map, st, econs, W, owner, rand) {
     let spot = null;
     for (let t = 0; t < 400 && !spot; t++) {
       const a = t < 200 ? base + (k + (rand() - 0.5) * 0.7) * TAU / want : rand() * TAU;
-      const r = BUILD_RING[0] + rand() * (BUILD_RING[1] - BUILD_RING[0]);
+      const r = BUILD_RING[0] + rand() * (BUILD_RING[1] - BUILD_RING[0]) * (t < 200 ? 1 : 1.5);   // запасной круг шире, если тесно
       const x = cap.x + Math.cos(a) * r, y = cap.y + Math.sin(a) * r;
       if (placed.some(p => Math.hypot(p[0] - x, p[1] - y) < BUILD_SPACING)) continue;
       if (placeCheck(map, st, econs, W, owner, x, y).ok) spot = [x, y];
