@@ -4,16 +4,21 @@ on:
   push:
     paths:
       - '*.zip'
-  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: unzip-main
+  cancel-in-progress: false
 
 jobs:
   unzip:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Распаковать архивы из корня
         run: |
@@ -28,8 +33,10 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A -- . ':!.github'
-          if ! git diff --cached --quiet; then
-            git commit -m "Распаковка архива"
-            git pull --rebase origin main
-            git push
+          if git diff --cached --quiet; then
+            echo "Изменений нет"
+            exit 0
           fi
+          git commit -m "Распаковка архива"
+          git pull --rebase --autostash origin main
+          git push origin HEAD:main
