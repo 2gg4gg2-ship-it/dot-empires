@@ -2,7 +2,7 @@
 import { GRID } from './map.js';
 import { createDiplomacy, tick as tickDiplomacy, DAY_SEC } from './diplomacy.js';
 
-export const DAY_LENGTH = DAY_SEC;    // реальных секунд на игровой день при скорости 1 (5.0)
+export const DAY_LENGTH = DAY_SEC;    // реальных секунд на игровой день при скорости 1 (5.0; 2.5 на 2x, 1.67 на 3x)
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
 export const CAPITAL_MIN_DIST = 1500; // столицы не ближе друг к другу
 export const CAPITAL_MAX_DIST = 2400; // пробуем сначала такую дистанцию, затем уменьшаем до минимума
@@ -132,7 +132,18 @@ export function pickCapital(st, point) {
 }
 
 export function setSpeed(st, speed) {
-  if (st.phase === 'play') st.speed = speed;
+  if (st.phase === 'play') st.speed = speed;               // 0 — пауза, 1x, 2x, 3x
+}
+
+// Расширение границ вокруг нового города: свободные провинции в радиусе r отходят стране id
+export function claimAround(st, id, x, y, r) {
+  let n = 0;
+  st.provinces.forEach((p, idx) => {
+    if (!p.land || st.owner[idx] !== -1) return;
+    if (Math.hypot(p.cx - x, p.cy - y) <= r) { st.owner[idx] = id; n++; }
+  });
+  if (n) st.version++;
+  return n;
 }
 
 export function tick(st, dt, onDay) {

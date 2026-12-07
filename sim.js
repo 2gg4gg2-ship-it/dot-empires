@@ -1,6 +1,7 @@
 // Симуляция боя и башенной обороны (ТД). Без DOM: фиксированный шаг, один seed — один бой.
 import { WORLD_W, WORLD_H } from './map.js';
 import { hostile as dipHostile } from './diplomacy.js';
+import { fortFire } from './forts.js';
 
 export const DT = 0.05;
 export const TOTAL_WAVES = 8;
@@ -448,6 +449,9 @@ export function step(state, dt = DT) {
       }
     }
   }
+  if (state.forts) for (const f of state.forts) {       // форты боевой симуляции: { x, y, team }
+    fortFire(f, state.squads, o => o.team !== f.team && !(state.friendly && state.friendly(f.team, o.team)), (o, d) => applyHit(o, d), dt);
+  }
   separate(state);
   cleanup(state);
   checkOver(state);
@@ -490,3 +494,6 @@ export function command(state, cmd) {
   }
   return { ok: true };
 }
+
+// Форт в боевой симуляции: стреляет по вражеским отрядам (18 урона раз в 1.5 с, радиус 165 px)
+export function addFort(state, team, x, y) { (state.forts || (state.forts = [])).push({ team, x, y, cd: 0 }); }

@@ -501,3 +501,111 @@ export function createRenderer(canvas, worldW, worldH, tilePx, ovPx = 2048) {
     },
   };
 }
+
+// ---------- стены и форты (2D-слой поверх карты; логика в forts.js) ----------
+const WALL_STONE = '#7a756d', WALL_TOP = '#969188', WALL_LINE = '#24221f';
+const wseg = (w, i) => {
+  const n = w.segs.length, k = u => [w.ax + (w.bx - w.ax) * u, w.ay + (w.by - w.ay) * u];
+  const a = k(i / n), b = k((i + 1) / n);
+  return [a[0], a[1], b[0], b[1]];
+};
+// стены: толстая каменная лента 10 px, зубцы, тень вправо-вниз, башенки каждые 90 px, ворота на дорогах
+export function drawWalls(ctx, cam, dpr, econs, t) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sc = cam.scale, S = (x, y) => [(x - cam.x) * sc + cam.viewW / 2, (y - cam.y) * sc + cam.viewH / 2];
+  const W = 10 * sc, full = sc >= 0.35;
+  for (const e of econs) for (const w of e.walls || []) {
+    const [ax, ay] = S(w.ax, w.ay), [bx, by] = S(w.bx, w.by), m = 30 * sc;
+    if (Math.max(ax, bx) < -m || Math.min(ax, bx) > cam.viewW + m || Math.max(ay, by) < -m || Math.min(ay, by) > cam.viewH + m) continue;
+    const alive = [];
+    w.segs.forEach((g, i) => { if (g.hp > 0) alive.push(i); });
+    const pass = (width, col, dx = 0, dy = 0, dash) => {
+      ctx.strokeStyle = col; ctx.lineWidth = width; ctx.lineCap = 'butt'; ctx.setLineDash(dash || []);
+      ctx.beginPath();
+      for (const i of alive) { const q = wseg(w, i), [x0, y0] = S(q[0], q[1]), [x1, y1] = S(q[2], q[3]); ctx.moveTo(x0 + dx, y0 + dy); ctx.lineTo(x1 + dx, y1 + dy); }
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    pass(W, 'rgba(0,0,0,0.28)', 4 * sc, 4 * sc);
+    pass(W + 3 * sc, WALL_LINE);
+    pass(W, WALL_STONE);
+    if (full) pass(4 * sc, WALL_TOP, 0, 0, [5 * sc, 5 * sc]);
+    // повреждённые сегменты темнеют
+    for (const i of alive) {
+      const g = w.segs[i];
+      if (g.hp < g.max * 0.5) { const q = wseg(w, i), [x0, y0] = S(q[0], q[1]), [x1, y1] = S(q[2], q[3]); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = W * 0.6; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+    }
+    const tower = (x, y, r) => {
+      const [px, py] = S(x, y);
+      ctx.beginPath(); ctx.arc(px + 3 * sc, py + 3 * sc, r, 0, 6.2832); ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, r, 0, 6.2832); ctx.fillStyle = WALL_STONE; ctx.fill(); ctx.lineWidth = 1.6 * sc + 0.5; ctx.strokeStyle = WALL_LINE; ctx.stroke();
+      if (r > 3) { ctx.beginPath(); ctx.arc(px, py, r * 0.62, 0, 6.2832); ctx.strokeStyle = WALL_TOP; ctx.lineWidth = r * 0.45; ctx.setLineDash([r * 0.5, r * 0.4]); ctx.stroke(); ctx.setLineDash([]); }
+    };
+    if (full) {
+      const n = w.segs.length;
+      for (let d = WALL.tower; d < w.len - 20; d += WALL.tower) {
+        const i = Math.min(n - 1, Math.floor(d / w.len * n));
+        if (w.segs[i].hp > 0) tower(w.ax + (w.bx - w.ax) * d / w.len, w.ay + (w.by - w.ay) * d / w.len, 9 * sc);
+      }
+      w.segs.forEach((g, i) => {
+        if (!g.gate) return;
+        const q = wseg(w, i);
+        if (g.hp > 0) {
+          const [x0, y0] = S(q[0], q[1]), [x1, y1] = S(q[2], q[3]), a = Math.atan2(y1 - y0, x1 - x0), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+          ctx.save(); ctx.translate(mx, my); ctx.rotate(a);
+          const L = Math.hypot(x1 - x0, y1 - y0) * 0.8, H = 12 * sc;
+          ctx.fillStyle = '#6b4a24'; ctx.fillRect(-L / 2, -H / 2, L, H); ctx.strokeStyle = WALL_LINE; ctx.lineWidth = 1.4 * sc + 0.4; ctx.strokeRect(-L / 2, -H / 2, L, H);
+          ctx.strokeStyle = '#3b3b40'; ctx.lineWidth = 1.6 * sc + 0.3;
+          for (const f of [-0.3, 0, 0.3]) { ctx.beginPath(); ctx.moveTo(L * f, -H / 2); ctx.lineTo(L * f, H / 2); ctx.stroke(); }
+          ctx.restore();
+        }
+        tower(q[0], q[1], 8 * sc); tower(q[2], q[3], 8 * sc);
+      });
+    }
+    // руины пробитых сегментов
+    ctx.fillStyle = 'rgba(120,115,105,0.8)';
+    w.segs.forEach((g, i) => {
+      if (g.hp > 0) return;
+      const q = wseg(w, i), [x0, y0] = S(q[0], q[1]), [x1, y1] = S(q[2], q[3]);
+      for (let k = 0; k < 4; k++) { const u = (k + 0.5) / 4; ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + (k % 2 ? 2 : -2) * sc, 2.2 * sc + 0.5, 0, 6.2832); ctx.fill(); }
+    });
+  }
+}
+const WALL = { tower: 90 };
+
+// предпросмотр стены: линия, цена по длине и состояние (зелёная — можно, красная — нельзя)
+export function drawWallPreview(ctx, cam, dpr, a, b, plan, label) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sc = cam.scale, S = (x, y) => [(x - cam.x) * sc + cam.viewW / 2, (y - cam.y) * sc + cam.viewH / 2];
+  const [ax, ay] = S(a.x, a.y);
+  const ring = (x, y) => { ctx.beginPath(); ctx.arc(x, y, Math.max(14, 26 * sc), 0, 6.2832); ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45a'; ctx.stroke(); };
+  ring(ax, ay);
+  if (!b) return;
+  const [bx, by] = S(b.x, b.y), col = plan && plan.ok ? '#6dff8a' : '#ff6a5a';
+  ring(bx, by);
+  ctx.lineCap = 'round'; ctx.setLineDash([10, 7]);
+  for (const [w, c] of [[8, 'rgba(0,0,0,0.55)'], [4, col]]) { ctx.lineWidth = w; ctx.strokeStyle = c; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); }
+  ctx.setLineDash([]);
+  if (label) {
+    ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const mx = (ax + bx) / 2, my = (ay + by) / 2, w = ctx.measureText(label).width + 16;
+    ctx.fillStyle = 'rgba(12,14,20,0.88)'; ctx.fillRect(mx - w / 2, my - 13, w, 26);
+    ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.strokeRect(mx - w / 2, my - 13, w, 26);
+    ctx.fillStyle = '#fff'; ctx.fillText(label, mx, my);
+  }
+}
+
+// выстрелы фортов (трассеры) и радиус обстрела выбранного форта
+export function drawFortFx(ctx, cam, dpr, shots, fort, range) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sc = cam.scale, S = (x, y) => [(x - cam.x) * sc + cam.viewW / 2, (y - cam.y) * sc + cam.viewH / 2];
+  if (fort) {
+    const [x, y] = S(fort.x, fort.y);
+    ctx.beginPath(); ctx.arc(x, y, range * sc, 0, 6.2832); ctx.fillStyle = 'rgba(255,90,60,0.08)'; ctx.fill();
+    ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,120,90,0.8)'; ctx.stroke(); ctx.setLineDash([]);
+  }
+  for (const s of shots || []) {
+    const [x0, y0] = S(s.x0, s.y0), [x1, y1] = S(s.x1, s.y1), k = Math.max(0, s.life / 0.35);
+    ctx.lineCap = 'round'; ctx.strokeStyle = `rgba(255,214,120,${k})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * (1 - k * 0.3), y0 + (y1 - y0) * (1 - k * 0.3)); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x1, y1, 6 * (1 - k) + 2, 0, 6.2832); ctx.fillStyle = `rgba(255,120,40,${k})`; ctx.fill();
+  }
+}

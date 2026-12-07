@@ -1,12 +1,14 @@
 // Мир на общей карте: здания в любой точке своих земель, отряды точек, поиск пути по суше и дорогам,
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
-import { WORLD_W, WORLD_H } from './map.js';
+import { WORLD_W, WORLD_H, addCityRoad } from './map.js';
+import { claimAround } from './strategy.js';
+import { MOUNT_H } from './mountains.js';
 import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
 import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js';
 import { dropBank } from './water.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
-  barracksLevel, armyCap, dailyIncome, stepDay, levelCap,
+  barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY,
 } from './economy.js';
 
 const TAU = Math.PI * 2;
@@ -17,6 +19,12 @@ export const ROAD_CLEAR = BUILD_ZONE; // тракт не заходит в кр�
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
+export const CITY_K = 0.75;                // малый замок города: 0.75 размера столицы
+export const CITY_RING = [300, 650];       // новый город: от 300 до 650 px от своих городов
+export const CITY_FOE_GAP = 300;           // и не ближе 300 px к чужим
+export const CITY_WATER = 90;              // отступ от воды
+export const CITY_ROCK = 85;               // отступ от гор
+export const CITY_CLAIM = 320;             // границы расширяются на этот радиус
 export const BOT_MAX_BUILDINGS = 7;  // и не больше стольких зданий на страну
 const BOT_BUILD_EVERY = [6, 8];      // бот строит не чаще раза в 6–8 игровых дней
 
@@ -32,7 +40,7 @@ export const count = s => (s.hp > 0 ? Math.max(1, Math.ceil(s.hp / TYPES[s.type]
 const SPEED_K = 1.5;   // карта большая: отряды идут быстрее, чем в тестовом бою
 
 export function createWorld() {
-  return { squads: [], nextSquad: 1, caps: [], treeBoxes: [], hostile: null, onLost: null };   // hostile(a, b): воюют ли страны (diplomacy.js)
+  return { squads: [], nextSquad: 1, caps: [], treeBoxes: [], morale: null, hostile: null, onLost: null };   // hostile(a, b): воюют ли страны (diplomacy.js)
 }
 
 // ---------- стройка ----------
@@ -66,6 +74,10 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   for (const c of W.caps) {
     if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к столице' };
     if (Math.abs(x - c.x) < 14 * K3 && y > c.y && y < c.y + 38 * K3) return { ok: false, reason: 'Здесь выход из замка' };   // мост и прямой участок дороги
+  }
+  for (const e of econs) for (const c of e.cities) {
+    if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR * CITY_K) return { ok: false, reason: 'Слишком близко к городу' };
+    if (Math.abs(x - c.x) < 40 * CITY_K && y > c.y && y < c.y + 12 * K3 + 60) return { ok: false, reason: 'Здесь выход из замка' };
   }
   for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
   return { ok: true };
@@ -101,9 +113,17 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
   const econ = econs[owner], cost = buildCost(econ, kind);
   if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
   const b = addBuilding(econ, kind, x, y);
+  siteBuilding(map, econs, W, b);
+  return { ok: true, b };
+}
+
+// Двор и тропинка здания: вызывается при постройке и при загрузке сохранения
+export function siteBuilding(map, econs, W, b) {
+  const x = b.x, y = b.y;
   clearGround(map, W, x, y);
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
-  const path = planBranch(map.terrain, [x, y], W.caps.map(c => [c.x, c.y]), others, map.geo);
+  const hubs = W.caps.map(c => [c.x, c.y]).concat(econs.flatMap(e => e.cities.map(c => [c.x, c.y])));
+  const path = planBranch(map.terrain, [x, y], hubs, others, map.geo);
   if (path) {
     map.terrain.paths.push(path);
     map.cutAlong(path.pts, TREE_GAP);                                                  // тропинка не прячется под кронами
@@ -111,7 +131,6 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
     map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
     dropBank(map, [path], 2.5);
   }
-  return { ok: true, b };
 }
 
 export function allBuildings(econs) { return econs.flatMap(e => e.buildings); }
@@ -251,7 +270,7 @@ export function stepWorld(map, W, dt) {
     if (best && bd <= reachOf(s)) {
       s.fight = best.id;
       s.face = Math.atan2(best.y - s.y, best.x - s.x);
-      best.pend += T.dps * count(s) * dt * 0.5 * (1 - TYPES[best.type].armor);
+      best.pend += T.dps * count(s) * dt * 0.5 * (1 - TYPES[best.type].armor) * (W.morale ? W.morale[s.owner] : 1);
       continue;
     }
     s.fight = 0;
@@ -266,14 +285,12 @@ export function stepWorld(map, W, dt) {
     const dx = tgt[0] - s.x, dy = tgt[1] - s.y, d = Math.hypot(dx, dy);
     const onRoad = nav.road[nav.cellOf(s.x, s.y)];
     const step = T.speed * SPEED_K * (onRoad ? 1.4 : 1) * dt;
-    if (d <= step) {
-      s.x = tgt[0]; s.y = tgt[1];
-      if (++s.pi >= s.path.length) { s.path = null; s.dest = null; }
-    } else {
-      s.x += (dx / d) * step; s.y += (dy / d) * step;
-      s.face = Math.atan2(dy, dx);
-    }
+    const arrive = d <= step, nx = arrive ? tgt[0] : s.x + (dx / d) * step, ny = arrive ? tgt[1] : s.y + (dy / d) * step;
+    if (W.wallCheck && W.wallCheck(s, s.x, s.y, nx, ny, dt)) { s.face = Math.atan2(dy, dx); continue; }   // вражеская стена (forts.js)
+    s.x = nx; s.y = ny;
+    if (arrive) { if (++s.pi >= s.path.length) { s.path = null; s.dest = null; } } else s.face = Math.atan2(dy, dx);
   }
+  if (W.fortStep) W.fortStep(dt);                           // обстрел фортов (forts.js)
   const dead = [];
   for (const s of sq) { s.hp -= s.pend; if (s.hp <= 0) dead.push(s.id); }
   if (dead.length) { if (W.onLost) for (const s of sq) if (s.hp <= 0) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0); }
@@ -302,8 +319,7 @@ export function botBuildSpot(map, st, econs, W, owner, rand) {
 
 // Один день бота: доход, строительство (редко и с лимитом) или улучшение, найм, изредка поход на соседа
 export function botDay(map, st, econs, W, owner, rand, day) {
-  const econ = econs[owner];
-  stepDay(econ);
+  const econ = econs[owner];             // доход идёт непрерывно (stepEconomy в кадре), здесь только решения
   if (rand() < 0.4) return;
   const plan = BOT_PLANS[owner % BOT_PLANS.length];
   let acted = false;
@@ -335,4 +351,69 @@ export function botDay(map, st, econs, W, owner, rand, day) {
     W.caps.forEach((c, i) => { const d = Math.hypot(c.x - me.x, c.y - me.y); if (i !== owner && (!W.hostile || W.hostile(owner, i)) && d < bd) { bd = d; best = i; } });
     if (best >= 0) orderMove(map, W, idle, W.caps[best].x, W.caps[best].y);
   }
+}
+
+// ---------- основание городов ----------
+
+// свои центры (столица и города) и чужие
+const centers = (W, econs, owner) => {
+  const mine = [{ x: W.caps[owner].x, y: W.caps[owner].y }, ...econs[owner].cities], foes = [];
+  econs.forEach((e, i) => { if (i !== owner) { foes.push(W.caps[i], ...e.cities); } });
+  return { mine, foes };
+};
+
+// нет ли гор ближе r: кольца точек вокруг (h >= порога гор)
+function rockNear(map, x, y, r) {
+  for (const k of [0.35, 0.7, 1]) for (let a = 0; a < 16; a++) {
+    const q = a * Math.PI / 8;
+    if (map.T.heightAt(x + Math.cos(q) * r * k, y + Math.sin(q) * r * k) >= MOUNT_H) return true;
+  }
+  return map.T.heightAt(x, y) >= MOUNT_H;
+}
+
+// Можно ли основать город в точке: 300–650 px от своих, не ближе 300 до чужих, равнина, 90 px от воды, 85 от гор
+export function cityCheck(map, st, econs, W, owner, x, y) {
+  if (x < 120 || y < 120 || x > WORLD_W - 120 || y > WORLD_H - 120) return { ok: false, reason: 'Слишком близко к краю карты' };
+  const { mine, foes } = centers(W, econs, owner);
+  let nearest = Infinity;
+  for (const c of mine) nearest = Math.min(nearest, Math.hypot(c.x - x, c.y - y));
+  if (nearest < CITY_RING[0]) return { ok: false, reason: 'Слишком близко к своему городу (нужно от 300 px)' };
+  if (nearest > CITY_RING[1]) return { ok: false, reason: 'Слишком далеко от своих городов (до 650 px)' };
+  for (const c of foes) if (Math.hypot(c.x - x, c.y - y) < CITY_FOE_GAP) return { ok: false, reason: 'Слишком близко к чужому городу' };
+  const nav = map.nav;
+  if (!nav.inMain(x, y) || !map.geo.buildable(x, y)) return { ok: false, reason: 'Города стоят только на равнине' };
+  if (nav.river[nav.cellOf(x, y)] || map.geo.water.nearWater(x, y, CITY_WATER)) return { ok: false, reason: 'Рядом вода: нужно 90 px' };
+  if (rockNear(map, x, y, CITY_ROCK)) return { ok: false, reason: 'Рядом горы: нужно 85 px' };
+  if (nearRoad(map, x, y, 60) || nearRoad(map, x, y, 40, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит дорога' };
+  const o = st.owner[map.provinceAt(x, y)];
+  if (o !== -1 && o !== owner) return { ok: false, reason: 'Это земля другой страны' };
+  for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < CAPITAL_CLEAR * CITY_K + 20) return { ok: false, reason: 'Место занято зданием' };
+  return { ok: true };
+}
+
+// Дорога от города к ближайшему своему центру по суше (по морю не строится)
+function roadFrom(map, W, econs, owner, x, y, skip) {
+  const { mine } = centers(W, econs, owner);
+  let best = null, bd = Infinity;
+  for (const c of mine) { if (c === skip) continue; const d = Math.hypot(c.x - x, c.y - y); if (d < bd) { bd = d; best = c; } }
+  return addCityRoad(map, [x, y], best ? [best.x, best.y] : null);
+}
+
+export function foundCity(map, st, econs, W, owner, x, y) {
+  const chk = cityCheck(map, st, econs, W, owner, x, y);
+  if (!chk.ok) return chk;
+  const econ = econs[owner], cost = cityCost();
+  if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
+  const c = addCity(econ, x, y);
+  claimAround(st, owner, x, y, CITY_CLAIM);
+  const roads = roadFrom(map, W, econs, owner, x, y, c);
+  return { ok: true, city: c, road: roads > 0 };
+}
+
+// загрузка сохранения: двор и тропинки зданий, дороги городов
+export function restoreSites(map, econs, W) {
+  econs.forEach((e, i) => {
+    for (const c of e.cities) roadFrom(map, W, econs, i, c.x, c.y, c);
+    for (const b of e.buildings) siteBuilding(map, econs, W, b);
+  });
 }

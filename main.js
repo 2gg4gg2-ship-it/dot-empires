@@ -2,21 +2,23 @@
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
 import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS } from './strategy.js';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js';
 import {
-  createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepDay, zoneOutput, zoneUpkeep, buildCost, canPay, armyCap,
-  barracksLevel, levelCap, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, CASTLE_MAX, CASTLE,
+  createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, armyCap,
+  barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
+  levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP,
 } from './economy.js';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count } from './world.js';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
 import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './worldview.js';
-import { drawCastles, castleSizePx } from './city.js';
+import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer } from './render.js';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js';
+import { attachForts, placeFort, wallPlan, buildWall, FORT, WALL } from './forts.js';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME } from './diplomacy.js';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js';
 import { createDipView } from './dipview.js';
 
 const $ = id => document.getElementById(id);
@@ -65,6 +67,10 @@ let boxMode = false, box = null;
 let flash = null;
 let selected = null;
 let acc = 0, last = performance.now(), lastBake = 0, savedSpeed = 1;
+const SAVE_KEY = 'dotEmpires.save.v2';
+let wallMode = false, wallA = null, wallB = null, wallInfo = null;   // «Стена (соединить)»: первая точка, вторая точка, расчёт цены
+let foundMode = false;     // кнопка «Основать город»: на карте зелёное кольцо допустимой зоны
+let lastSave = 0;
 
 // ---------- экраны ----------
 function showScreen(name) {
@@ -79,7 +85,7 @@ function showScreen(name) {
   set('bar', name === 'play');
   set('tools', name === 'play' && !!tab);
   document.body.classList.toggle('in-game', name === 'pick' || name === 'play');
-  $('btnContinue').disabled = !st;
+  $('btnContinue').disabled = !st && !hasSave();
   if (name !== 'play') $('stats').classList.remove('show');
   syncDock();
 }
@@ -112,7 +118,16 @@ resize();
 
 // ---------- меню и новый мир ----------
 $('btnNew').onclick = () => { $('seed').value = randomSeed(); showScreen('newgame'); };
-$('btnContinue').onclick = () => showScreen(st.phase === 'pick' ? 'pick' : 'play');
+$('btnContinue').onclick = () => {
+  if (st) { showScreen(st.phase === 'pick' ? 'pick' : 'play'); return; }
+  const data = readSave();
+  if (!data) return;
+  const btn = $('btnContinue'); btn.disabled = true; btn.textContent = 'Загрузка…';
+  setTimeout(() => {
+    try { loadGame(data); } catch (err) { toast('Не удалось загрузить: ' + err.message, true); }
+    btn.disabled = false; btn.textContent = 'Продолжить';
+  }, 40);
+};
 $('btnBack').onclick = () => showScreen(st ? (st.phase === 'pick' ? 'pick' : 'play') : 'menu');
 $('btnRoll').onclick = () => { $('seed').value = randomSeed(); };
 $('btnCreate').onclick = () => {
@@ -174,7 +189,7 @@ function createWorldMap(seed) {
   overlay = document.createElement('canvas'); overlay.width = overlay.height = OVER_SIZE;
   overlayKey = '';
   renderer.uploadFill(overlay);
-  selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false;
+  selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false; foundMode = false; wallMode = false; wallA = wallB = wallInfo = null;
   if (dipView) dipView.close();
   cam.fit();
   $('btnCapital').disabled = true;
@@ -192,8 +207,8 @@ $('btnCapital').onclick = () => {
   W.caps = st.countries.map(c => ({ x: c.x, y: c.y }));
   W.hostile = (a, b) => hostile(st.dip, a, b);          // воюют только страны в статусе «война»
   W.onLost = o => { st.dip.lost[o]++; };                // счёт потерь для оценки победы
-  let a = (st.seed * 7919 + 13) >>> 0;
-  botRand = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  attachForts(W, econs, map);
+  botRand = makeRand(st.seed * 7919 + 13);
   renderBar(); renderTools();
   showScreen('play');
   cam.focus(st.countries[0].x, st.countries[0].y, 2.5);
@@ -201,11 +216,15 @@ $('btnCapital').onclick = () => {
 };
 
 // ---------- время ----------
+function makeRand(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => setSpeed(st, Number(b.dataset.speed)); });
 
+// доход идёт непрерывно в кадре (stepEconomy); раз в день только решения ботов
 function onNewDay(day) {
   if (!econs.length) return;
-  stepDay(econs[0]);
   for (let i = 1; i < econs.length; i++) botDay(map, st, econs, W, i, botRand, day);
   if (st.dip) dipDay(st.dip, dctx(), day);
 }
@@ -231,27 +250,39 @@ const ICONS = {
   sawmill: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="1.8"/>',
   forge: '<path d="M3 9h14c2 0 3 1 3 3H3z" fill="currentColor"/><rect x="8" y="12.5" width="5" height="4" fill="currentColor"/><rect x="5" y="17" width="11" height="3" rx="1" fill="currentColor"/>',
   market: '<path d="M3 10l2-5h14l2 5z" fill="currentColor"/><path d="M5 10v9h14v-9" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  fort: '<path d="M3 20V8h3v3h3V8h2v0h2v0h2v3h3V8h3v12zM10 20v-5a2 2 0 014 0v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  wall: '<path d="M2 8h20v12H2zM2 14h20M8 8v6M16 8v6M12 14v6M5 4h3v4H5zM16 4h3v4h-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/>',
   select: '<path d="M4 4h5M4 4v5M20 4h-5M20 4v5M4 20h5M4 20v-5M20 20h-5M20 20v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   all: '<circle cx="8" cy="9" r="3" fill="currentColor"/><circle cx="16" cy="9" r="3" fill="currentColor"/><circle cx="12" cy="16" r="3" fill="currentColor"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
 };
 const svg = (name, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICONS[name]}</svg>`;
-const RES_ICON = { food: 'farm', wood: 'wood', gold: 'coin', iron: 'iron' };
-const KIND_ICON = { castle: 'city', farm: 'farm', sawmill: 'sawmill', forge: 'forge', market: 'market', barracks: 'barracks' };
-const fmt = n => (n > 0 ? '+' : n < 0 ? '−' : '+') + Math.abs(n);
+const RES_ICON = { food: 'farm', wood: 'wood', gold: 'coin', iron: 'iron', manpower: 'all' };
+const KIND_ICON = { castle: 'city', city: 'city', farm: 'farm', sawmill: 'sawmill', forge: 'forge', market: 'market', barracks: 'barracks', fort: 'fort' };
+const num = v => { const r = Math.round(v * 10) / 10; return Number.isInteger(r) ? String(r) : r.toFixed(1); };
+const fmt = n => (n > 0.05 ? '+' : n < -0.05 ? '−' : '+') + num(Math.abs(n));
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const chips = (cost, econ) => Object.entries(cost).map(([r, v]) => `<span class="pc">${svg(RES_ICON[r])}${v}</span>`).join('');
 const me = () => econs[0];
 
 // ---------- нижняя панель: СТРОЙКА / АРМИЯ / МЕНЮ ----------
-const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['menu', 'Меню']];
+const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['city', 'Основать город'], ['menu', 'Меню']];
 function renderBar() {
-  $('bar').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${svg(k)}<span>${n}</span></button>`).join('');
+  $('bar').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k || (k === 'city' && foundMode) ? 'on' : ''}">${svg(k)}<span>${n}</span></button>`).join('');
   $('bar').querySelectorAll('button').forEach(b => { b.onclick = () => onTab(b.dataset.tab); });
 }
 function onTab(k) {
   if (k === 'menu') { openStats(); return; }
+  if (k === 'city') {
+    foundMode = !foundMode; tab = null; placeKind = null; wallMode = false; wallA = wallB = wallInfo = null; boxMode = false; selB = null;
+    renderBar(); renderTools(); renderCard();
+    $('tools').classList.remove('show');
+    syncDock();
+    if (foundMode) toast(`Основать город: ${cityCost().gold} золота, ${cityCost().wood} дерева, ${cityCost().food} еды. Тапни по зелёному кольцу`);
+    return;
+  }
+  foundMode = false; wallMode = false; wallA = wallB = wallInfo = null;
   if (k === 'dip') { dipView.open(0); return; }
   tab = tab === k ? null : k;
   placeKind = null; boxMode = false;
@@ -278,11 +309,19 @@ function renderTools() {
   if (tab === 'build') {
     const cards = ORDER.map(k => {
       const c = el('button', 'tc' + (placeKind === k ? ' sel' : ''), `${svg(KIND_ICON[k])}<span>${BUILDINGS[k].short}</span><span class="price">${chips(buildCost(me(), k))}</span>`);
-      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; renderTools(); renderCard(); if (placeKind) toast('Тапни по своей земле: здание встанет сразу'); };
+      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; wallMode = false; wallA = wallB = wallInfo = null; renderTools(); renderCard(); if (placeKind) toast(k === 'fort' ? 'Тапни по своей земле: от городов и фортов 120 px, от воды и гор 65 px' : 'Тапни по своей земле: здание встанет сразу'); };
       towerBtns.push(['b', k, c]);
       return c;
     });
-    tools.appendChild(block(placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
+    const wc = el('button', 'tc' + (wallMode ? ' sel' : ''), `${svg('wall')}<span>Стена (соединить)</span><span class="price">${chips(WALL.rate)}</span>`);
+    wc.title = 'Цена за каждые 10 px длины';
+    wc.onclick = () => {
+      wallMode = !wallMode; placeKind = null; selB = null; wallA = wallB = wallInfo = null;
+      renderTools(); renderCard();
+      if (wallMode) toast('Тапни по первой своей крепости или городу (цена за 10 px: 1.2 дерева, 0.8 железа, 0.5 золота)');
+    };
+    cards.push(wc);
+    tools.appendChild(block(wallMode ? 'Стена · выбери две крепости или города (до 550 px)' : placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
   } else {
     const ctl = [
       ['all', 'Все', () => { sel = new Set(W.squads.filter(s => s.owner === 0).map(s => s.id)); toast(`Выбрано отрядов: ${sel.size}`); }],
@@ -320,53 +359,68 @@ function updateAfford() {
   }
 }
 
-// ---------- окошко здания: улучшить / снести (здесь и только здесь виден уровень) ----------
-function prodText(kind, lv) {
-  if (kind === 'castle') return lv > 1 ? `+${lv - 1} ко всему доходу` : 'без бонуса';
-  if (kind === 'barracks') return `отряды до ${3 + 3 * lv} · расход ${Object.entries(zoneUpkeep(kind, lv)).map(([r, v]) => `−${v} ${RES_GEN[r].toLowerCase()}`).join(', ')}`;
-  return Object.entries(zoneOutput(kind, lv)).map(([r, v]) => `+${v} ${RES_GEN[r]} / день`).join(', ');
+// ---------- карточка здания (снизу): название, Ур. X/5, HP, прирост, «Улучшить» и «Починить» ----------
+function netText(kind, lv) {
+  if (kind === 'fort') return `обстрел ${FORT.dmg} урона / ${FORT.every} с · радиус ${FORT.range} px · броня ${FORT.armor}`;
+  const out = Object.entries(zoneOutput(kind, lv)).map(([r, v]) => `+${num(v)} ${RES_GEN[r].toLowerCase()}`);
+  const up = Object.entries(zoneUpkeep(kind)).map(([r, v]) => `−${num(v)} ${RES_GEN[r].toLowerCase()}`);
+  return [...out, ...up].join(', ') + ' / д';
+}
+function nameOf(econ, b) {
+  if (b.kind === 'castle') return `Столица · ${econ.name}`;
+  if (b.kind === 'city') return `Город ${econ.cities.indexOf(b) + 1}`;
+  return BUILDINGS[b.kind].name;
 }
 let cardKey = '';
 function renderCard(force) {
   const box = $('bcard');
   if (!selB || !econs.length) { box.classList.remove('show'); cardKey = ''; return; }
   const b = selB, mineB = b.owner === 0, econ = econs[b.owner];
-  const castle = b.kind === 'castle';
-  const lv = castle ? econ.castle : b.lv;
-  const chk = mineB ? canUpgrade(econ, castle ? { kind: 'castle' } : b) : { ok: false, reason: '' };
-  const key = [b.kind, b.id, lv, econ.castle, chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
+  const castle = b.kind === 'castle', big = castle || b.kind === 'city';
+  const lv = levelOf(econ, b), hp = Math.round(hpOf(econ, b)), mhp = maxHpFor(econ, b);
+  const chk = mineB ? canUpgrade(econ, b) : { ok: false, reason: '' };
+  const rp = mineB ? repairInfo(econ, b) : null;
+  const key = [b.kind, b.id, lv, hp, chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
   if (!force && key === cardKey && box.classList.contains('show')) return;
   cardKey = key;
-  const name = castle ? `Замок · ${econ.name}` : BUILDINGS[b.kind].name;
-  const max = castle ? CASTLE_MAX : levelCap(econ);
-  const done = lv >= (castle ? CASTLE_MAX : 5);
-  const next = castle ? `здания до ур. ${Math.min(5, econ.castle + 2)}, доход +1` : prodText(b.kind, lv + 1);
+  const done = lv >= MAX_LV;
   const cost = chk.cost || {};
-  const chipsHtml = Object.entries(cost).map(([r, v]) => `<span class="chip${econ.res[r] >= v ? '' : ' no'}">${svg(RES_ICON[r])}${v}</span>`).join('');
+  const chipsHtml = o => Object.entries(o).map(([r, v]) => `<span class="chip${econ.res[r] >= v ? '' : ' no'}">${svg(RES_ICON[r])}${v}</span>`).join('');
+  const pct = Math.max(0, Math.min(100, hp / mhp * 100));
   box.innerHTML =
     `<button class="x" aria-label="Закрыть">✕</button>` +
-    `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${name}</b><small>Ур. ${lv} / ${max}${!castle && max < 5 && mineB ? ' · выше — улучшите замок' : ''}</small></div></div>` +
-    `<div class="ln"><span>Сейчас</span><b>${castle ? prodText('castle', lv) : prodText(b.kind, lv)}</b></div>` +
-    (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${next}</b></div>` : '') +
-    (mineB ? `<div class="act"><div class="chips">${done ? '' : chipsHtml}</div><div class="btns">` +
-      (castle ? '' : `<button class="rm">Снести</button>`) +
+    `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${nameOf(econ, b)}</b><small>Ур. ${lv} / ${MAX_LV}</small></div></div>` +
+    `<div class="hp"><div class="bar"><i class="${pct < 35 ? 'low' : ''}" style="width:${pct}%"></i></div><span>${hp} / ${mhp} HP</span></div>` +
+    `<div class="ln"><span>Прирост</span><b>${netText(b.kind, lv)}</b></div>` +
+    (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${netText(b.kind, lv + 1)} · ${mhp + (maxHpOf(b.kind, lv + 1) - maxHpOf(b.kind, lv))} HP</b></div>` : '') +
+    (mineB ? `<div class="act"><div class="chips">${done ? '' : chipsHtml(cost)}</div><div class="btns">` +
+      (big ? '' : `<button class="rm">Снести</button>`) +
+      `<button class="rp" ${rp.missing > 0 && rp.units > 0 ? '' : 'disabled'}>Починить</button>` +
       `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : 'Улучшить'}</button></div></div>` +
+      (rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
       (!chk.ok && !done ? `<div class="why">${cap1(chk.reason)}</div>` : '') : `<div class="why" style="color:#a3a593">Чужая страна</div>`);
   box.classList.add('show');
   box.querySelector('.x').onclick = () => { selB = null; renderCard(); };
   const go = box.querySelector('.go');
   if (go) go.onclick = () => {
-    const r = upgrade(econ, castle ? { kind: 'castle' } : b);
+    const r = upgrade(econ, b);
     if (!r.ok) { toast(cap1(r.reason), true); return; }
-    toast(`${castle ? 'Замок' : BUILDINGS[b.kind].short}: уровень ${castle ? econ.castle : b.lv}`);
-    resKey = ''; renderCard(true); renderTools();
+    toast(`${nameOf(econ, b)}: уровень ${levelOf(econ, b)}`);
+    resKey = ''; renderCard(true); renderTools(); saveGame();
+  };
+  const rpb = box.querySelector('.rp');
+  if (rpb) rpb.onclick = () => {
+    const r = repair(econ, b);
+    if (!r.ok) { toast(cap1(r.reason), true); return; }
+    toast(r.full ? 'Отремонтировано' : `Отремонтировано частично: +${r.hp} HP`);
+    resKey = ''; renderCard(true); saveGame();
   };
   const rm = box.querySelector('.rm');
   if (rm) rm.onclick = () => {
     const back = demolish(econ, b);
     selB = null; renderCard();
     toast('Снесено' + (back ? `: возвращено ${Object.entries(back).filter(([, v]) => v).map(([r, v]) => `${v} ${RES_GEN[r].toLowerCase()}`).join(', ')}` : ''));
-    resKey = ''; renderTools();
+    resKey = ''; renderTools(); saveGame();
   };
 }
 
@@ -386,19 +440,19 @@ function openStats() {
 $('btnResume').onclick = () => { $('stats').classList.remove('show'); setSpeed(st, savedSpeed); };
 $('btnStatsNew').onclick = () => { $('stats').classList.remove('show'); $('seed').value = randomSeed(); showScreen('newgame'); };
 
-// ---------- верхняя панель ресурсов ----------
+// ---------- верхняя панель ресурсов: запас и чистый прирост в день (+14/д) ----------
 let resKey = '';
 function updateRes() {
   const show = screen === 'play' && econs.length;
   const bar = $('res');
   bar.classList.toggle('show', !!show);
   if (!show) return;
-  const inc = dailyIncome(me());
-  const key = RESOURCES.map(r => Math.floor(me().res[r]) + '/' + inc[r]).join(',');
+  const inc = dailyIncome(me()), mp = maxManpower(me());
+  const key = RESOURCES.map(r => Math.floor(me().res[r]) + '/' + Math.round(inc[r] * 10)).join(',') + '/' + mp;
   if (key !== resKey) {
     resKey = key;
     bar.innerHTML = RESOURCES.map(r =>
-      `<span title="${RES_NAME[r]}">${svg(RES_ICON[r])}${Math.floor(me().res[r])}<small class="inc${inc[r] < 0 ? ' neg' : inc[r] === 0 ? ' zero' : ''}">${fmt(inc[r])}</small></span>`).join('');
+      `<span title="${RES_NAME[r]}">${svg(RES_ICON[r])}${Math.floor(me().res[r])}${r === 'manpower' ? `<small class="cap">/${mp}</small>` : ''}<small class="inc${inc[r] < -0.05 ? ' neg' : Math.abs(inc[r]) <= 0.05 ? ' zero' : ''}">${fmt(inc[r])}/д</small></span>`).join('');
     updateAfford(); renderCard();
   }
 }
@@ -460,6 +514,16 @@ function onTap(sx, sy) {
   }
   if (screen !== 'play') return;
 
+  if (foundMode) {
+    const r = foundCity(map, st, econs, W, 0, wx, wy);
+    if (!r.ok) { toast(r.reason, true); return; }
+    flash = { x: wx, y: wy, t: performance.now() / 1000 };
+    foundMode = false; resKey = ''; renderBar(); renderTools();
+    toast(r.road ? 'Город основан, дорога проложена' : 'Город основан (по суше к своим городам дороги нет)');
+    saveGame();
+    return;
+  }
+  if (wallMode) { wallTap(sx, sy); return; }
   const mineSq = squadAtScreen(W, cam, sx, sy, 0);
   if (mineSq) { sel = sel.has(mineSq.id) && sel.size === 1 ? new Set() : new Set([mineSq.id]); selB = null; renderCard(); return; }
   const foe = squadAtScreen(W, cam, sx, sy);
@@ -477,16 +541,16 @@ function onTap(sx, sy) {
       renderCard(true);
       return;
     }
-    if (c && c.id !== 0) { selB = null; renderCard(); dipView.open(c.id); return; }   // чужой замок: окно дипломатии
-    if (c) { selB = { kind: 'castle', id: 0, owner: c.id }; renderTools(); renderCard(true); return; }
+    if (c && c.owner !== 0) { selB = null; renderCard(); dipView.open(c.owner); return; }   // чужой замок или город: окно дипломатии
+    if (c) { selB = c.kind === 'city' ? c.city : { kind: 'castle', id: 0, owner: c.owner }; renderTools(); renderCard(true); return; }
   }
   if (placeKind) {
-    const r = placeBuilding(map, st, econs, W, 0, placeKind, wx, wy);
+    const r = (placeKind === 'fort' ? placeFort : placeBuilding)(map, st, econs, W, 0, placeKind, wx, wy);
     if (!r.ok) { toast(r.reason, true); return; }
     flash = { x: wx, y: wy, t: performance.now() / 1000 };
     if (placeKind === 'barracks') hubId = r.b.id;
     toast(`${BUILDINGS[placeKind].short} построена`);
-    resKey = ''; renderTools();
+    resKey = ''; renderTools(); saveGame();
     return;
   }
   const mine = W.squads.filter(s => sel.has(s.id));
@@ -500,15 +564,42 @@ function onTap(sx, sy) {
   toast(c ? `${c.name}${c.player ? ' · это вы' : ''}` : 'Ничья земля');
 }
 
+// ---------- стены: тап по первой крепости/городу, тап по второй (предпросмотр с ценой), повторный тап — подтверждение ----------
+function wallNodeAt(sx, sy) {
+  const b = buildingAtScreen(econs, cam, sx, sy), c = castleAtScreen(sx, sy);
+  const fb = b && b.b.owner === 0 && b.b.kind === 'fort' ? { x: b.b.x, y: b.b.y, score: b.score } : null;
+  let cn = null;
+  if (c && c.owner === 0) { const p = c.kind === 'city' ? c.city : st.countries[0]; cn = { x: p.x, y: p.y, score: c.score }; }
+  return fb && (!cn || fb.score < cn.score) ? fb : cn;
+}
+const costText = c => `${num(c.wood)} дерева · ${num(c.iron)} железа · ${num(c.gold)} золота`;
+function wallTap(sx, sy) {
+  const n = wallNodeAt(sx, sy), same = (p, q) => p && q && Math.hypot(p.x - q.x, p.y - q.y) < 2;
+  if (!n) { if (wallB) { wallB = wallInfo = null; toast('Вторая точка сброшена'); } else if (wallA) { wallA = null; toast('Выбор отменён'); } else toast('Тапни по своей крепости или городу', true); return; }
+  if (!wallA || same(n, wallA)) { if (wallA) { wallA = null; toast('Выбор отменён'); } else { wallA = n; toast('Первая точка выбрана. Тапни по второй крепости или городу'); } return; }
+  if (wallB && same(n, wallB)) {
+    const r = buildWall(map, econs, 0, wallA, wallB);
+    if (!r.ok) { toast(r.reason, true); wallInfo = wallPlan(map, econs, 0, wallA, wallB); return; }
+    toast(`Стена построена: ${Math.round(r.len)} px` + (r.gates ? `, ворот: ${r.gates}` : ''));
+    wallA = wallB = wallInfo = null; resKey = ''; saveGame();
+    return;
+  }
+  wallB = n; wallInfo = wallPlan(map, econs, 0, wallA, wallB);
+  if (wallInfo.ok) toast(`Стена ${Math.round(wallInfo.len)} px: ${costText(wallInfo.cost)}. Тапни по этой точке ещё раз для постройки`);
+  else toast(wallInfo.reason, true);
+}
+
 function castleAtScreen(sx, sy) {
   let best = null, bs = 1;
-  for (const c of st.countries) {
-    const R = Math.max(30, castleSizePx(cam, econs[c.id].castle) * 0.55);    // палец: не меньше 30 px и весь увеличенный замок
-    const px = (c.x - cam.x) * cam.scale + cam.viewW / 2, py = (c.y - cam.y) * cam.scale + cam.viewH / 2;
+  const test = (x, y, lv, kk, obj) => {
+    const R = Math.max(30 * kk, castleSizePx(cam, lv, kk) * 0.55);   // палец: не меньше 30 px и весь увеличенный замок
+    const px = (x - cam.x) * cam.scale + cam.viewW / 2, py = (y - cam.y) * cam.scale + cam.viewH / 2;
     const score = Math.hypot(px - sx, py - sy) / R;
-    if (score < bs) { bs = score; best = c; }
-  }
-  return best && { id: best.id, score: bs };
+    if (score < bs) { bs = score; best = { ...obj, score }; }
+  };
+  for (const c of st.countries) test(c.x, c.y, econs[c.id].castle, 1, { kind: 'castle', id: 0, owner: c.id });
+  for (const e of econs) for (const c of e.cities) test(c.x, c.y, c.lv, CITY_K, { kind: 'city', city: c, owner: e.id });
+  return best;
 }
 
 // место будущей столицы: кольцо в точке касания
@@ -522,13 +613,39 @@ function drawPick() {
   }
 }
 
+// допустимая зона нового города: зелёное полупрозрачное кольцо 300–650 px вокруг своих городов, красные круги 300 px у чужих
+function drawFoundZone() {
+  fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sc = cam.scale, toS = (x, y) => [(x - cam.x) * sc + cam.viewW / 2, (y - cam.y) * sc + cam.viewH / 2];
+  const near = (x, y, r) => { const [px, py] = toS(x, y); return px > -r * sc && py > -r * sc && px < cam.viewW + r * sc && py < cam.viewH + r * sc; };
+  const mineC = [W.caps[0], ...me().cities];
+  for (const c of mineC) {
+    if (!near(c.x, c.y, CITY_RING[1])) continue;
+    const [px, py] = toS(c.x, c.y);
+    fxc.beginPath(); fxc.arc(px, py, CITY_RING[1] * sc, 0, Math.PI * 2); fxc.arc(px, py, CITY_RING[0] * sc, 0, Math.PI * 2, true);
+    fxc.fillStyle = 'rgba(70,210,100,0.22)'; fxc.fill('evenodd');
+    fxc.lineWidth = 2; fxc.strokeStyle = 'rgba(130,255,150,0.75)';
+    fxc.beginPath(); fxc.arc(px, py, CITY_RING[1] * sc, 0, Math.PI * 2); fxc.stroke();
+    fxc.setLineDash([8, 6]); fxc.beginPath(); fxc.arc(px, py, CITY_RING[0] * sc, 0, Math.PI * 2); fxc.stroke(); fxc.setLineDash([]);
+  }
+  econs.forEach((e, i) => {
+    if (i === 0) return;
+    for (const c of [W.caps[i], ...e.cities]) {
+      if (!near(c.x, c.y, CITY_FOE_GAP)) continue;
+      const [px, py] = toS(c.x, c.y);
+      fxc.beginPath(); fxc.arc(px, py, CITY_FOE_GAP * sc, 0, Math.PI * 2); fxc.fillStyle = 'rgba(220,60,60,0.18)'; fxc.fill();
+      fxc.lineWidth = 1.5; fxc.strokeStyle = 'rgba(255,110,110,0.6)'; fxc.stroke();
+    }
+  });
+}
+
 // ---------- HUD ----------
 function hudUpdate() {
   if (!st || screen === 'menu' || screen === 'newgame') return;
   if (screen === 'pick') { $('hudTitle').textContent = 'Выбор столицы'; $('hudSub').textContent = 'Время остановлено'; return; }
   const c = countryAt(st, map.provinceAt(cam.x, cam.y));
   $('hudTitle').textContent = `День ${st.day} · ${c ? c.name : 'Ничья земля'}`;
-  $('hudSub').textContent = `Ваши земли: ${ownedBy(st, 0)} · отряды ${squadCount(W, 0)}/${armyCap(me())} · стран: ${st.countries.length}`;
+  $('hudSub').textContent = `Земли ${ownedBy(st, 0)} · отряды ${squadCount(W, 0)}/${armyCap(me())} · дух ${Math.round(me().morale)}% · стран ${st.countries.length}`;
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.speed) === st.speed));
 }
 
@@ -547,6 +664,9 @@ function frame(now) {
     }
   }
   if (W && screen === 'play' && st.speed > 0) {
+    const secs = real * st.speed, days = secs / DAY_LENGTH;      // непрерывно: ratePerDay / 5.0 * dt * gameSpeed
+    for (const e of econs) stepEconomy(e, days, secs);
+    W.morale = econs.map(e => e.morale / 100);
     acc += real * st.speed;
     let guard = 40;
     while (acc >= STEP && guard--) {
@@ -565,9 +685,14 @@ function frame(now) {
   if (screen === 'pick' && selected) drawPick();
   if (st && screen === 'play' && W) {
     const t = now / 1000;
+    drawWalls(fxc, cam, dpr, econs, t);
     drawCastles(fxc, cam, dpr, st, econs.map(e => e.castle), t);
+    drawCities(fxc, cam, dpr, st, econs, t);
+    if (foundMode) drawFoundZone();
     drawBuildings(fxc, cam, dpr, econs, selB && selB.kind !== 'castle' ? selB : null, t, flash);
     drawSquads(fxc, cam, dpr, W, sel, sprites, t);
+    drawFortFx(fxc, cam, dpr, W.shots, selB && selB.kind === 'fort' ? selB : null, FORT.range);
+    if (wallMode && wallA) drawWallPreview(fxc, cam, dpr, wallA, wallB, wallInfo, wallB && wallInfo ? (wallInfo.ok ? costText(wallInfo.cost) + ' · тап ещё раз' : wallInfo.reason) : null);
     drawLabels(fxc, cam, dpr, st, econs.map(e => e.castle));
     if (box) {
       fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -578,6 +703,7 @@ function frame(now) {
   }
   hudUpdate();
   updateRes();
+  if (W && screen === 'play' && now - lastSave > 4000) { lastSave = now; saveGame(); }
   dipFrame(now);
   requestAnimationFrame(frame);
 }
@@ -614,6 +740,60 @@ function panByKeys(dt) {
 fx.addEventListener('contextmenu', e => e.preventDefault());
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__game = { cam, get map() { return map; }, get st() { return st; }, renderer: () => renderer,
+  window.__game = { cam, get map() { return map; }, get st() { return st; }, renderer: () => renderer, get W() { return W; }, get econs() { return econs; }, foundCity, cityCheck, saveGame, readSave,
     found(x, y) { selected = { x, y }; $('btnCapital').disabled = false; $('btnCapital').click(); } };
 }
+
+
+// ---------- сохранение в localStorage ----------
+function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; } }
+function readSave() {
+  try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); return d && d.v === 2 ? d : null; } catch { return null; }
+}
+// мир восстанавливается по seed; сохраняются: страны и владения, время и скорость, экономика (ресурсы, дух, столица, города, здания, HP, уровни), отряды
+function saveGame() {
+  if (!st || !W || st.phase !== 'play') return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 2, seed: st.seed,
+      st: { countries: st.countries, owner: Array.from(st.owner), day: st.day, acc: st.acc, speed: st.speed, dip: packDip(st.dip) },
+      econs, W: { squads: W.squads, nextSquad: W.nextSquad, caps: W.caps },
+    }));
+  } catch { /* переполнено или запрещено: игра идёт без сохранения */ }
+}
+// дипломатия: типизированные массивы и Map превращаем в обычные структуры
+function packDip(d) {
+  if (!d) return null;
+  return { n: d.n, t: d.t, rel: Array.from(d.rel), status: d.status, until: Array.from(d.until), wars: [...d.wars], cb: d.cb, ready: d.ready, offers: d.offers, cd: [...d.cd], vassalOf: Array.from(d.vassalOf), lost: d.lost };
+}
+function unpackDip(p, n, seed) {
+  const d = createDiplomacy(n, seed);
+  if (!p || p.n !== n) return d;
+  d.t = p.t; d.rel = Float32Array.from(p.rel); d.status = p.status; d.until = Float32Array.from(p.until);
+  d.wars = new Map(p.wars); d.cb = p.cb; d.ready = p.ready; d.offers = p.offers; d.cd = new Map(p.cd);
+  d.vassalOf = Int16Array.from(p.vassalOf); d.lost = p.lost;
+  return d;
+}
+function loadGame(d) {
+  createWorldMap(d.seed);
+  st.countries = d.st.countries;
+  st.owner = Int16Array.from(d.st.owner);
+  st.day = d.st.day; st.acc = d.st.acc || 0; st.phase = 'play'; st.speed = d.st.speed; st.version++;
+  st.rand = makeRand(st.seed + 7 + st.day);
+  st.dip = unpackDip(d.st.dip, st.countries.length, st.seed);
+  econs = d.econs.map((e, i) => ({ cities: [], capHp: 1500, morale: 100, ...e, res: { manpower: 0, ...e.res } }));
+  W = createWorld();
+  W.squads = d.W.squads; W.nextSquad = d.W.nextSquad; W.caps = d.W.caps;
+  W.hostile = (a, b) => hostile(st.dip, a, b);
+  W.onLost = o => { st.dip.lost[o]++; };
+  attachForts(W, econs, map);
+  foundRoads(map, st.countries.map(c => [c.x, c.y]));
+  restoreSites(map, econs, W);
+  botRand = makeRand(st.seed * 7919 + 13 + st.day);
+  renderBar(); renderTools();
+  showScreen('play');
+  cam.focus(st.countries[0].x, st.countries[0].y, 2.5);
+  toast('Игра загружена');
+}
+window.addEventListener('pagehide', saveGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });

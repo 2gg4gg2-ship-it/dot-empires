@@ -485,3 +485,25 @@ export function foundRoads(map, caps) {
   return roads;
 }
 const ROAD_W_PAD = 40;
+
+// Новый город: расчищаем место под замком и прокладываем дорогу к ближайшему своему городу по суше.
+// Если между ними море, дорога не строится (возвращает 0). Старые дороги и их мосты не пересчитываются.
+export function addCityRoad(map, at, to) {
+  const z = CASTLE_HALF + 18;
+  map.terrain.towns.push([at[0], at[1]]);
+  map.cutTrees([at[0] - z, at[1] - z, at[0] + z, at[1] + z + 60], t => Math.abs(t.x - at[0]) < z && t.y > at[1] - z && t.y < at[1] + z + 60 && (t.y < at[1] + z || Math.abs(t.x - at[0]) < 30));
+  if (!to) return 0;
+  const roads = planRoads(map, [[at[0], at[1]], [to[0], to[1]]]), lines = roads.lines || [];
+  if (!lines.length) return 0;
+  const nav = map.nav;
+  for (const l of lines) for (const p of l.pts) nav.road[nav.cellOf(p[0], p[1])] = 1;
+  for (const l of lines) map.cutAlong(l.pts.filter((_, i) => i % 2 === 0), TREE_GAP);
+  const base = map.terrain.roads;
+  for (const r of roads) base.push(r);
+  if (base.lines) base.lines.push(...lines); else base.lines = [...lines];
+  const draw = (ctx, t) => drawRoads(ctx, roads, t ? [t.x - 10, t.y - 10, t.x + t.size + 10, t.y + t.size + 10] : null);
+  const touched = new Set();
+  for (const l of lines) for (const t of map.tilesAlong(l.pts.filter((_, i) => i % 4 === 0), ROAD_W_PAD)) touched.add(t);
+  map.paintTiles([...touched], draw, true);
+  return lines.length;
+}

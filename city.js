@@ -20,7 +20,7 @@ const cache = new Map();
 const shCache = new Map();
 
 export const castleScale = lv => 1 + (Math.max(1, lv) - 1) * 0.06;
-export const castleSizePx = (cam, lv = 1) => Math.max(MIN_PX, CASTLE_W * cam.scale * castleScale(lv));
+export const castleSizePx = (cam, lv = 1, kk = 1) => Math.max(MIN_PX * kk, CASTLE_W * cam.scale * castleScale(lv) * kk);
 
 const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
 function mkCanvas(n) {
@@ -247,13 +247,43 @@ export function castleSprite(color, px = 512) {
 export function drawCastles(ctx, cam, dpr, st, levels, t) {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (const c of st.countries) {
-    const lv = (levels && levels[c.id]) || 1, S = castleSizePx(cam, lv), k = S / SP;
+  for (const c of st.countries) drawOne(ctx, cam, dpr, c, (levels && levels[c.id]) || 1, t, 1);
+  ctx.restore();
+}
+
+// Города: малые замки 0.75 размера столицы, цвет страны, подпись и плашка уровня над крышей
+export function drawCities(ctx, cam, dpr, st, econs, t, kk = 0.75) {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const e of econs) {
+    const col = st.countries[e.id].color;
+    e.cities.forEach((city, i) => {
+      drawOne(ctx, cam, dpr, { x: city.x, y: city.y, color: col, id: e.id + i + 1 }, city.lv, t, kk);
+      const S = castleSizePx(cam, city.lv, kk), sx = (city.x - cam.x) * cam.scale + cam.viewW / 2, sy = (city.y - cam.y) * cam.scale + cam.viewH / 2;
+      if (S < 20 || sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) return;
+      const f = Math.max(9, Math.min(13, S / 8)), top = sy - S * CASTLE_TOP - Math.max(3, S * 0.03);
+      ctx.font = `700 ${f}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const name = `Город ${i + 1}`, tw = ctx.measureText(name).width;
+      ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = '#0a0c12'; ctx.strokeText(name, sx, top - f * 1.6);
+      ctx.fillStyle = '#fff'; ctx.fillText(name, sx, top - f * 1.6);
+      const ph = f + 3, pw = ctx.measureText('Ур. ' + city.lv).width + 10, py = top - f * 0.4;
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(sx - pw / 2, py - ph / 2, pw, ph, ph / 2); else ctx.rect(sx - pw / 2, py - ph / 2, pw, ph);
+      ctx.fillStyle = 'rgba(20,26,20,.88)'; ctx.fill(); ctx.lineWidth = city.lv >= 2 ? 1.8 : 1.1; ctx.strokeStyle = '#e8c970'; ctx.stroke();
+      ctx.font = `700 ${Math.max(8, f - 2)}px system-ui, sans-serif`; ctx.fillStyle = '#fff3c4'; ctx.fillText('Ур. ' + city.lv, sx, py + 0.5);
+      void tw;
+    });
+  }
+  ctx.restore();
+}
+
+function drawOne(ctx, cam, dpr, c, lv, t, kk) {
+  {
+    const S = castleSizePx(cam, lv, kk), k = S / SP;
     const sx = (c.x - cam.x) * cam.scale + cam.viewW / 2, sy = (c.y - cam.y) * cam.scale + cam.viewH / 2;
-    if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) continue;
+    if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) return;
     ctx.drawImage(castleShadow(c.color), sx - CX * k + S * 0.05, sy - CY * k + S * 0.06, S, S);
     ctx.drawImage(castleSprite(c.color, S * dpr), sx - CX * k, sy - CY * k, S, S);
-    if (S < 24) continue;
+    if (S < 24) return;
     const px = sx + (SMOKE.x - CX) * k, py = sy + (SMOKE.y - CY) * k;                                                   // дым
     for (let i = 0; i < 5; i++) {
       const f = ((t * 0.28 + i / 5) % 1), a = (1 - f) * 0.4;
@@ -274,5 +304,4 @@ export function drawCastles(ctx, cam, dpr, st, levels, t) {
     ctx.closePath(); ctx.fillStyle = fl; ctx.fill(); ctx.lineWidth = Math.max(1, 1.1 * k); ctx.strokeStyle = '#0c0d0f'; ctx.stroke();
     ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fill();
   }
-  ctx.restore();
 }

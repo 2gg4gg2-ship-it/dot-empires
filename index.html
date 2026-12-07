@@ -138,6 +138,19 @@
   #btnCapital { background:linear-gradient(#a8844c,#6e522b); color:#14100a; font-family:var(--serif); border-radius:4px; }
   button.primary { background:linear-gradient(#a8844c,#6e522b); color:#14100a; border-radius:4px; font-family:var(--serif); }
 
+
+  /* ===== экономика: карточка здания, ресурсы ===== */
+  #res span:nth-child(5) svg { color:#d98a6a; }
+  #res .cap { color:#a3a593; font-size:11px; }
+  #res { font-size:13px; gap:2px; } #res .inc { font-size:10px; }
+  #bcard .hp { display:flex; align-items:center; gap:8px; margin:2px 0 6px; font-size:12px; color:#c9c3ac; }
+  #bcard .hp .bar { flex:1; height:9px; border-radius:5px; background:rgba(0,0,0,.55); border:1px solid #0c0d0f; overflow:hidden; }
+  #bcard .hp .bar i { display:block; height:100%; background:linear-gradient(#7fe08a,#2f9a47); } #bcard .hp .bar i.low { background:linear-gradient(#ff8a7a,#c24a3a); }
+  #bcard .rp { padding:10px 14px; border-radius:10px; font-weight:800; background:linear-gradient(#4a8fb8,#2f6585); color:#eaf6ff; }
+  #bcard .rp:disabled { background:#3a3d3f; color:#7d7a6e; opacity:1; }
+  #bcard .why.rpc { color:#9cc9ff; }
+  #bar button span { font-size:11px; line-height:1.1; }
+
   /* ===== дипломатия ===== */
   #cbs { position:fixed; left:12px; right:12px; top:calc(var(--top) + 112px); z-index:3; display:flex; flex-wrap:wrap; gap:6px; pointer-events:none; }
   .cbchip { pointer-events:auto; display:flex; align-items:center; gap:6px; padding:4px 8px 4px 6px; border-radius:6px; font-family:var(--serif); color:#d9cfb8;
@@ -223,6 +236,7 @@
 <div id="cbs"></div>
 <section id="dip" class="ui"></section>
 <div id="toast"></div>
+<link rel="modulepreload" href="forts.js">
 <script type="module" src="main.js"></script>
 </body>
 </html>
