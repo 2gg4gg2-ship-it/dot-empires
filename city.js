@@ -5,7 +5,7 @@
 import { drawStoneMasonry, drawAgedWood, applyWeatheringAndMoss, drawMuddyGround, seeded, shade } from './texture.js';
 
 import { CASTLE_W as CASTLE_WIDTH } from './scale.js';
-export const CASTLE_W = CASTLE_WIDTH;   // ширина замка в мировых единицах: 145 ед.: частокол 122 px
+export const CASTLE_W = CASTLE_WIDTH;   // ширина замка в мировых единицах: 150 * BUILDING_SCALE (0.6) = 90
 // верхний край замка вместе со штандартом и нижний край рва, в долях размера спрайта: от них считаются подписи и радиус тапа
 export const CASTLE_TOP = 140 / 256, CASTLE_BOTTOM = 116 / 256;
 const MIN_PX = 12;                  // при отдалении замок не мельче этого
@@ -199,12 +199,12 @@ function paint(c, col, res) {
 
   // --- подъёмный мост на цепях ---
   const by = CY + M - 14;
-  // ширина моста 26 ед. спрайта = 14.7 px мира = ширина кромки главного тракта (1.18 * ROAD_W = 14.2)
-  drawAgedWood(c, CX - 13, by, 26, 34, '#3A2618', false, 81);       // 26 ед. спрайта * 145/256 = 14.7 px мира
-  c.beginPath(); c.rect(CX - 13, by, 26, 34); ink(c, 1.4);
-  c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(CX - 13, by, 26, 3);
+  // ширина моста = ширина ворот (20) = ширина тёмной кромки главного тракта (1.18 * ROAD_W = 7.08 при ширине 7.03)
+  drawAgedWood(c, CX - 10, by, 20, 34, '#3A2618', false, 81);
+  c.beginPath(); c.rect(CX - 10, by, 20, 34); ink(c, 1.4);
+  c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(CX - 10, by, 20, 3);
   c.strokeStyle = '#2b2d30'; c.lineWidth = 1.3; c.setLineDash([2.2, 1.6]);                                              // железные цепи
-  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(CX + s * 12, by + 34); c.lineTo(CX + s * 13, CY + W + 5); c.stroke(); }
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(CX + s * 9, by + 34); c.lineTo(CX + s * 10, CY + W + 5); c.stroke(); }
   c.setLineDash([]);
 
   // --- передний ряд частокола ---

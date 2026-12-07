@@ -1,20 +1,19 @@
 import { makeTerrain, LV } from './terrain.js';
 import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js';
-import { buildMountains, drawMountains, MOUNT_H, rockNear } from './mountains.js';
+import { buildMountains, drawMountains, drawScree, drawRock, MOUNT_H } from './mountains.js';
 import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js';
-import { CASTLE_WATER, BUILD_WATER } from './scale.js';
-// Мир 5000x5000 (5x5 плиток по 1000). Данные (высоты, биомы, деревья) лёгкие и считаются по seed; картинка рисуется лениво:
-// мир режется на плитки CHUNK_SPAN x CHUNK_SPAN (5x5 = 25), каждая плитка рисуется на временном холсте
+import { CASTLE_WATER } from './scale.js';
+// Мир 8192x8192. Данные (высоты, биомы, деревья) лёгкие и считаются по seed; картинка рисуется лениво:
+// мир режется на плитки CHUNK_SPAN x CHUNK_SPAN (16x16 = 256), каждая плитка рисуется на временном холсте
 // 1024x1024 только когда попала в камеру, запекается видеокартой и холст сразу освобождается (см. render.js, main.js).
 // Одинаковый seed даёт одинаковую карту.
 
-export const WORLD_W = 5000;
-export const WORLD_H = 5000;
-export const CHUNK_SPAN = 1000;    // сторона плитки в единицах мира; текстура плитки 1024 px (512 на слабых телефонах)
-export const tilePxFor = res => (res >= 2 ? 1024 : 512);
-export const OBJ_K = 0.6;         // масштаб природы (деревья, брёвна, камни, кусты)
-export const GRID = 40;            // провинций по стороне: 40 x 40 = 1600 (по 125 единиц)
-export const NAV_CELL = 10;        // клетка навигации: 500 x 500
+export const WORLD_W = 8192;
+export const WORLD_H = 8192;
+export const CHUNK_SPAN = 512;     // сторона плитки в единицах мира; текстура плитки = CHUNK_SPAN * res px
+export const OBJ_K = 0.36;         // масштаб природы (деревья, брёвна, камни, кусты)
+export const GRID = 64;            // провинций по стороне: 64 x 64 = 4096 (по 128 единиц, как раньше)
+export const NAV_CELL = 16;        // клетка навигации: 512 x 512
 
 const SP = WORLD_W / GRID, JIT = SP * 0.3, CELL = 64, TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -82,17 +81,7 @@ function drawStump(ctx, x, y, r, dr) {
   ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.7); ctx.stroke();
   ctx.fillStyle = 'rgba(88,128,44,0.8)'; ell(ctx, x + r * 0.55, y + r * 0.6, r * 0.45, r * 0.26, 0.7); ctx.fill();
 }
-function drawBoulder(ctx, x, y, r, dr, moss = true) {
-  ctx.fillStyle = 'rgba(20,28,8,0.32)'; ell(ctx, x + r * 0.5, y + r * 0.6, r * 1.15, r * 0.8, 0.5); ctx.fill();
-  const pts = [];
-  for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU, d = r * (0.85 + dr() * 0.3); pts.push([x + Math.cos(a) * d, y + Math.sin(a) * d]); }
-  const path = () => { ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); };
-  const g = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
-  g.addColorStop(0, '#686C70'); g.addColorStop(0.5, '#4B4E52'); g.addColorStop(1, '#27292B');
-  ctx.fillStyle = g; path(); ctx.fill();
-  ctx.strokeStyle = 'rgba(30,32,30,0.5)'; ctx.lineWidth = 1; path(); ctx.stroke();
-  if (moss) for (let k = 0; k < 4; k++) blob(ctx, x - r * 0.2 + (dr() - 0.5) * r, y - r * 0.3 + (dr() - 0.5) * r * 0.6, r * (0.35 + dr() * 0.3), '86,128,44', 0.85);
-}
+function drawBoulder(ctx, x, y, r, dr) { drawRock(ctx, x, y, r, dr); }
 function drawBush(ctx, x, y, r, dr) {
   ctx.fillStyle = 'rgba(20,28,8,0.28)'; ell(ctx, x + r * 0.5, y + r * 0.6, r * 1.3, r * 0.8, 0.5); ctx.fill();
   for (let i = 0; i < 4; i++) {
@@ -207,19 +196,10 @@ function makeNav(T, water) {
     sizes.push(list.length);
   }
   const cellOf = (x, y) => Math.min(n - 1, Math.max(0, (y / NAV_CELL) | 0)) * n + Math.min(n - 1, Math.max(0, (x / NAV_CELL) | 0));
-  // обитаемая суша: материк или остров, где поместится государство (не менее 700 клеток = 70 000 ед.^2)
-  const inMain = (x, y) => sizes[comp[cellOf(x, y)]] >= 700;
-  // столица: не ближе CASTLE_WATER (142) к рекам, озёрам и берегу моря
-  // в кольце поселения (r 230) должно быть место хотя бы под 16 из 24 построек: иначе столица на узком острове
-  const ringRoom = (x, y) => {
-    let ok = 0;
-    for (let a = 0; a < 24; a++) {
-      const q = a * Math.PI / 12, px = x + Math.cos(q) * 230, py = y + Math.sin(q) * 230;
-      if (T.buildable(px, py) && !water.nearWater(px, py, BUILD_WATER)) ok++;
-    }
-    return ok >= 16;
-  };
-  return { n, pass, comp, sizes, river, wet, road: new Uint8Array(n * n), cellOf, inMain, canSettle: (x, y) => inMain(x, y) && T.settleOk(x, y) && !water.nearWater(x, y, CASTLE_WATER) && ringRoom(x, y) && !rockNear(T, x, y, 60, 0.72) };
+  // обитаемая суша: материк или остров, где поместится государство (не менее 300 клеток = ~77 000 ед.^2)
+  const inMain = (x, y) => sizes[comp[cellOf(x, y)]] >= 300;
+  // столица: не ближе CASTLE_WATER (125) к рекам, озёрам и берегу моря
+  return { n, pass, comp, sizes, river, wet, road: new Uint8Array(n * n), cellOf, inMain, canSettle: (x, y) => inMain(x, y) && T.settleOk(x, y) && !water.nearWater(x, y, CASTLE_WATER) };
 }
 
 // res — пикселей плитки на единицу мира (2 — чётко, 1 — для слабых телефонов; всегда степень двойки)
@@ -266,12 +246,12 @@ export function generateMap(seed = 12345, res = 2) {
     for (let cj = Math.max(0, Math.floor(y0 / CELL)); cj <= Math.min(WORLD_H / CELL - 1, Math.floor(y1 / CELL)); cj++) {
       for (let ci = Math.max(0, Math.floor(x0 / CELL)); ci <= Math.min(WORLD_W / CELL - 1, Math.floor(x1 / CELL)); ci++) {
         const r = rng(cellSeed(ci, cj, 1));
-        for (let t = 0; t < 14; t++) {
-          const x = (ci + r()) * CELL, y = (cj + r()) * CELL, u = r(), rad = 11.4 + r() * 5.7, pr = r();   // крона = 2.1 * rad = 24–36 px   // числа берутся всегда: результат не зависит от рамки
+        for (let t = 0; t < 70; t++) {
+          const x = (ci + r()) * CELL, y = (cj + r()) * CELL, rad = (9 + r() * 6) * OBJ_K, u = r(), pr = r();   // числа берутся всегда: результат не зависит от рамки
           if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
           if (T.dist(x, y) > -4) continue;
-          const hh = T.heightAt(x, y), p = T.forestAt(x, y) * 0.95 + (hh >= LV.PLAIN_MIN && hh < 0.69 ? 0.012 : 0);
-          if (pr >= p || !T.treeOk(x, y, rad) || water.wdist(x, y) < rad + 14) continue;    // у воды просека: река не упирается в лес
+          const hh = T.heightAt(x, y), p = T.forestAt(x, y) * 0.9 + (hh >= LV.PLAIN_MIN && hh < 0.69 ? 0.02 : 0);
+          if (pr >= p || !T.treeOk(x, y, rad) || water.wdist(x, y) < rad + 12) continue;    // у воды просека: река не упирается в лес
           const tr = { x, y, r: rad, k: u < 0.3 ? atlas.leafy + Math.floor(u / 0.3 * atlas.pine) : Math.floor((u - 0.3) / 0.7 * atlas.leafy) };
           if (cuts.some(c => x >= c.box[0] && x <= c.box[2] && y >= c.box[1] && y <= c.box[3] && c.pred(tr))) continue;
           out.push(tr);
@@ -345,7 +325,7 @@ export function generateMap(seed = 12345, res = 2) {
     r = mx(r, C.dry[0], dry); g = mx(g, C.dry[1], dry); b = mx(b, C.dry[2], dry);
     const f = T.forestAt(x, y) * 0.85;
     r = mx(r, C.forest[0], f); g = mx(g, C.forest[1], f); b = mx(b, C.forest[2], f);
-    const ft = smooth(0.66, 0.76, h), rk = smooth(0.75, 0.80, h);      // предгорья -> каменистая земля, дальше ровный тёмный камень под хребтами (без пятен и тумана)
+    const ft = smooth(0.64, 0.71, h), rk = smooth(0.70, 0.76, h);      // предгорья -> каменистая земля, дальше ровный тёмный камень под хребтами (без пятен и тумана)
     if (ft > 0) {
       const v = 1 + (vnoise(x / 90, y / 90, 4) - 0.5) * 0.12;
       r = mx(r, mx(C.foot[0], C.rock[0], rk) * v, ft); g = mx(g, mx(C.foot[1], C.rock[1], rk) * v, ft); b = mx(b, mx(C.foot[2], C.rock[2], rk) * v, ft);
@@ -385,8 +365,7 @@ export function generateMap(seed = 12345, res = 2) {
         for (let k = 0; k < 2; k++) {                                                   // мелкие камешки
           const x = cx + r() * CELL, y = cy + r() * CELL, rx = (1.5 + r() * 1.8) * OBJ_K;
           if (!ok(x, y, 10) || T.heightAt(x, y) >= 0.67) continue;
-          ctx.fillStyle = 'rgba(150,150,140,0.9)'; ell(ctx, x, y, rx, rx * 0.7, r() * 3); ctx.fill();
-          ctx.fillStyle = 'rgba(235,235,225,0.7)'; ell(ctx, x - rx * 0.3, y - rx * 0.3, rx * 0.35, rx * 0.25); ctx.fill();
+          drawRock(ctx, x, y, rx * 1.3, r);
         }
         if (r() < 0.4 && fc < 0.3 && hc < 0.66) {                                       // редкие цветы
           const x = cx + r() * CELL, y = cy + r() * CELL;
@@ -398,6 +377,10 @@ export function generateMap(seed = 12345, res = 2) {
             if (ok(x, y, 12)) small(ctx, x, y, () => drawBush(ctx, x, y, br, r));
           }
           if (r() < 0.07) { const x = cx + r() * CELL, y = cy + r() * CELL, br = 8 + r() * 5; if (ok(x, y, 12)) small(ctx, x, y, () => drawBoulder(ctx, x, y, br, r)); }
+        }
+        if (hc >= 0.64 && hc < 0.78 && r() < 0.5) {                                     // осыпи и валуны: только группами у подножия гор (0.67 <= h < 0.73)
+          const x = cx + r() * CELL, y = cy + r() * CELL, hp = T.heightAt(x, y), n = 3 + ((r() * 4) | 0), sd = (r() * 4294967296) >>> 0;
+          if (hp >= 0.67 && hp < 0.73 && T.dist(x, y) < -14 && water.wdist(x, y) > 12) drawScree(ctx, x, y, n, rng(sd));
         }
         if (fc > 0.15) {                                                                // валежник и пни в лесу
           if (r() < 0.25) { const x = cx + r() * CELL, y = cy + r() * CELL, len = 40 + r() * 40, w = 12 + r() * 5, a = r() * Math.PI; if (ok(x, y, 12)) small(ctx, x, y, () => drawLog(ctx, x, y, len, w, a, r)); }
@@ -419,8 +402,8 @@ export function generateMap(seed = 12345, res = 2) {
   // плитка рисуется на новом холсте; вызывающий запекает её и освобождает (canvas.width = 0).
   // Деревья в плитку не запекаются: их слой печёт render.js отдельно (запечённый при дальнем виде, живой вблизи).
   const paintTile = t => {
-    const px = tilePxFor(res), k = px / CHUNK_SPAN, cv = mkCanvas(px), ctx = cv.getContext('2d');
-    ctx.setTransform(k, 0, 0, k, -t.x * k, -t.y * k);
+    const px = CHUNK_SPAN * res, cv = mkCanvas(px), ctx = cv.getContext('2d');
+    ctx.setTransform(res, 0, 0, res, -t.x * res, -t.y * res);
     base(ctx, t.x, t.y, t.size, 256);
     decor(ctx, t);
     drawMountains(ctx, mount, [t.x - 20, t.y - 20, t.x + t.size + 20, t.y + t.size + 20], true);

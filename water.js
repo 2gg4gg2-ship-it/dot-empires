@@ -114,17 +114,17 @@ export function makeWater({ W, H, rand, noise, T }) {
   const touch = (x, y, r) => rivers.some(rv => x > rv.bb[0] - r && x < rv.bb[2] + r && y > rv.bb[1] - r && y < rv.bb[3] + r &&
     rv.pts.some((p, k) => k % 3 === 0 && Math.hypot(p[0] - x, p[1] - y) < r));
 
-  // источники: предгорья (h 0.66–0.78), в глубине суши
+  // источники: предгорья (h 0.67–0.72), в глубине суши
   const springs = [];
   for (let y = 40; y < H - 40; y += 24) for (let x = 40; x < W - 40; x += 24) {
     const h = T.heightAt(x, y);
-    if (h > 0.66 && h < 0.78 && T.dist(x, y) < -110) springs.push([x, y]);
+    if (h > 0.67 && h < 0.72 && T.dist(x, y) < -160) springs.push([x, y]);
   }
   for (let k = springs.length - 1; k > 0; k--) { const j = (rand() * (k + 1)) | 0; [springs[k], springs[j]] = [springs[j], springs[k]]; }
-  const WANT = 9;
+  const WANT = 14;
   for (const [x0, y0] of springs) {
     if (rivers.length >= WANT) break;
-    if (touch(x0, y0, 260) || lakes.some(l => Math.hypot(l.cx - x0, l.cy - y0) < l.r + 260)) continue;
+    if (touch(x0, y0, 330) || lakes.some(l => Math.hypot(l.cx - x0, l.cy - y0) < l.r + 330)) continue;
     let sx = x0, sy = y0, src = null;
     if (rand() < 0.3) {                                                     // родниковое озеро; река вытекает из него
       src = makeLake(x0, y0, 30 + rand() * 20);

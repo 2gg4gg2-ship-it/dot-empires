@@ -1,4 +1,4 @@
-// Отрисовка карты через WebGL. Мир 5000x5000 делится на плитки; видеопамять защищена LRU-кэшем:
+// Отрисовка карты через WebGL. Мир 8192x8192 делится на плитки; видеопамять защищена LRU-кэшем:
 //  — общий вид мира (overview, 2048 px) запекается один раз и рисуется при zoom < LOD_ZOOM;
 //  — при zoom >= LOD_ZOOM рисуются только видимые плитки (отсечение по камере), остальные освобождаются из кэша.
 // Плитка = текстура 1024x1024 (запечённые земля, море и деревья); 2D-холст плитки живёт только на время запекания.
@@ -6,7 +6,7 @@
 import { borderWidth } from './overlay.js';
 
 export const LOD_ZOOM = 0.45;     // ниже: только общий вид, границы, столицы и подписи
-export const MAX_TILES = 14;      // максимум запечённых плиток в видеопамяти (12–16 из 25)
+export const MAX_TILES = 18;      // максимум запечённых плиток в видеопамяти (16–20)
 
 const HEAD = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -126,8 +126,8 @@ uniform vec3 uPh;                 // фазы времени: 0.8t, 2.4t, 1.9t (
 varying vec2 vTex, vUv;
 void main() {
   float gust = 0.65 + 0.35 * sin(uPh.x + aAnchor.x * 0.0015);
-  float swayX = sin(uPh.y + aAnchor.x * 0.012 + aAnchor.y * 0.008) * 3.8 * gust;
-  float swayY = cos(uPh.z + aAnchor.x * 0.009 + aAnchor.y * 0.011) * 1.9 * gust;
+  float swayX = sin(uPh.y + aAnchor.x * 0.012 + aAnchor.y * 0.008) * 2.2 * gust;
+  float swayY = cos(uPh.z + aAnchor.x * 0.009 + aAnchor.y * 0.011) * 1.1 * gust;
   vec2 p = aPos + vec2(swayX, swayY) * aK * uSway;
   vec2 ndc = (p - uCam) * uScale / uView * 2.0;
   gl_Position = vec4(ndc.x, ndc.y * uFlip, 0.0, 1.0);
@@ -173,7 +173,7 @@ void main() {
 }`;
 
 const TILE = 128;                 // клетка деревьев
-const WIND_ZOOM = 0.45;           // от этого масштаба деревья живые (ветер); ниже — статичный слой плитки
+const WIND_ZOOM = 0.50;           // от этого масштаба деревья живые (ветер); ниже — статичный слой плитки
 
 // LRU: Map хранит порядок использования (старые первыми). Выбрасывает самые давние плитки, кроме keep.
 export function evictLru(map, cap, keep, onEvict) {

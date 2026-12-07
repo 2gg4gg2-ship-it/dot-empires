@@ -7,24 +7,24 @@
 //  4. На каждом пересечении с рекой ровно один деревянный мост поперёк русла, с перилами.
 //  5. Рисование в два прохода (lineCap = 'round'): сначала обводка всех дорог, затем заливка и колея. Тёмных перемычек на перекрёстках нет.
 import { strokeLine, densify } from './water.js';
-import { ROAD_W, PATH_W, CASTLE_W, K3 } from './scale.js';
+import { ROAD_W, CASTLE_W, K3 } from './scale.js';
 
 export { ROAD_W };
 const CELL = 8;
 const ROAD_COST = 0.25;          // по уже проложенному тракту идти дёшево: дороги сливаются
-export const BRIDGE_GAP = 150;   // ближе этого второй мост через ту же реку не строится (тракты сливаются)
-const U = ROAD_W / 2.4;          // масштаб деталей дороги относительно прежней ширины (5)
+export const BRIDGE_GAP = 140;   // ближе этого второй мост через ту же реку не строится
+const U = ROAD_W / 2.4;          // масштаб деталей дороги относительно прежней ширины
 const RS = ROAD_W / 9;           // масштаб мелких деталей дороги
 
 // ---------- замки и постройки как препятствия (всё в единицах мира при BUILDING_SCALE = 0.6) ----------
-export const CASTLE_HALF = 108 * CASTLE_W / 256;          // от центра замка до частокола (61: частокол 122 px)
-export const BRIDGE_END = 116 * CASTLE_W / 256;           // внешний край подъёмного моста у южных ворот (65.7)
-export const CASTLE_ZONE = CASTLE_HALF + 22;              // запретный прямоугольник: частокол + 22
-export const EXIT_LEN = 20;                               // прямой выход из ворот строго вниз: 20 px
-export const ROAD_WIDE = 25;                              // тракты держатся от стен ещё дальше (кроме южного выхода)
-export const TREE_GAP = 32;                               // деревья не ближе этого к полотну
-export const BUILD_ZONE = 60;                             // круг-препятствие вокруг постройки (радиус спрайта 54 + запас)
-export const PAD = { rx: 8.2 * K3 * 2, ry: 5.8 * K3 * 2, dy: 1.2 * K3 * 2 };   // земляная площадка ×2: ~105 x 74 px
+export const CASTLE_HALF = 108 * CASTLE_W / 256;          // от центра замка до частокола (≈38)
+export const BRIDGE_END = 116 * CASTLE_W / 256;           // внешний край подъёмного моста у южных ворот (≈40.8)
+export const CASTLE_ZONE = CASTLE_HALF + 12 * K3;         // запретный прямоугольник: частокол + 36
+export const EXIT_LEN = 18 * K3;                          // прямой выход из ворот строго вниз
+export const ROAD_WIDE = 18 * K3;                         // тракты держатся от стен ещё дальше (кроме южного выхода)
+export const TREE_GAP = 30;                               // деревья не ближе этого к полотну
+export const BUILD_ZONE = 18 * K3;                        // круг-препятствие вокруг постройки
+export const PAD = { rx: 8.2 * K3, ry: 5.8 * K3, dy: 1.2 * K3 };   // земляная площадка постройки
 
 export const gateOf = c => [c[0], c[1] + BRIDGE_END];
 export const exitOf = c => [c[0], c[1] + BRIDGE_END + EXIT_LEN];
@@ -56,7 +56,7 @@ const straight = c => resample([gateOf(c), exitOf(c)], 3);
 
 // зона, куда не заходят тракты: сверху и с боков шире, снизу — до конца прямого выхода из ворот
 const SIDE = CASTLE_ZONE + ROAD_WIDE, SOUTH = BRIDGE_END + EXIT_LEN - 0.5;
-const CORNER = 50;                     // углы зоны скруглены, чтобы тракт огибал замок дугой
+const CORNER = 22 * K3;                     // углы зоны скруглены, чтобы тракт огибал замок дугой
 const MIDY = (SOUTH - SIDE) / 2, HALFH = (SOUTH + SIDE) / 2;
 // расстояние до границы зоны (меньше нуля — внутри) и направление наружу
 function zoneGap(c, x, y) {
@@ -285,7 +285,7 @@ export function planRoads(map, caps) {
     let c = base[q];
     if (c >= 0) return c;
     const x = (i + 0.5) * CELL, y = (j + 0.5) * CELL;
-    c = 1 + 1.4 * noise(x / 70, y / 70) + 0.4 * forestAt(x, y) + 4 * smooth(0.6, 0.78, T.heightAt(x, y));
+    c = 1 + 1.4 * noise(x / 70, y / 70) + 0.4 * forestAt(x, y) + 4 * smooth(0.58, 0.70, T.heightAt(x, y));
     if (land.dist(x, y) > -45) c += 1.5;
     if (river[q]) c += 2;
     if (block[q]) c = 400;
@@ -505,11 +505,11 @@ export function drawRoads(ctx, roads, box = null) {
 // деревянный мост поперёк русла: настил из досок, перила со столбами, тень на воде
 function drawBridges(ctx, list, w) {
   const drawn = [];
-  const u = 2.2;                                             // детали настила; ширина моста 2h = w + 2.5 = 14.5
+  const u = w / 2.4;
   for (const b of list) {
     if (drawn.some(o => o.ri === b.ri && Math.hypot(o.x - b.x, o.y - b.y) < 20 * u)) continue;
     drawn.push(b);
-    const L = b.len, h = w / 2 + 1.25;
+    const L = b.len, h = w / 2 + 1.0 * u;
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(b.ang);
@@ -530,7 +530,7 @@ function drawBridges(ctx, list, w) {
 // Поиск по мелкой сетке от постройки до ближайшей точки сети дорог и тропинок. Замки и чужие постройки обходятся,
 // тропинка кончается у края земляной площадки. Возвращает { pts, bridges, bb } или null.
 const FINE = 4, REACH = 420;
-const PAD_IN = 7;             // тропинка заходит на 6–8 px под слой здания
+const PAD_IN = 4.5 * K3;      // тропинка заходит внутрь площадки, под постройку
 
 export function planBranch({ roads, paths }, from, caps, others, { land, water }) {
   const [bx, by] = from, n = Math.ceil(REACH * 2 / FINE), ox = bx - REACH, oy = by - REACH;
@@ -545,7 +545,7 @@ export function planBranch({ roads, paths }, from, caps, others, { land, water }
   const bridges = [...(roads.lines || []), ...paths].flatMap(l => l.bridges || []);
   const deck = new Set();                                     // клетки уже проложенной сети: по ним можно и через реку
   for (const r of [...roads, ...paths]) for (const p of resample(r.pts, 3)) { const c = cellOf(p[0], p[1]); if (c >= 0) deck.add(c); }
-  for (const zone of [BUILD_ZONE, 50, 42]) {        // тесная деревня: круг препятствия чуть меньше
+  for (const zone of [BUILD_ZONE, 13 * K3, 10 * K3]) {        // тесная деревня: круг препятствия чуть меньше
     const cost = new Float32Array(n * n).fill(-1);            // -1 — ещё не считали, 0 — нельзя
     const price = i => {
       if (cost[i] >= 0) return cost[i];
@@ -610,7 +610,7 @@ export function planBranch({ roads, paths }, from, caps, others, { land, water }
     const pts = dense.slice(first);
     if (pts.length < 2) return null;
     const fresh = bridgesOf(pts, water.rivers).filter(b => !bridges.some(o => o.ri === b.ri && Math.hypot(o.x - b.x, o.y - b.y) < BRIDGE_GAP));
-    return { pts, at: from, w: ROAD_W * PATH_W, bridges: fresh, bb: boundsOf(pts) };
+    return { pts, at: from, w: ROAD_W * 0.62, bridges: fresh, bb: boundsOf(pts) };
   }
   return null;
 }

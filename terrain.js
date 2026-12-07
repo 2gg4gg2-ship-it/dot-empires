@@ -4,10 +4,9 @@
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-export const LV = { DEEP: 0.25, SEA: 0.36, SAND: 0.41, PLAIN_MIN: 0.42, PLAIN_MAX: 0.70, FOOT: 0.75, MOUNT: 0.79, TREE_MAX: 0.73 };
+export const LV = { DEEP: 0.25, SEA: 0.36, SAND: 0.41, PLAIN_MIN: 0.42, PLAIN_MAX: 0.70, MOUNT: 0.72 };
 // доля мира по рангу -> высота: фиксирует доли биомов (суша 38%, горы 7%)
-// горы (h >= 0.79) — 1.8% мира (~5% суши): в 4 раза меньше прежних; предгорья 0.70–0.79 — ещё ~3%
-const RANK = [[0, 0], [0.45, 0.25], [0.62, 0.36], [0.65, 0.41], [0.952, 0.70], [0.9825, 0.79], [1, 1]];
+const RANK = [[0, 0], [0.45, 0.25], [0.62, 0.36], [0.65, 0.41], [0.93, 0.72], [1, 1]];
 
 function perlin(rand) {
   const P = new Uint8Array(512), base = [...Array(256).keys()];
@@ -77,14 +76,12 @@ export function makeTerrain(W, rand) {
         c = Math.max(c, 1 - (dx * dx + dy * dy) / (o.r * o.r));
       }
       const dd = Math.hypot(wx - inner.x, wy - inner.y) / inner.r;
-      const e = Math.min(u, v, 1 - u, 1 - v) * W, fall = Math.pow(Math.max(0, (430 - e) / 430), 2) * 1.4;
+      const e = Math.min(u, v, 1 - u, 1 - v) * W, fall = Math.pow(Math.max(0, (700 - e) / 700), 2) * 1.4;
       let r = c + 0.5 * fbm(nC, u * 6, v * 6, 4) - 0.6 * Math.exp(-dd * dd) - fall;
       r += 3.2 * Math.max(0, fbm(nA, u * 11 + 3, v * 11 + 9, 2) - 0.12);                       // архипелаги
       const rf = fbm(nM, u * 7, v * 7, 3);
       ridgeF[j * CN + i] = rf;                                                                 // линия rf = 0 — гребень хребта
-      // хребты рвутся на отдельные массивы (множитель-пятно, ~500 px), поверх — высокочастотная октава x3.2: рваные скальные гряды
-      const blob = smooth(0.02, 0.38, fbm(nB, u * 9 + 5, v * 9 + 2, 2) + 0.12), hi = fbm(nC, u * 7 * 3.2 + 4, v * 7 * 3.2 + 8, 2);
-      r += (0.5 * (1 - clamp(Math.abs(rf) * 2.3, 0, 1)) * (0.25 + 0.75 * blob) + 0.12 * hi * blob) * smooth(0.15, 0.7, c);
+      r += 0.45 * (1 - clamp(Math.abs(rf) * 2.6, 0, 1)) * smooth(0.15, 0.7, c);   // хребты
       coarse[j * CN + i] = r;
     }
   }
@@ -155,7 +152,7 @@ export function makeTerrain(W, rand) {
 
   // влажность: крупный шум, сетка 257x257
   const MN = 257, mst = W / (MN - 1), moist = new Float32Array(MN * MN);
-  for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++) moist[j * MN + i] = clamp(0.5 + 0.9 * fbm(nC, i * mst / 800 + 40, j * mst / 800 + 7, 3), 0, 1);
+  for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++) moist[j * MN + i] = clamp(0.5 + 0.9 * fbm(nC, i * mst / 1300 + 40, j * mst / 1300 + 7, 3), 0, 1);
 
   const samp = (a, n, st, x, y) => {
     const fx = clamp(x / st, 0, n - 1.001), fy = clamp(y / st, 0, n - 1.001);
@@ -168,15 +165,15 @@ export function makeTerrain(W, rand) {
   // плотность леса: 0.52 <= h < 0.72 в зонах высокой влажности
   const forestAt = (x, y) => {
     const hh = heightAt(x, y);
-    if (hh < 0.52 || hh >= 0.72) return 0;
+    if (hh < 0.52 || hh >= LV.MOUNT) return 0;
     return smooth(0.52, 0.56, hh) * (1 - smooth(0.69, 0.72, hh)) * smooth(0.44, 0.62, moistAt(x, y));
   };
   const buildable = (x, y) => { const hh = heightAt(x, y); return hh >= LV.PLAIN_MIN && hh < LV.PLAIN_MAX && dist(x, y) < -6; };
   return {
     W, N, step, h, sdf, cs, ridge: { f: ridgeF, n: CN, step: W / (CN - 1) }, heightAt, moistAt, dist, forestAt, buildable,
-    settleOk: (x, y) => buildable(x, y) && dist(x, y) <= -70,
+    settleOk: (x, y) => buildable(x, y) && dist(x, y) <= -60,
     walkable: (x, y) => heightAt(x, y) < LV.MOUNT,
-    treeOk: (x, y, r) => { const hh = heightAt(x, y); return hh >= LV.PLAIN_MIN && hh < LV.TREE_MAX && dist(x, y) < -(r + 6); },
+    treeOk: (x, y, r) => { const hh = heightAt(x, y); return hh >= LV.PLAIN_MIN && hh < LV.MOUNT && dist(x, y) < -(r + 6); },
     seaBytes: () => { const o = new Uint8Array(sdf.length); for (let i = 0; i < o.length; i++) o[i] = clamp(Math.round(128 + sdf[i]), 0, 255); return o; },
   };
 }

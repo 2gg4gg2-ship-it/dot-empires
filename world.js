@@ -2,9 +2,8 @@
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
 import { WORLD_W, WORLD_H } from './map.js';
 import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
-import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING, START_BUILDINGS, BUILD_MOUNT, BUILD_ROAD, BUILD_TREE, CASTLE_CLEAR } from './scale.js';
+import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js';
 import { dropBank } from './water.js';
-import { rockNear } from './mountains.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, stepDay, levelCap,
@@ -12,13 +11,13 @@ import {
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
-export const CAPITAL_CLEAR = CASTLE_CLEAR;             // и до замка столицы: частокол 61 + площадка 26 + запас
+export const CAPITAL_CLEAR = 26 * K3;         // и до замка столицы: 78
 export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
-export const ROAD_CLEAR = BUILD_ROAD;  // осевая линия главного тракта дальше 65 px от постройки
+export const ROAD_CLEAR = BUILD_ZONE; // тракт не заходит в круг постройки
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
-export const BOT_MAX_BUILDINGS = 9;  // и не больше стольких зданий на страну
+export const BOT_MAX_BUILDINGS = 7;  // и не больше стольких зданий на страну
 const BOT_BUILD_EVERY = [6, 8];      // бот строит не чаще раза в 6–8 игровых дней
 
 // n — точек в отряде, hp — прочность одной точки, dps — урон точки в секунду, dot — радиус точки
@@ -62,12 +61,11 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (!map.geo.buildable(x, y)) return { ok: false, reason: 'Строить можно только на равнине' };
   if (nav.river[cell] || map.geo.water.nearWater(x, y, WATER_CLEAR)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
   if (nearRoad(map, x, y, ROAD_CLEAR)) return { ok: false, reason: 'Рядом дорога или мост' };
-  if (rockNear(map.T, x, y, BUILD_MOUNT, 0.79) || rockNear(map.T, x, y, 40, 0.72)) return { ok: false, reason: 'Слишком близко к горам или скалам' };
   if (nearRoad(map, x, y, PATH_CLEAR, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит тропинка' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
   for (const c of W.caps) {
     if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR) return { ok: false, reason: 'Слишком близко к столице' };
-    if (Math.abs(x - c.x) < 45 && y > c.y && y < c.y + 150) return { ok: false, reason: 'Здесь выход из замка' };   // мост и прямой участок дороги
+    if (Math.abs(x - c.x) < 14 * K3 && y > c.y && y < c.y + 38 * K3) return { ok: false, reason: 'Здесь выход из замка' };   // мост и прямой участок дороги
   }
   for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
   return { ok: true };
@@ -75,11 +73,11 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
 
 // Под фундаментом убираем деревья и кладём утоптанную землю (брёвна и камни закрываются пятном)
 function clearGround(map, W, x, y) {
-  const box = [x - BUILD_TREE, y - BUILD_TREE, x + BUILD_TREE, y + BUILD_TREE];
-  map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < BUILD_TREE);
+  const box = [x - 20 * K3, y - 20 * K3, x + 20 * K3, y + 20 * K3];
+  map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < 10 * K3 + (t.r || 4) * 0.5);
   W.treeBoxes.push(box);
-  map.paint([x - 80, y - 80, x + 80, y + 80], c => {
-    c.save(); c.translate(x, y); c.scale(BUILDING_SCALE * 2, BUILDING_SCALE * 2);
+  map.paint([x - 12 * K3, y - 12 * K3, x + 12 * K3, y + 12 * K3], c => {
+    c.save(); c.translate(x, y); c.scale(BUILDING_SCALE, BUILDING_SCALE);
     const g = c.createRadialGradient(0, 0, 8, 0, 0, 54);
     g.addColorStop(0, 'rgba(150,122,74,0.96)');
     g.addColorStop(0.62, 'rgba(136,114,66,0.86)');
@@ -103,13 +101,6 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
   const econ = econs[owner], cost = buildCost(econ, kind);
   if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
   const b = addBuilding(econ, kind, x, y);
-  settle(map, econs, W, b);
-  return { ok: true, b };
-}
-
-// площадка, тропинка к ближайшей дороге и вырубка вокруг только что поставленного здания
-function settle(map, econs, W, b) {
-  const { x, y } = b;
   clearGround(map, W, x, y);
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
   const path = planBranch(map.terrain, [x, y], W.caps.map(c => [c.x, c.y]), others, map.geo);
@@ -120,31 +111,7 @@ function settle(map, econs, W, b) {
     map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
     dropBank(map, [path], 2.5);
   }
-}
-
-// Стартовая деревня: 4–5 построек (мельница, лесопилка, рынок, казарма, кузница) в кольце 140–290 px вокруг замка,
-// равномерно по сектору. Бесплатно; все проверки placeCheck (вода 55, дороги, соседи 70) соблюдаются.
-export function spawnVillage(map, st, econs, W, owner, rand) {
-  const econ = econs[owner], cap = W.caps[owner], kinds = ['farm', 'sawmill', 'market', 'barracks', 'forge'];
-  const want = START_BUILDINGS[0] + (rand() < 0.5 ? 0 : START_BUILDINGS[1] - START_BUILDINGS[0]);
-  const base = rand() * TAU, placed = [];
-  for (let k = 0; k < want; k++) {
-    let spot = null;
-    for (let t = 0; t < 400 && !spot; t++) {
-      const a = t < 200 ? base + (k + (rand() - 0.5) * 0.7) * TAU / want : rand() * TAU;
-      const r = BUILD_RING[0] + rand() * (BUILD_RING[1] - BUILD_RING[0]) * (t < 200 ? 1 : 1.5);   // запасной круг шире, если тесно
-      const x = cap.x + Math.cos(a) * r, y = cap.y + Math.sin(a) * r;
-      if (placed.some(p => Math.hypot(p[0] - x, p[1] - y) < BUILD_SPACING)) continue;
-      if (placeCheck(map, st, econs, W, owner, x, y).ok) spot = [x, y];
-    }
-    if (!spot) continue;
-    const b = { id: econ.nextId++, owner: econ.id, kind: kinds[k], lv: 1, x: spot[0], y: spot[1], spent: {} };
-    if (b.kind === 'forge') econ.age = Math.max(econ.age, 2);
-    econ.buildings.push(b);
-    placed.push(spot);
-    settle(map, econs, W, b);
-  }
-  return placed.length;
+  return { ok: true, b };
 }
 
 export function allBuildings(econs) { return econs.flatMap(e => e.buildings); }
