@@ -121,6 +121,7 @@ export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
 export function siteBuilding(map, econs, W, b) {
   const x = b.x, y = b.y;
   clearGround(map, W, x, y);
+  if (b.kind === 'fort') return;                                       // крепость без дороги: её соединяет стена
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
   const hubs = W.caps.map(c => [c.x, c.y]).concat(econs.flatMap(e => e.cities.map(c => [c.x, c.y])));
   const path = planBranch(map.terrain, [x, y], hubs, others, map.geo);
@@ -131,6 +132,22 @@ export function siteBuilding(map, econs, W, b) {
     map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
     dropBank(map, [path], 2.5);
   }
+}
+
+// Дорога от ворот стены к ближайшей существующей дороге или тропинке (любой: не только к столице). Без сети рядом — null.
+export function gateRoad(map, econs, W, x, y, lead = null) {
+  const others = allBuildings(econs).map(o => [o.x, o.y]);
+  const hubs = W.caps.map(c => [c.x, c.y]).concat(econs.flatMap(e => e.cities.map(c => [c.x, c.y])));
+  const path = planBranch(map.terrain, [x, y], hubs, others, map.geo);
+  if (!path) return null;
+  if (lead) path.pts = [...lead, ...path.pts];                     // сначала прямой выход перпендикулярно стене
+  const xs = path.pts.map(p => p[0]), ys = path.pts.map(p => p[1]);
+  path.bb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  map.terrain.paths.push(path);
+  map.cutAlong(path.pts, TREE_GAP);
+  W.treeBoxes.push([path.bb[0] - 20, path.bb[1] - 20, path.bb[2] + 20, path.bb[3] + 20]);
+  map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
+  return path;
 }
 
 export function allBuildings(econs) { return econs.flatMap(e => e.buildings); }
@@ -415,5 +432,10 @@ export function restoreSites(map, econs, W) {
   econs.forEach((e, i) => {
     for (const c of e.cities) roadFrom(map, W, econs, i, c.x, c.y, c);
     for (const b of e.buildings) siteBuilding(map, econs, W, b);
+    for (const w of e.walls || []) {                                  // ворота восстанавливаем их дорогами
+      if (w.gate && w.gate.E) { gateRoad(map, econs, W, w.gate.E[0], w.gate.E[1], [w.gate.G, w.gate.E]); continue; }
+      const i = Math.floor(w.segs.length / 2), n = w.segs.length;
+      if (w.segs[i] && w.segs[i].gate) gateRoad(map, econs, W, w.ax + (w.bx - w.ax) * (i + 0.5) / n, w.ay + (w.by - w.ay) * (i + 0.5) / n);
+    }
   });
 }

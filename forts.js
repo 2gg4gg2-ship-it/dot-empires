@@ -3,7 +3,10 @@
 // Стена — econ.walls[]: отрезок между двумя центрами (крепость/город), поделённый на сегменты по 30 px.
 import { WORLD_W, WORLD_H } from './map.js';
 import { MOUNT_H } from './mountains.js';
-import { placeCheck, siteBuilding, TYPES, count } from './world.js';
+import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
+import { drawBranch, TREE_GAP } from './roads.js';
+import { ROAD_W } from './scale.js';
+import { GATE_CLEAR } from './sprites.js';
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking } from './economy.js';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 120, clear: 65, hp: 1200, armor: 25 };
@@ -124,10 +127,10 @@ export function buildWall(map, econs, owner, a, b) {
   const econ = econs[owner];
   pay(econ, plan.cost);
   const n = Math.ceil(plan.len / WALL.seg);
-  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, segs: [] };
+  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 2, segs: [] };
   for (let i = 0; i < n; i++) {
     const [x0, y0, x1, y1] = [a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, a.x + (b.x - a.x) * (i + 1) / n, a.y + (b.y - a.y) * (i + 1) / n];
-    const gate = roadCrosses(map, x0, y0, x1, y1);          // дорога пересекает сегмент → укреплённые ворота
+    const gate = false;                                      // ворота ставит игрок кнопкой «Ворота посередине»
     const hp = gate ? WALL.gateHp : WALL.hp;
     w.segs.push({ hp, max: hp, gate });
   }
@@ -187,4 +190,82 @@ export function attachForts(W, econs, map) {
     if (seg.hp <= 0) seg.hp = 0;
     return true;
   };
+}
+
+// ---------- автостена между двумя крепостями и ворота ----------
+export const gateIndex = w => Math.floor(w.segs.length / 2);
+export function nearestFort(econs, owner, x, y) {
+  let best = null, bd = Infinity;
+  for (const b of econs[owner].buildings) if (b.kind === 'fort') { const d = dist(b.x, b.y, x, y); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+// Предпросмотр второй крепости: линия к ближайшей своей крепости, расстояние, цена стены и крепости
+export function fortPlan(map, st, econs, W, owner, x, y) {
+  const econ = econs[owner], fcost = buildCost(econ, 'fort');
+  const chk = fortCheck(map, st, econs, W, owner, x, y);
+  const anchor = nearestFort(econs, owner, x, y);
+  if (!anchor) {
+    if (!chk.ok) return { ok: false, reason: chk.reason, anchor: null, wall: null, cost: fcost };
+    if (!canPay(econ, fcost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, fcost).replace('не хватает: ', ''), anchor: null, wall: null, cost: fcost };
+    return { ok: true, reason: '', anchor: null, wall: null, cost: fcost };
+  }
+  const wp = wallPlan(map, econs, owner, anchor, { x, y });
+  const cost = { wood: fcost.wood + wp.cost.wood, iron: fcost.iron + wp.cost.iron, gold: fcost.gold + wp.cost.gold };
+  const reason = !chk.ok ? chk.reason : !wp.ok ? wp.reason
+    : canPay(econ, cost) ? '' : 'Не хватает на крепость и стену: ' + lacking(econ, cost).replace('не хватает: ', '');
+  return { ok: !reason, reason, anchor, wall: { ...wp, ok: !reason, reason: reason || wp.reason }, cost };
+}
+// Ставит крепость и, если есть соседняя своя крепость, автоматически стену между ними
+export function placeFortWall(map, st, econs, W, owner, x, y) {
+  const p = fortPlan(map, st, econs, W, owner, x, y);
+  if (!p.ok) return p;
+  const r = placeFort(map, st, econs, W, owner, 'fort', x, y);
+  if (!r.ok) return r;
+  if (!p.anchor) return r;
+  const w = buildWall(map, econs, owner, p.anchor, r.b);
+  if (!w.ok) return w;
+  return { ok: true, b: r.b, wall: w.w, len: w.len };
+}
+// Ворота ставятся бесплатно в середину стены; дорога ведёт к ближайшей сети дорог
+function stubRoad(map, w, gx, gy, E = null) {
+  const len = Math.hypot(w.bx - w.ax, w.by - w.ay) || 1, ux = (w.bx - w.ax) / len, uy = (w.by - w.ay) / len, L = 70;
+  const nx = -uy, ny = ux;
+  const sides = E ? [Math.sign((E[0] - gx) * nx + (E[1] - gy) * ny) || 1] : [1, -1];   // та же сторона, что у выхода
+  for (const s of sides) {
+    const ex = gx + nx * s * L, ey = gy + ny * s * L;
+    if (!map.nav.pass[map.nav.cellOf(ex, ey)]) continue;
+    const pts = E ? [[gx, gy], E, [ex, ey]] : [[gx, gy], [ex, ey]];
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const path = { pts, at: [gx, gy], w: ROAD_W * 0.62, bridges: [], bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+    map.terrain.paths.push(path);
+    map.cutAlong(path.pts, TREE_GAP);
+    map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
+    return path;
+  }
+  return null;
+}
+export function openGate(map, econs, W, owner, w) {
+  if (w.owner !== owner) return { ok: false, reason: 'Это не ваша стена' };
+  if (w.gate || w.segs.some(g => g.gate)) return { ok: false, reason: 'Ворота уже есть' };
+  const L = w.len, n = w.segs.length, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L;
+  // башни на концах и каждые 90 px: ворота не ближе GATE_CLEAR к ним; если середина занята — сдвигаем к ближайшему свободному месту
+  const towers = [0, L];
+  for (let t = WALL.tower; t < L - 20; t += WALL.tower) towers.push(t);
+  const clear = t => towers.every(q => Math.abs(q - t) >= GATE_CLEAR);
+  let d = null;
+  for (let off = 0; off <= L / 2 && d === null; off += 2) {
+    for (const sg of [1, -1]) { const c = L / 2 + sg * off; if (c > 0 && c < L && clear(c)) { d = c; break; } }
+  }
+  if (d === null) return { ok: false, reason: 'Здесь не поставить ворота: башни слишком близко' };
+  const G = [w.ax + ux * d, w.ay + uy * d], nx = -uy, ny = ux, EXT = 1.05 * ROAD_W + 4;
+  let E = null;                                                   // выход строго перпендикулярно стене, в проходимую сторону
+  for (const sg of [1, -1]) {
+    const ex = G[0] + nx * sg * EXT, ey = G[1] + ny * sg * EXT;
+    if (map.nav.pass[map.nav.cellOf(ex, ey)]) { E = [ex, ey]; break; }
+  }
+  const gi = Math.min(n - 1, Math.floor(d / L * n));
+  w.segs[gi].gate = true; w.segs[gi].max = WALL.gateHp; w.segs[gi].hp = WALL.gateHp;
+  w.gate = { d, G, E };
+  const path = (E && gateRoad(map, econs, W, E[0], E[1], [G, E])) || stubRoad(map, w, G[0], G[1], E);
+  return { ok: true, path, G, E };
 }
