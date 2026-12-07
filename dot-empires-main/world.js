@@ -285,14 +285,12 @@ export function stepWorld(map, W, dt) {
     const dx = tgt[0] - s.x, dy = tgt[1] - s.y, d = Math.hypot(dx, dy);
     const onRoad = nav.road[nav.cellOf(s.x, s.y)];
     const step = T.speed * SPEED_K * (onRoad ? 1.4 : 1) * dt;
-    if (d <= step) {
-      s.x = tgt[0]; s.y = tgt[1];
-      if (++s.pi >= s.path.length) { s.path = null; s.dest = null; }
-    } else {
-      s.x += (dx / d) * step; s.y += (dy / d) * step;
-      s.face = Math.atan2(dy, dx);
-    }
+    const arrive = d <= step, nx = arrive ? tgt[0] : s.x + (dx / d) * step, ny = arrive ? tgt[1] : s.y + (dy / d) * step;
+    if (W.wallCheck && W.wallCheck(s, s.x, s.y, nx, ny, dt)) { s.face = Math.atan2(dy, dx); continue; }   // вражеская стена (forts.js)
+    s.x = nx; s.y = ny;
+    if (arrive) { if (++s.pi >= s.path.length) { s.path = null; s.dest = null; } } else s.face = Math.atan2(dy, dx);
   }
+  if (W.fortStep) W.fortStep(dt);                           // обстрел фортов (forts.js)
   const dead = [];
   for (const s of sq) { s.hp -= s.pend; if (s.hp <= 0) dead.push(s.id); }
   if (dead.length) { if (W.onLost) for (const s of sq) if (s.hp <= 0) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0); }

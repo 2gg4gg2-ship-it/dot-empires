@@ -1,0 +1,190 @@
+// Крепости (форты) и каменные стены между ними. Чистая логика, без DOM.
+// Форт — обычное здание страны (econ.buildings, kind 'fort'): HP, уровни, ремонт и снос работают как у остальных.
+// Стена — econ.walls[]: отрезок между двумя центрами (крепость/город), поделённый на сегменты по 30 px.
+import { WORLD_W, WORLD_H } from './map.js';
+import { MOUNT_H } from './mountains.js';
+import { placeCheck, siteBuilding, TYPES, count } from './world.js';
+import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking } from './economy.js';
+
+export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 120, clear: 65, hp: 1200, armor: 25 };
+export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 550, w: 10, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+
+// регистрация здания в экономике (economy.js не трогаем)
+BUILDINGS.fort = {
+  name: 'Крепость', short: 'Крепость (Форт)', cost: { wood: 180, iron: 120, gold: 150 },
+  up: lv => ({ wood: 150 * lv, iron: 100 * lv, gold: 120 * lv }), prod: {}, mult: 0, hp: FORT.hp, hpLv: 300, armor: FORT.armor,
+};
+if (!ORDER.includes('fort')) ORDER.push('fort');
+
+const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+export const wallsOf = econ => econ.walls || (econ.walls = []);
+export const fortsOf = econs => econs.flatMap(e => e.buildings.filter(b => b.kind === 'fort'));
+
+// ---------- строительство форта ----------
+function rockNear(map, x, y, r) {
+  for (const k of [0.35, 0.7, 1]) for (let a = 0; a < 16; a++) {
+    const q = a * Math.PI / 8;
+    if (map.T.heightAt(x + Math.cos(q) * r * k, y + Math.sin(q) * r * k) >= MOUNT_H) return true;
+  }
+  return map.T.heightAt(x, y) >= MOUNT_H;
+}
+
+export function fortCheck(map, st, econs, W, owner, x, y) {
+  const chk = placeCheck(map, st, econs, W, owner, x, y);   // своя земля, равнина, не на дороге
+  if (!chk.ok) return chk;
+  for (const c of W.caps) if (dist(c.x, c.y, x, y) < FORT.gap) return { ok: false, reason: 'Слишком близко к городу (нужно от 120 px)' };
+  for (const e of econs) for (const c of e.cities) if (dist(c.x, c.y, x, y) < FORT.gap) return { ok: false, reason: 'Слишком близко к городу (нужно от 120 px)' };
+  for (const f of fortsOf(econs)) if (dist(f.x, f.y, x, y) < FORT.gap) return { ok: false, reason: 'Слишком близко к другой крепости (нужно от 120 px)' };
+  if (map.geo.water.nearWater(x, y, FORT.clear)) return { ok: false, reason: 'Рядом вода: нужно 65 px' };
+  if (rockNear(map, x, y, FORT.clear)) return { ok: false, reason: 'Рядом горы: нужно 65 px' };
+  return { ok: true };
+}
+
+export function placeFort(map, st, econs, W, owner, kind, x, y) {
+  const chk = fortCheck(map, st, econs, W, owner, x, y);
+  if (!chk.ok) return chk;
+  const econ = econs[owner], cost = buildCost(econ, 'fort');
+  if (!canPay(econ, cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, cost).replace('не хватает: ', '') };
+  const b = addBuilding(econ, 'fort', x, y);
+  b.cd = 0;
+  siteBuilding(map, econs, W, b);
+  return { ok: true, b };
+}
+
+// ---------- обстрел ----------
+// Общий выстрел форта: ближайший враг в радиусе, урон dmg раз в every секунд. Используется миром (world) и боевой симуляцией (sim.js).
+export function fortFire(f, squads, isFoe, hit, dt, shots) {
+  f.cd = (f.cd || 0) - dt;
+  if (f.cd > 0) return;
+  let best = null, bd = FORT.range;
+  for (const s of squads) {
+    if (s.dead || s.hp <= 0 || !isFoe(s)) continue;
+    const d = dist(f.x, f.y, s.x, s.y);
+    if (d < bd) { bd = d; best = s; }
+  }
+  if (!best) return;
+  f.cd = FORT.every;
+  hit(best, FORT.dmg);
+  if (shots) shots.push({ x0: f.x, y0: f.y - 14, x1: best.x, y1: best.y, life: 0.35 });
+}
+
+// ---------- стены ----------
+export const wallPt = (w, u) => [w.ax + (w.bx - w.ax) * u, w.ay + (w.by - w.ay) * u];
+export function segPts(w, i) {
+  const n = w.segs.length, a = wallPt(w, i / n), b = wallPt(w, (i + 1) / n);
+  return [a[0], a[1], b[0], b[1]];
+}
+const ceil1 = v => Math.ceil(v * 10 - 1e-9) / 10;
+export function wallCost(len) {
+  const k = len / WALL.per;
+  return { wood: ceil1(WALL.rate.wood * k), iron: ceil1(WALL.rate.iron * k), gold: ceil1(WALL.rate.gold * k) };
+}
+
+// пересечение отрезков; возвращает [t по первому, u по второму] или null
+function cross(x0, y0, x1, y1, x2, y2, x3, y3) {
+  const rx = x1 - x0, ry = y1 - y0, sx = x3 - x2, sy = y3 - y2, den = rx * sy - ry * sx;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((x2 - x0) * sy - (y2 - y0) * sx) / den, u = ((x2 - x0) * ry - (y2 - y0) * rx) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : null;
+}
+function roadCrosses(map, x0, y0, x1, y1) {
+  const lx = Math.min(x0, x1) - 6, hx = Math.max(x0, x1) + 6, ly = Math.min(y0, y1) - 6, hy = Math.max(y0, y1) + 6;
+  for (const rd of map.terrain.roads || []) {
+    const b = rd.bb;
+    if (b && (b[2] < lx || b[0] > hx || b[3] < ly || b[1] > hy)) continue;
+    for (let i = 0; i + 1 < rd.pts.length; i++) if (cross(x0, y0, x1, y1, rd.pts[i][0], rd.pts[i][1], rd.pts[i + 1][0], rd.pts[i + 1][1])) return true;
+  }
+  return false;
+}
+
+// Можно ли соединить a и b ({x, y}) стеной: до 550 px, без моря и гор, хватает ресурсов
+export function wallPlan(map, econs, owner, a, b) {
+  const len = dist(a.x, a.y, b.x, b.y), econ = econs[owner];
+  const out = { ok: false, len, cost: wallCost(len), reason: '' };
+  if (len < 40) { out.reason = 'Выбери другую крепость или город'; return out; }
+  if (len > WALL.maxLen) { out.reason = `Слишком далеко: до ${WALL.maxLen} px (сейчас ${Math.round(len)})`; return out; }
+  const nav = map.nav;
+  for (let d = 0; d <= len; d += 10) {
+    const x = a.x + (b.x - a.x) * d / len, y = a.y + (b.y - a.y) * d / len;
+    if (x < 0 || y < 0 || x > WORLD_W || y > WORLD_H || !nav.inMain(x, y) || !nav.pass[nav.cellOf(x, y)] || map.T.heightAt(x, y) >= MOUNT_H) {
+      out.reason = 'Стена не может пересекать море или горы'; return out;
+    }
+  }
+  if (wallsOf(econ).some(w => (dist(w.ax, w.ay, a.x, a.y) < 2 && dist(w.bx, w.by, b.x, b.y) < 2) || (dist(w.ax, w.ay, b.x, b.y) < 2 && dist(w.bx, w.by, a.x, a.y) < 2))) {
+    out.reason = 'Стена здесь уже есть'; return out;
+  }
+  if (!canPay(econ, out.cost)) { out.reason = 'Не хватает: ' + lacking(econ, out.cost).replace('не хватает: ', ''); return out; }
+  out.ok = true;
+  return out;
+}
+
+export function buildWall(map, econs, owner, a, b) {
+  const plan = wallPlan(map, econs, owner, a, b);
+  if (!plan.ok) return plan;
+  const econ = econs[owner];
+  pay(econ, plan.cost);
+  const n = Math.ceil(plan.len / WALL.seg);
+  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, segs: [] };
+  for (let i = 0; i < n; i++) {
+    const [x0, y0, x1, y1] = [a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, a.x + (b.x - a.x) * (i + 1) / n, a.y + (b.y - a.y) * (i + 1) / n];
+    const gate = roadCrosses(map, x0, y0, x1, y1);          // дорога пересекает сегмент → укреплённые ворота
+    const hp = gate ? WALL.gateHp : WALL.hp;
+    w.segs.push({ hp, max: hp, gate });
+  }
+  wallsOf(econ).push(w);
+  return { ok: true, w, gates: w.segs.filter(s => s.gate).length, cost: plan.cost, len: plan.len };
+}
+
+// Первая преграда на пути (x0,y0)→(x1,y1) для отряда владельца owner: стены стран, с которыми война. Свои и не воюющие проходят.
+function wallHit(econs, hostile, owner, x0, y0, x1, y1) {
+  for (const e of econs) {
+    if (!e.walls || !e.walls.length || e.id === owner || !hostile(owner, e.id)) continue;
+    for (const w of e.walls) {
+      if (Math.max(x0, x1) < Math.min(w.ax, w.bx) - 4 || Math.min(x0, x1) > Math.max(w.ax, w.bx) + 4 ||
+          Math.max(y0, y1) < Math.min(w.ay, w.by) - 4 || Math.min(y0, y1) > Math.max(w.ay, w.by) + 4) continue;
+      const c = cross(x0, y0, x1, y1, w.ax, w.ay, w.bx, w.by);
+      if (!c) continue;
+      const i = Math.min(w.segs.length - 1, Math.floor(c[1] * w.segs.length));
+      if (w.segs[i].hp > 0) return { w, i };
+    }
+  }
+  return null;
+}
+
+// Подключение к миру: W.fortStep(dt) — обстрел, W.wallCheck(...) — преграда на шаге отряда. Вызывается из main.js.
+export function attachForts(W, econs, map) {
+  W.shots = [];
+  const hostile = (a, b) => (W.hostile ? W.hostile(a, b) : a !== b);
+  W.fortStep = dt => {
+    for (const sh of W.shots) sh.life -= dt;
+    W.shots = W.shots.filter(sh => sh.life > 0);
+    for (const e of econs) for (const f of e.buildings) {
+      if (f.kind !== 'fort') continue;
+      fortFire(f, W.squads, s => hostile(e.id, s.owner), (s, d) => { s.pend += d * (1 - TYPES[s.type].armor); }, dt, W.shots);
+    }
+  };
+  W.wallCheck = (s, x0, y0, x1, y1, dt) => {
+    const h = wallHit(econs, hostile, s.owner, x0, y0, x1, y1);
+    if (!h) return false;
+    const { w, i } = h;
+    // обход: один раз на путь, если конец стены близко
+    if (s.path && (s.bypW !== w.id || s.bypP !== s.path)) {
+      s.bypW = w.id; s.bypP = s.path;
+      const goal = s.path[s.path.length - 1], ux = (w.bx - w.ax) / w.len, uy = (w.by - w.ay) / w.len;
+      const side = Math.sign(ux * (s.y - w.ay) - uy * (s.x - w.ax)) || 1;
+      let best = null, bx = Infinity;
+      for (const [ex, ey, k] of [[w.ax, w.ay, -1], [w.bx, w.by, 1]]) {
+        const wx = ex + ux * 50 * k - uy * 30 * side, wy = ey + uy * 50 * k + ux * 30 * side;
+        if (!map.nav.pass[map.nav.cellOf(wx, wy)]) continue;
+        const extra = dist(s.x, s.y, wx, wy) + dist(wx, wy, goal[0], goal[1]) - dist(s.x, s.y, goal[0], goal[1]);
+        if (extra < bx) { bx = extra; best = [wx, wy]; }
+      }
+      if (best && bx <= 320) { s.path.splice(s.pi, 0, best); return true; }
+    }
+    // штурм сегмента
+    const seg = w.segs[i], T = TYPES[s.type];
+    seg.hp -= T.dps * count(s) * dt * 0.5 * (1 - WALL.armor / 100) * (W.morale ? W.morale[s.owner] : 1);
+    if (seg.hp <= 0) seg.hp = 0;
+    return true;
+  };
+}

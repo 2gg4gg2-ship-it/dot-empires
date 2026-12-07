@@ -344,6 +344,42 @@ function barracksAnim(c, lv, t, col) {
   c.fillStyle = col; c.fill(); c.lineWidth = 1; c.strokeStyle = OUT; c.stroke();
 }
 
+
+// ---------- КРЕПОСТЬ: каменный бастион, 4 угловые башенки с зубцами, ворота, флаг страны ----------
+const ST = '#8d8a82', FD = 9, FDX = FD * 0.6, FDY = FD * 0.4;
+const FORT_POLE = [18, -8];
+function merlons(c, x0, x1, y, col, n) {
+  const w = (x1 - x0) / (n * 2 - 1);
+  for (let i = 0; i < n; i++) { const x = x0 + i * 2 * w; poly(c, [[x, y], [x + w, y], [x + w, y - 6], [x, y - 6]], col, 0.9); }
+}
+function fortTower(c, cx, gy) {
+  block(c, cx - 12, gy, 24, 46, 14, ST, 'stone');
+  merlons(c, cx - 14, cx + 14, gy - 46, '#a6a39a', 4);
+  poly(c, [[cx - 2, gy - 30], [cx + 2, gy - 30], [cx + 2, gy - 22], [cx - 2, gy - 22]], '#1a1512', 0.8);
+}
+function fort(c, lv) {
+  yard(c, 0, 22, 96, 64, 67);
+  const dx = 36 * 0.6, dy = 36 * 0.4, gy = 48;
+  const tw = [[-50, gy], [50, gy], [-50 + dx, gy - dy], [50 + dx, gy - dy]];
+  shadow(c, [fpBox(-50, gy, 100, 36, 28), ...tw.map(([x, y]) => fpBox(x - 12, y, 24, 14, 46))]);
+  fortTower(c, tw[2][0], tw[2][1]); fortTower(c, tw[3][0], tw[3][1]);
+  block(c, -50, gy, 100, 28, 36, ST, 'stone');
+  merlons(c, -40, 40, gy - 28, '#a6a39a', 7 + (lv >= 3 ? 1 : 0));
+  // ворота с аркой и решёткой
+  c.beginPath(); c.moveTo(-9, gy); c.lineTo(-9, gy - 14); c.arc(0, gy - 14, 9, Math.PI, 0); c.lineTo(9, gy); c.closePath();
+  c.fillStyle = '#2a1a0e'; c.fill(); c.lineWidth = LW; c.strokeStyle = OUT; c.stroke();
+  for (const x of [-4.5, 0, 4.5]) seg(c, [[x, gy], [x, gy - 21]], '#5a5e66', 1.2);
+  seg(c, [[-9, gy - 8], [9, gy - 8]], '#5a5e66', 1.2);
+  fortTower(c, tw[0][0], tw[0][1]); fortTower(c, tw[1][0], tw[1][1]);
+  seg(c, [[FORT_POLE[0] + 4, gy - 28], [FORT_POLE[0] + 4, FORT_POLE[1] - 24]], '#3a2a14', 2);
+}
+function fortAnim(c, lv, t, col) {
+  if (!col) return;
+  const px = FORT_POLE[0] + 4, py = FORT_POLE[1] - 24, w = Math.sin(t * 4) * 3;
+  c.beginPath(); c.moveTo(px, py); c.quadraticCurveTo(px + 9, py - 2 + w, px + 19 + w, py + 1); c.lineTo(px + 19 + w, py + 10); c.quadraticCurveTo(px + 9, py + 7 + w * 0.6, px, py + 11); c.closePath();
+  c.fillStyle = col; c.fill(); c.lineWidth = 1; c.strokeStyle = OUT; c.stroke();
+}
+
 // ---------- визуал уровней ----------
 // Ур. 2–3: боковая деревянная пристройка и табличка в золотой рамке; Ур. 4–5: каменная башенка с черепичной крышей и флажок страны.
 const ANNEX = { x: 58, gy: 90, w: 32 };
@@ -385,4 +421,9 @@ export const KINDS = {
   forge: wrap(forge, forgeAnim),
   market: wrap(market, marketAnim),
   barracks: wrap(barracks, barracksAnim),
+  fort: {
+    R: 100,
+    draw: (c, lv) => { c.translate(0, SHIFT); fort(c, Math.max(1, lv)); },
+    anim: (c, lv, t, col) => { c.translate(0, SHIFT); fortAnim(c, Math.max(1, lv), t, col); },
+  },
 };
