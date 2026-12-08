@@ -1,3 +1,4 @@
+import { drawCapitalSprite } from './capital-town.js?v=27';
 // Замок столицы в стиле сурового средневековья: 2.5D-спрайт на OffscreenCanvas (координаты 256x256, буфер x2, кэш по цвету страны).
 // Ров с тёмной водой и подъёмным мостом, частокол на земляном валу, каменная кладка с зубцами и деревянными галереями,
 // 4 башни с черепичными крышами цвета страны, герса, двор с фахверковыми домиками, донжон с контрфорсами и дымящей трубой.
@@ -423,11 +424,72 @@ export function drawCities(ctx, cam, dpr, st, econs, t, kk = 0.75) {
   ctx.restore();
 }
 
+// ---------- посад: дома, площадь, колодец (вид сверху 90°, мировые единицы; рисуется под спрайтом замка) ----------
+// Столица: 10–14 домов 10×8, 12×9, 14×10 м; город: 6–8 домов. Раскладка детерминированная и кэшируется по координатам.
+const SETTLE = {
+  cap: { R0: 42, R1: 56, n: [10, 14], sizes: [[10, 8], [12, 9], [14, 10]], roofs: ['#9e4736', '#b57d3e', '#5c636b', '#9e4736'], plaza: 9, fence: false },
+  city: { R0: 30, R1: 40, n: [6, 8], sizes: [[9, 7], [10, 8], [11, 8]], roofs: ['#9e4736', '#b57d3e', '#5c636b', '#b89c58'], plaza: 7, fence: true },
+};
+const settleCache = new Map();
+function settleLayout(x, y, cfg) {
+  const key = `${x | 0},${y | 0},${cfg === SETTLE.cap ? 'c' : 'y'}`;
+  let L = settleCache.get(key);
+  if (L) return L;
+  const r = seeded((x * 7 + y * 13) | 0), houses = [];
+  const N = cfg.n[0] + Math.floor(r() * (cfg.n[1] - cfg.n[0] + 1));
+  const px = 0, py = (cfg.R0 + cfg.R1) / 2 + 4, pr = cfg.plaza;           // площадь: к югу от замка, колодец в центре
+  for (let tries = 0; houses.length < N && tries < 500; tries++) {
+    const a = r() * Math.PI * 2, d = cfg.R0 + r() * (cfg.R1 - cfg.R0);
+    const sz = cfg.sizes[Math.floor(r() * cfg.sizes.length)], w = sz[0], h = sz[1];
+    const cx = Math.cos(a) * d, cy = Math.sin(a) * d;
+    if (Math.hypot(cx - px, cy - py) < pr + Math.max(w, h) / 2 + 3) continue;            // не на площади
+    const b = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+    if (houses.some(o => b[0] < o.b[2] + 2 && b[2] > o.b[0] - 2 && b[1] < o.b[3] + 2 && b[3] > o.b[1] - 2)) continue;  // улочка 2 м
+    houses.push({ b, w, h, roof: cfg.roofs[Math.floor(r() * cfg.roofs.length)], chim: r() < 0.6 });
+  }
+  L = { houses, px, py, pr };
+  settleCache.set(key, L);
+  return L;
+}
+function drawSettlement(ctx, cam, dpr, x, y, cfg) {
+  const L = settleLayout(x, y, cfg), s = cam.scale;
+  ctx.save();
+  // координаты: начало в центре замка, 1 единица = 1 м
+  const ox = (x - cam.x) * s + cam.viewW / 2, oy = (y - cam.y) * s + cam.viewH / 2;
+  ctx.setTransform(dpr * s, 0, 0, dpr * s, ox * dpr, oy * dpr);
+  // площадь и колодец
+  ctx.beginPath(); ctx.arc(L.px, L.py, L.pr, 0, Math.PI * 2); ctx.fillStyle = '#c9bfa6'; ctx.fill(); ctx.lineWidth = 0.9; ctx.strokeStyle = OUT; ctx.stroke();
+  ctx.beginPath(); ctx.arc(L.px, L.py, 2.2, 0, Math.PI * 2); ctx.fillStyle = '#5d6168'; ctx.fill(); ctx.strokeStyle = OUT; ctx.lineWidth = 0.6; ctx.stroke();
+  ctx.beginPath(); ctx.arc(L.px, L.py, 1.2, 0, Math.PI * 2); ctx.fillStyle = '#2a4a5a'; ctx.fill();
+  // навесы рынка по сторонам площади
+  for (const sg of [-1, 1]) { ctx.fillStyle = sg < 0 ? '#c0392b' : '#2e6fb0'; ctx.fillRect(L.px + sg * (L.pr - 4) - 2.5, L.py - 1.5, 5, 3); }
+  // дома: тень, крыша с коньком, дымоходы
+  for (const h of L.houses) {
+    ctx.fillStyle = 'rgba(15,25,10,0.28)'; ctx.fillRect(h.b[0] + 1.2, h.b[1] + 1.6, h.w, h.h);
+    ctx.fillStyle = h.roof; ctx.fillRect(h.b[0], h.b[1], h.w, h.h);
+    ctx.lineWidth = 0.7; ctx.strokeStyle = OUT; ctx.strokeRect(h.b[0], h.b[1], h.w, h.h);
+    ctx.beginPath();
+    if (h.w >= h.h) { ctx.moveTo(h.b[0] + 1, (h.b[1] + h.b[3]) / 2); ctx.lineTo(h.b[2] - 1, (h.b[1] + h.b[3]) / 2); }
+    else { ctx.moveTo((h.b[0] + h.b[2]) / 2, h.b[1] + 1); ctx.lineTo((h.b[0] + h.b[2]) / 2, h.b[3] - 1); }
+    ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(30,20,10,0.55)'; ctx.stroke();
+    if (h.chim) { ctx.fillStyle = '#3a3a3c'; ctx.fillRect(h.b[2] - 2.6, h.b[1] + 1, 1.6, 1.6); }
+  }
+  // ограда по краю города (дерево и камень)
+  if (cfg.fence) {
+    ctx.beginPath(); ctx.arc(0, 0, SETTLE.city.R1 + 4, 0, Math.PI * 2);
+    ctx.setLineDash([3, 1.5]); ctx.lineWidth = 1.2; ctx.strokeStyle = '#6b4a24'; ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+let capFail = false;   // если новая столица не нарисовалась, дальше рисуем прежний замок
 function drawOne(ctx, cam, dpr, c, lv, t, kk) {
+  if (kk >= 1 && !capFail) { try { drawCapitalSprite(ctx, cam, dpr, c.x, c.y, c.color); return; } catch (e) { capFail = true; console.error('capital sprite', e); } }   // столица: средневековый город из capital-art.js
   {
     const S = castleSizePx(cam, lv, kk), k = S / SP;
     const sx = (c.x - cam.x) * cam.scale + cam.viewW / 2, sy = (c.y - cam.y) * cam.scale + cam.viewH / 2;
     if (sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) return;
+    drawSettlement(ctx, cam, dpr, c.x, c.y, kk >= 1 ? SETTLE.cap : SETTLE.city);   // посад под спрайтом замка
     ctx.drawImage(castleShadow(c.color), sx - CX * k + S * 0.05, sy - CY * k + S * 0.06, S, S);
     ctx.drawImage(castleSprite(c.color, S * dpr), sx - CX * k, sy - CY * k, S, S);
     if (S < 24) return;

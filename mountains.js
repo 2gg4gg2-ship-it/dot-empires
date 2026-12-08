@@ -1,3 +1,4 @@
+import { M } from './proportions.js';
 // Горы и скалы в стиле настольных батл-карт (вид строго сверху): ступенчатые каменные плато с рваным краем.
 // Контуры берутся из карты высот: изолинии h = 0.70 / 0.765 / 0.83 / 0.895 дают основание и 2-3 террасы уменьшающейся площади.
 // Ярусы светлеют: #4a4742 -> #6e6a63 -> #8f8b82 (плоская вершина). По юго-восточному краю уступа лежит широкая тень обрыва
@@ -114,6 +115,7 @@ export function buildMountains(T, seed = 1, free = () => true) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i * st, y = j * st, h = T.heightAt(x, y); g[j * N + i] = h < 0.6 ? h : h + (vn(x / 70, y / 70, 3) - 0.5) * 0.17 + (vn(x / 28, y / 28, 4) - 0.5) * 0.06; }
   const polys = [], boulders = [], shrubs = [], scree = [], gravel = [];
   const R = rngOf(seed * 7919 + 11);
+  const outer = [];                                           // рамки монументальных массивов (внешний уровень)
   LEVELS.forEach((lv, li) => {
     for (const raw of contours(g, N, st, lv)) {
       if (Math.abs(area(raw)) < (li ? 700 : 2500)) continue;
@@ -123,6 +125,9 @@ export function buildMountains(T, seed = 1, free = () => true) {
       const o = area(line) > 0 ? 1 : -1;
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const p of line) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+      // масштаб 1 px = 1 м: массив — не меньше M.MOUNT_MIN (260 м) по большей стороне; вложенные уровни — только внутри таких массивов
+      if (li === 0) { if (Math.max(x1 - x0, y1 - y0) < M.MOUNT_MIN) continue; outer.push([x0, y0, x1, y1]); }
+      else if (!outer.some(b => x0 >= b[0] && y0 >= b[1] && x1 <= b[2] && y1 <= b[3])) continue;
       const P = { lv: li, pts: line, o, bb: [x0 - 40, y0 - 40, x1 + 40, y1 + 40], cracks: [], id: polys.length };
       // трещины: тонкие ломаные внутри (от края к центру)
       if (li >= 1 || Math.abs(area(line)) > 12000 || li >= 3) {
@@ -218,7 +223,14 @@ function drawPlateau(ctx, P, box, detail) {
 }
 
 // угловатый камень цвета скал: многоугольник, освещённая (северо-запад) и теневая (юго-восток) грани, тёмная обводка, мягкая тень
+// Атлас камней (spriteatlas.js) подключается сюда: пока он не установлен, камни рисуются векторами, как раньше.
+// Штамп обязан потребить из rnd столько же чисел, сколько векторная версия, чтобы остальные объекты карты не сдвинулись.
+export const rockHook = { stamp: null };
 export function drawRock(ctx, x, y, r, rnd) {
+  if (rockHook.stamp) { rockHook.stamp(ctx, x, y, r, rnd); return; }
+  drawRockVector(ctx, x, y, r, rnd);
+}
+export function drawRockVector(ctx, x, y, r, rnd) {
   const n = 6 + ((rnd() * 3) | 0), pts = [];
   const rot = rnd() * 6.283;
   for (let i = 0; i < n; i++) { const a = rot + i / n * 6.283, d = r * (0.72 + rnd() * 0.38); pts.push([x + Math.cos(a) * d, y + Math.sin(a) * d * 0.86]); }

@@ -4,8 +4,11 @@ import { WORLD_W, WORLD_H, addCityRoad } from './map.js';
 import { claimAround } from './strategy.js';
 import { MOUNT_H } from './mountains.js';
 import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
+import { planSpurs } from './spur.js';
+import { CITY_RATIO } from './proportions.js';
 import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js';
 import { dropBank } from './water.js';
+import { civilWallClash } from './clash.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY,
@@ -15,11 +18,11 @@ const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
 export const CAPITAL_CLEAR = 26 * K3;         // и до замка столицы: 78
 export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
-export const ROAD_CLEAR = BUILD_ZONE; // тракт не заходит в круг постройки
+export const ROAD_CLEAR = 26; // тракт не заходит в круг постройки
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
-export const CITY_K = 0.75;                // малый замок города: 0.75 размера столицы
+export const CITY_K = CITY_RATIO;                 // малый замок города: 62 м при столице 84 м (0.74)
 export const CITY_RING = [300, 650];       // новый город: от 300 до 650 px от своих городов
 export const CITY_FOE_GAP = 300;           // и не ближе 300 px к чужим
 export const CITY_WATER = 90;              // отступ от воды
@@ -69,6 +72,9 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (!map.geo.buildable(x, y)) return { ok: false, reason: 'Строить можно только на равнине' };
   if (nav.river[cell] || map.geo.water.nearWater(x, y, WATER_CLEAR)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
   if (nearRoad(map, x, y, ROAD_CLEAR)) return { ok: false, reason: 'Рядом дорога или мост' };
+  for (const e of econs) for (const w of e.walls || []) if (segDist(x, y, [w.ax, w.ay], [w.bx, w.by]) < ROAD_CLEAR) return { ok: false, reason: 'Рядом стена' };
+  const wc = civilWallClash(econs, x, y);
+  if (wc) return { ok: false, reason: wc };
   if (nearRoad(map, x, y, PATH_CLEAR, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит тропинка' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
   for (const c of W.caps) {
@@ -124,8 +130,8 @@ export function siteBuilding(map, econs, W, b) {
   if (b.kind === 'fort') return;                                       // крепость без дороги: её соединяет стена
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
   const hubs = W.caps.map(c => [c.x, c.y]).concat(econs.flatMap(e => e.cities.map(c => [c.x, c.y])));
-  const path = planBranch(map.terrain, [x, y], hubs, others, map.geo);
-  if (path) {
+  // до двух тропинок: к дороге/соседу (до 260 px) и, если рядом есть объект под углом >70°, сквозной проезд с другой стороны
+  for (const path of planSpurs(map, x, y, others)) {
     map.terrain.paths.push(path);
     map.cutAlong(path.pts, TREE_GAP);                                                  // тропинка не прячется под кронами
     W.treeBoxes.push([path.bb[0] - 20, path.bb[1] - 20, path.bb[2] + 20, path.bb[3] + 20]);

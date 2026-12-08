@@ -1,3 +1,4 @@
+import { M } from './proportions.js';
 // Дороги между столицами. Правила:
 //  1. Столицы группируются по суше (flood-fill, ID материка). Дороги строятся ТОЛЬКО внутри одной группы:
 //     между островами и материками, разделёнными морем, дорог и мостов через пролив нет.
@@ -610,7 +611,7 @@ export function planBranch({ roads, paths }, from, caps, others, { land, water }
     const pts = dense.slice(first);
     if (pts.length < 2) return null;
     const fresh = bridgesOf(pts, water.rivers).filter(b => !bridges.some(o => o.ri === b.ri && Math.hypot(o.x - b.x, o.y - b.y) < BRIDGE_GAP));
-    return { pts, at: from, w: ROAD_W * 0.62, bridges: fresh, bb: boundsOf(pts) };
+    return { pts, at: from, w: M.ROAD_VILLAGE, bridges: fresh, bb: boundsOf(pts) };
   }
   return null;
 }
