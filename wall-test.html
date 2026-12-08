@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Стена · уровень 3 (тест)</title>
+<title>Стена · три уровня (тест)</title>
 <style>
   body { margin: 0; background: #1d2a17; color: #f0e6c8; font: 14px system-ui, sans-serif; }
   #panel { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px; background: #2b1d12; border-bottom: 2px solid #c9a24a; }
@@ -19,50 +19,39 @@
 <div id="panel">
   <label>HP <input id="hp" type="range" min="0" max="100" value="100"> <span id="hpv">100%</span></label>
   <button id="build">Построить</button>
-  <button id="upgrade" disabled>Улучшить (ур. 3 — максимум этапа 1)</button>
+  <button id="upgrade">Улучшить</button>
   <div id="card">
-    <b>Стена</b> <span id="badge">3</span><br>
+    <b>Стена</b> <span id="badge">1</span><br>
     Здоровье: <span id="hpText">100%</span><br>
     Защита: броня 20 · форт броня 25<br>
-    Стоимость ур. 3: <span id="cost"></span>
+    Следующий уровень: <span id="cost"></span>
   </div>
 </div>
 <canvas id="cv" width="900" height="520"></canvas>
-<script src="wall.js"></script>
-<script>
-(function () {
-  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-  var hpEl = document.getElementById('hp'), hpv = document.getElementById('hpv');
-  var hpText = document.getElementById('hpText'), costEl = document.getElementById('cost');
-  var buildBtn = document.getElementById('build');
-  var C = WallDraw.CONFIG;
-  var state = { hp: 1, buildProgress: 1, time: 0, hover: false };
-  var buildStart = -1;
-
-  function fmtCost(c) { return Object.keys(c).map(function (k) { return c[k] + ' ' + ({ wood: 'дерево', iron: 'железо', gold: 'золото' })[k]; }).join(', '); }
-  costEl.textContent = fmtCost(C.costs[3]);
-
-  // координаты: диагональ от верхнего левого угла к нижнему правому, как на скриншоте
-  var X1 = 170, Y1 = 150, X2 = 740, Y2 = 380;
-
-  hpEl.oninput = function () {
-    state.hp = hpEl.value / 100; hpv.textContent = hpEl.value + '%'; hpText.textContent = hpEl.value + '%';
-  };
-  buildBtn.onclick = function () { buildStart = performance.now() / 1000; state.buildProgress = 0; };
-
-  function frame(now) {
-    var t = now / 1000;
-    state.time = t;
-    if (buildStart >= 0) {
-      state.buildProgress = Math.min(1, (t - buildStart) / C.build.time);
-      if (state.buildProgress >= 1) buildStart = -1;
-    }
-    ctx.fillStyle = C.colors.grass; ctx.fillRect(0, 0, cv.width, cv.height);
-    WallDraw.drawWall(ctx, X1, Y1, X2, Y2, 3, 1, state);
-    requestAnimationFrame(frame);
-  }
+<script type="module">
+import { drawWall, CONFIG as C } from './wall.js';
+var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+var hpEl = document.getElementById('hp'), hpv = document.getElementById('hpv'), hpText = document.getElementById('hpText');
+var costEl = document.getElementById('cost'), buildBtn = document.getElementById('build'), upBtn = document.getElementById('upgrade'), badge = document.getElementById('badge');
+var main = { level: 1, prev: 0, upT: -9 }, buildStart = -1, bp = 1, hp = 1;
+function fmt(c) { return Object.keys(c).map(function (k) { return c[k] + ' ' + ({ wood: 'дерево', iron: 'железо', gold: 'золото' })[k]; }).join(', '); }
+function ui() { badge.textContent = main.level; upBtn.disabled = main.level >= 3; upBtn.textContent = main.level >= 3 ? 'Максимальный уровень' : 'Улучшить: ' + fmt(C.costs[main.level + 1]); costEl.textContent = main.level < 3 ? fmt(C.costs[main.level + 1]) : '—'; }
+hpEl.oninput = function () { hp = hpEl.value / 100; hpv.textContent = hpText.textContent = hpEl.value + '%'; };
+buildBtn.onclick = function () { buildStart = performance.now() / 1000; bp = 0; main.level = 1; ui(); };
+upBtn.onclick = function () { main.prev = main.level; main.level++; main.upT = performance.now() / 1000; ui(); };
+var rows = [[40, 70, 290, 175], [320, 70, 570, 175], [600, 70, 850, 175]];   // три уровня рядом
+ui();
+function frame(now) {
+  var t = now / 1000;
+  if (buildStart >= 0) { bp = Math.min(1, (t - buildStart) / C.build.time); if (bp >= 1) buildStart = -1; }
+  ctx.fillStyle = C.colors.grass; ctx.fillRect(0, 0, cv.width, cv.height);
+  for (var i = 0; i < 3; i++) { var r = rows[i]; drawWall(ctx, r[0], r[1], r[2], r[3], i + 1, 1, { hp: hp, buildProgress: 1, time: t, badge: 1 }); }
+  var el = t - main.upT, st = { hp: hp, buildProgress: bp, time: t, badge: 1, seed: 5 };
+  if (el < C.upgrade.dustTime) { st.dust = el; if (el < C.upgrade.fade) { st.prevLevel = main.prev; st.fade = el / C.upgrade.fade; } }
+  drawWall(ctx, 90, 300, 810, 470, main.level, 1, st);
   requestAnimationFrame(frame);
-})();
+}
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>

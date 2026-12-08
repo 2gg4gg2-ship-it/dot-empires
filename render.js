@@ -538,6 +538,8 @@ function fortSprite(lv, col) {
   }
   return cv;
 }
+import { drawWall as drawWallArt, CONFIG as WALL_ART } from './wall.js';
+const WALL_SCALE = 0.75, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 0.75 = 36 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;
   ctx.setTransform(dpr * sc, 0, 0, dpr * sc, (cam.viewW / 2 - cam.x * sc) * dpr, (cam.viewH / 2 - cam.y * sc) * dpr);
@@ -547,12 +549,16 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const cut = (a, b, g0, g1) => { if (b <= g0 || a >= g1) return [[a, b]]; const o = []; if (a < g0) o.push([a, g0]); if (b > g1) o.push([g1, b]); return o; };
   const shots = (W && W.shots) || [];
   ctx.lineCap = 'butt';
-  const tops = [], runs = [];
+  const tops = [], runs = [], bodies = [];
   for (const e of econs) {
     const col = 'rgb(' + COLORS[e.id % COLORS.length].join(',') + ')';
     for (const w of e.walls || []) {
       if (far(w.ax, w.ay, 700) && far(w.bx, w.by, 700) && far((w.ax + w.bx) / 2, (w.ay + w.by) / 2, 700)) continue;
       const lv = w.level || 1, L = w.len || 1, n = w.segs.length, seg = L / n, gate = gateSpot(w);
+      if (!gate && sc >= 0.12 && w.segs.every(g => g.hp > 0)) {          // целая стена без ворот: «Стена с тремя башнями»
+        bodies.push({ w, e, hp: w.segs.reduce((q, g) => q + g.hp / (g.max || 1), 0) / n });
+        continue;
+      }
       const ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, cap = W && W.caps && W.caps[e.id];
       const outer = cap ? (Math.sign(-uy * ((w.ax + w.bx) / 2 - cap.x) + ux * ((w.ay + w.by) / 2 - cap.y)) || 1) : 1;
       const P = d => [w.ax + ux * d, w.ay + uy * d], list = [];
@@ -580,6 +586,17 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
         tops.push({ y: gate.y, draw: () => drawGateTop(ctx, lv, gate.x, gate.y, ux, uy, col, t, hpOf(gi)) });
       }
     }
+  }
+  for (const { w, e, hp } of bodies) {                                  // ошибка в отрисовке стены не должна останавливать кадр
+    try {
+      const view = l => WALL_ART.gameLevel[Math.min(5, Math.max(1, l || 1))], now = Date.now() / 1000;
+      let fx = wallFx.get(w);
+      if (!fx) wallFx.set(w, fx = { lv: w.level || 1, prev: 0, t0: -9 });
+      if (fx.lv !== (w.level || 1)) { fx.prev = view(fx.lv); fx.lv = w.level || 1; fx.t0 = now; }
+      const el = now - fx.t0, st = { hp, time: t, seed: w.id * 977 + e.id * 31, noForts: true, noDecor: true, badge: 1 / sc, buildProgress: w.born ? Math.min(1, (Date.now() - w.born) / (WALL_ART.build.time * 1000)) : 1 };
+      if (el < WALL_ART.upgrade.dustTime) { st.dust = el; if (el < WALL_ART.upgrade.fade && fx.prev !== view(fx.lv)) { st.prevLevel = fx.prev; st.fade = el / WALL_ART.upgrade.fade; } }
+      drawWallArt(ctx, w.ax, w.ay, w.bx, w.by, view(w.level), WALL_SCALE, st);
+    } catch (err) { if (!drawWalls.err) { drawWalls.err = 1; console.error('wall draw', err); } }
   }
   // 1) тени пролётов, 2) пролёты и руины, 3) башни и ворота поверх стыков — порядок фиксирован, не зависит от камеры
   for (const r of runs) if (r.kind === 'run') { const [x0, y0] = r.P(r.a), [x1, y1] = r.P(r.b); wallShadow(ctx, r.lv, x0, y0, x1, y1); }

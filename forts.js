@@ -114,6 +114,29 @@ function roadCrosses(map, x0, y0, x1, y1) {
   return false;
 }
 
+// Дорога не должна идти вдоль стены: если дорога ближе ROAD_GAP px к линии стены на участке дольше ROAD_RUN px
+// (и почти параллельна ей), стену строить нельзя. Пересечение под углом (ворота) разрешено.
+export const WALL_ROAD = { gap: 30, run: 40, maxAngle: 35 * Math.PI / 180, step: 5 };
+export function roadAlong(map, a, b) {
+  const len = dist(a.x, a.y, b.x, b.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, G = WALL_ROAD;
+  const lx = Math.min(a.x, b.x) - G.gap, hx = Math.max(a.x, b.x) + G.gap, ly = Math.min(a.y, b.y) - G.gap, hy = Math.max(a.y, b.y) + G.gap;
+  let run = 0;
+  for (const rd of [...(map.terrain.roads || []), ...(map.terrain.paths || [])]) {
+    const p = rd.pts, bb = rd.bb;
+    if (!p || (bb && (bb[2] < lx || bb[0] > hx || bb[3] < ly || bb[1] > hy))) continue;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const dx = p[i + 1][0] - p[i][0], dy = p[i + 1][1] - p[i][1], sl = Math.hypot(dx, dy);
+      if (sl < 1e-6 || Math.abs(dx * uy - dy * ux) / sl > Math.sin(G.maxAngle)) continue;        // не параллельна
+      for (let d = 0; d < sl; d += G.step) {
+        const qx = p[i][0] + dx * d / sl - a.x, qy = p[i][1] + dy * d / sl - a.y, al = qx * ux + qy * uy, pe = Math.abs(qx * uy - qy * ux);
+        if (al >= 0 && al <= len && pe < G.gap) { run += G.step; if (run > G.run) return true; }
+      }
+    }
+    run = 0;
+  }
+  return false;
+}
+
 // Можно ли соединить a и b ({x, y}) стеной: до 550 px, без моря и гор, хватает ресурсов
 export function wallPlan(map, econs, owner, a, b) {
   const len = dist(a.x, a.y, b.x, b.y), econ = econs[owner];
@@ -127,6 +150,7 @@ export function wallPlan(map, econs, owner, a, b) {
       out.reason = 'Стена не может пересекать море или горы'; return out;
     }
   }
+  if (roadAlong(map, a, b)) { out.reason = 'Стена не может идти вдоль дороги (ближе 30 px)'; return out; }
   if (wallsOf(econ).some(w => (dist(w.ax, w.ay, a.x, a.y) < 2 && dist(w.bx, w.by, b.x, b.y) < 2) || (dist(w.ax, w.ay, b.x, b.y) < 2 && dist(w.bx, w.by, a.x, a.y) < 2))) {
     out.reason = 'Стена здесь уже есть'; return out;
   }
@@ -141,7 +165,7 @@ export function buildWall(map, econs, owner, a, b) {
   const econ = econs[owner];
   pay(econ, plan.cost);
   const n = Math.ceil(plan.len / WALL.seg);
-  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 1, segs: [] };
+  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 1, born: Date.now(), segs: [] };
   for (let i = 0; i < n; i++) {
     const [x0, y0, x1, y1] = [a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, a.x + (b.x - a.x) * (i + 1) / n, a.y + (b.y - a.y) * (i + 1) / n];
     const gate = false;                                      // ворота ставит игрок кнопкой «Ворота посередине»

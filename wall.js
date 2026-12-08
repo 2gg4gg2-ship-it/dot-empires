@@ -7,14 +7,12 @@
      Круглая башня 1 U = 48 — между зданием и замком и по размеру близка к кроне дерева.
      Форт на концах стены 1.2 U = 58 — чуть больше здания, меньше замка.
      Горы и ТД-элементы в этой проверке не учтены (нужны их размеры). */
-(function (root) {
-'use strict';
 var TAU = Math.PI * 2;
 
 /* ============================== CONFIG ============================== */
 var CONFIG = {
   U: 48,                                        // px при scale = 1 (базовая единица)
-  shadow: { dx: 0.15, dy: 0.15, alpha: 0.3 },   // тень вправо-вниз, в долях U
+  shadow: { dx: 0.15, dy: 0.15, alpha: 0.3, offscreen: false },   // тень вправо-вниз, в долях U
 
   colors: {
     stoneLit: '#c2bfae', stoneMid: '#a8a596', stoneDark: '#6e6c60',
@@ -25,6 +23,8 @@ var CONFIG = {
     moss1: '#5f7a3a', moss2: '#4a6330', pebble: '#6a6a62',
     grass: '#3f5a2e', grassDark: '#2f4522', bush1: '#2f4522', bush2: '#26391b',
     scaffold: '#a9733a', crack: '#3a382f', smoke: 'rgb(90,90,90)', hover: 'rgba(255,255,200,0.5)',
+    log: '#8a5a2b', logLit: '#a9733a', logDark: '#5e3b1a', logGap: '#2e1b0c', shingleA: '#5e3b1a', shingleB: '#4a2e14', flag1: '#9a9a8c',
+    stone2: '#9a9a8c', roof2Lit: '#7292b8', roof2: '#5577a0', roof2Dark: '#3d5878',
     courtyard: '#2a2a26', flagShadow: 'rgba(0,0,0,0.25)'
   },
 
@@ -39,13 +39,17 @@ var CONFIG = {
   smallTower: { radius: 0.25, out: 0.15, roofR: 0.14 },
 
   // стена: ширина 0.36 U, кладка в краях — ряд блоков 0.12 U, настил между ними
-  wall: { width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.12, merlonH: 0.1, merlonGap: 0.12 },
+  wall: { widths: { 1: 0.28, 2: 0.32, 3: 0.36 }, stoneShare: 0.4, width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.12, merlonH: 0.1, merlonGap: 0.12 },
 
-  moss: { alpha: 0.7, minR: 0.05, maxR: 0.15, count: 26, endShare: 0.5, endRange: 0.15 },
+  moss: { alpha: 0.7, alpha2: 0.4, minR: 0.05, maxR: 0.15, count: 26, endShare: 0.5, endRange: 0.15 },
   decor: { enabled: true, tufts: 70, bushes: 9, stones: 16 },
   flag: { period: 2, amp: 3, len: 0.3 },
   damage: { cracksBelow: 0.5, collapseBelow: 0.25, collapseFrac: 0.3, smokeCount: 6 },
   build: { time: 1.5, poles: 8 },
+  upgrade: { dust: 8, dustTime: 0.5, fade: 0.3, rMin: 6, rMax: 14 },
+  badge: { r: 9, border: '#c9a24a', bg: '#2b1d12', text: '#f0e6c8' },
+  gameLevel: [0, 1, 2, 3, 3, 3],                  // уровни игры 1–5 → вид стены 1–3
+  // Сравнение размеров (ед. мира): здание 51, замок 90, крона дерева 60–100; башня 1 U = 48, форт 1.2 U = 58, малая башня 0.5 U = 24.
 
   // стоимости по уровням (ресурсы игры); баланс меняется здесь
   costs: { 1: { wood: 40 }, 2: { wood: 60, iron: 30 }, 3: { wood: 40, iron: 60, gold: 50 } }
@@ -64,11 +68,12 @@ function rng(seed) {
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
 // геометрия стены между (x1,y1) и (x2,y2): все величины уже в px
-function geom(x1, y1, x2, y2, scale) {
-  var C = CONFIG, U = C.U * scale, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
+function geom(x1, y1, x2, y2, scale, level) {
+  var C = CONFIG, U = C.U * scale, lv = level || 3, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
   return {
     x1: x1, y1: y1, x2: x2, y2: y2, U: U, L: L, ang: Math.atan2(dy, dx),
-    W: C.wall.width * U, edge: C.wall.rowH * U,
+    lv: lv, W: (C.wall.widths[lv] || C.wall.width) * U, edge: lv === 3 ? C.wall.rowH * U : lv === 2 ? C.wall.widths[2] * U * C.wall.stoneShare / 2 : 0,
+    nofort: false,
     fortSide: C.fort.side * U, chamfer: C.fort.chamfer * U,
     smR: C.smallTower.radius * U, smOut: C.smallTower.out * U
   };
@@ -124,9 +129,10 @@ function drawGroundDecor(ctx, g, seed) {
 
 // Слой 1: мох вдоль краёв основания, больше у башен
 function drawMoss(ctx, g, seed, hp) {
-  var M = CONFIG.moss, C = CONFIG.colors, r = rng(seed + 23);
-  ctx.save(); ctx.globalAlpha = M.alpha;
-  for (var i = 0; i < M.count; i++) {
+  if (g.lv === 1) return;
+  var M = CONFIG.moss, C = CONFIG.colors, r = rng(seed + 23), cnt = g.lv === 2 ? Math.round(M.count / 2) : M.count;
+  ctx.save(); ctx.globalAlpha = g.lv === 2 ? M.alpha2 : M.alpha;
+  for (var i = 0; i < cnt; i++) {
     var t = r() < M.endShare ? (r() < 0.5 ? r() * M.endRange : 1 - r() * M.endRange) : r();
     var side = r() < 0.5 ? -1 : 1, rad = g.U * (M.minR + r() * (M.maxR - M.minR));
     var lx = t * g.L, ly = side * (g.W / 2 + rad * 0.3);
@@ -152,7 +158,7 @@ function drawShadow(ctx, g) {
       cc.beginPath(); cc.arc(g.L / 2, g.W / 2 + g.smOut, g.smR, 0, TAU); cc.fill();
     });
   };
-  if (typeof document === 'undefined' || !ctx.canvas || !ctx.getTransform) {   // запасной путь без временного холста
+  if (!sh.offscreen || typeof document === 'undefined' || !ctx.canvas || !ctx.getTransform) {   // запасной путь без временного холста
     ctx.save(); ctx.globalAlpha = sh.alpha; ctx.translate(ox, oy); pieces(ctx); ctx.restore(); return;
   }
   if (!shadowCanvas || shadowCanvas.width !== ctx.canvas.width || shadowCanvas.height !== ctx.canvas.height) {
@@ -165,25 +171,51 @@ function drawShadow(ctx, g) {
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = sh.alpha; ctx.drawImage(shadowCanvas, 0, 0); ctx.restore();
 }
 
-// Слой 3: тело стены — каменные борта с кладкой, как у башен (блоки 0.25 × 0.12 U, швы #4a483f)
-function drawWallBody(ctx, g) {
-  var C = CONFIG.colors, W = g.W, E = g.edge, bw = CONFIG.wall.blockW * g.U;
+// Ряд брёвен (вид сверху: круги) вдоль стены; разброс размера и оттенка ±5%
+function drawLogs(c, g, yc, d, seed) {
+  var C = CONFIG.colors, r = rng(seed + yc * 3 + 7), cols = [C.log, C.logLit, C.logDark];
+  for (var x = d / 2; x < g.L; x += d) {
+    var rad = d / 2 * (0.95 + r() * 0.1);
+    c.beginPath(); c.arc(x, yc, rad, 0, TAU); c.fillStyle = cols[r() < 0.7 ? 0 : 1 + (r() < 0.5 ? 0 : 1)]; c.globalAlpha = 0.95 + r() * 0.05; c.fill(); c.globalAlpha = 1;
+    c.lineWidth = 1; c.strokeStyle = C.logGap; c.stroke();
+    if (r() < 0.25) { c.beginPath(); c.moveTo(x - rad * 0.4, yc - rad * 0.3); c.lineTo(x + rad * 0.2, yc - rad * 0.5); c.strokeStyle = C.logLit; c.stroke(); }   // светлая царапина
+  }
+}
+// Кладка блоками 0.25 × 0.12 U с чередованием, полоса y0..y1
+function drawStonework(c, g, y0, y1, fill, odd) {
+  var C = CONFIG.colors, bw = CONFIG.wall.blockW * g.U;
+  c.fillStyle = fill; c.fillRect(0, y0, g.L, y1 - y0);
+  c.strokeStyle = C.seam; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(0, odd ? y0 : y1); c.lineTo(g.L, odd ? y0 : y1); c.stroke();
+  for (var x = (odd ? bw / 2 : 0); x < g.L; x += bw) { c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y1); c.stroke(); }
+}
+function drawWallBody(ctx, g, seed) {
+  var C = CONFIG.colors, W = g.W, E = g.edge, d = 0.08 * g.U;
   local(ctx, g, function (c) {
+    if (g.lv === 1) {                                         // частокол: ряды брёвен + две перекладины на 30% и 70% ширины
+      c.fillStyle = C.logGap; c.fillRect(0, -W / 2, g.L, W);
+      for (var y = -W / 2 + d / 2; y < W / 2; y += d) drawLogs(c, g, y, d, seed);
+      c.strokeStyle = C.logDark; c.lineWidth = 2;
+      [0.3, 0.7].forEach(function (k) { c.beginPath(); c.moveTo(0, -W / 2 + W * k); c.lineTo(g.L, -W / 2 + W * k); c.stroke(); });
+      return;
+    }
+    if (g.lv === 2) {                                         // камень по краям (40% ширины), в центре дерево
+      c.fillStyle = C.plankB; c.fillRect(0, -W / 2, g.L, W);
+      drawStonework(c, g, -W / 2, -W / 2 + E, C.stone2, 0); drawStonework(c, g, W / 2 - E, W / 2, C.stone2, 1);
+      drawLogs(c, g, -W / 2 + E + d / 2, d, seed); drawLogs(c, g, W / 2 - E - d / 2, d, seed + 1);
+      return;
+    }
     c.fillStyle = C.stoneMid; c.fillRect(0, -W / 2, g.L, W);
     c.globalAlpha = 0.5; c.fillStyle = C.stoneLit; c.fillRect(0, -W / 2, g.L, g.U * 0.03); c.globalAlpha = 1;
     c.fillStyle = C.stoneDark; c.fillRect(0, W / 2 - g.U * 0.04, g.L, g.U * 0.04);
-    // кладка: два ряда по краям, вертикальные швы смещены через ряд
-    c.strokeStyle = C.seam; c.lineWidth = 1;
-    [[-W / 2, -W / 2 + E, 0], [W / 2 - E, W / 2, 1]].forEach(function (b) {
-      c.beginPath(); c.moveTo(0, b[1]); c.lineTo(g.L, b[1]); c.stroke();
-      for (var x = b[2] * bw / 2; x < g.L; x += bw) { c.beginPath(); c.moveTo(x, b[0]); c.lineTo(x, b[1]); c.stroke(); }
-    });
+    drawStonework(c, g, -W / 2, -W / 2 + E, C.stoneMid, 0); drawStonework(c, g, W / 2 - E, W / 2, C.stoneMid, 1);
   });
 }
 
-// Слой 4: деревянный настил между краями — доски через одну, поперечные швы каждые 0.1 U
+// Слой 4: деревянный настил между краями — доски через одну, поперечные швы каждые 0.1 U (уровень 1: настил из брёвен, не рисуется отдельно)
 function drawWalkway(ctx, g) {
-  var C = CONFIG.colors, E = g.edge, y0 = -g.W / 2 + E, h = g.W - 2 * E, n = 3, bh = h / n;
+  if (g.lv === 1) return;
+  var C = CONFIG.colors, E = g.edge + (g.lv === 2 ? 0.08 * g.U : 0), y0 = -g.W / 2 + E, h = g.W - 2 * E, n = g.lv === 2 ? 2 : 3, bh = h / n;
   local(ctx, g, function (c) {
     for (var i = 0; i < n; i++) { c.fillStyle = i % 2 ? C.plankB : C.plankA; c.fillRect(0, y0 + i * bh, g.L, bh); }
     c.strokeStyle = C.plankSeam; c.globalAlpha = 0.7; c.lineWidth = 1;
@@ -195,6 +227,16 @@ function drawWalkway(ctx, g) {
 
 // Слой 5: зубцы по обеим кромкам; при hp < 0.25 часть зубцов обрушена (детерминированно)
 function drawBattlements(ctx, g, seed, hp) {
+  if (g.lv === 1) {                                       // заострённые брёвна по кромке
+    var C1 = CONFIG.colors, d1 = 0.08 * g.U;
+    local(ctx, g, function (c) { [-1, 1].forEach(function (sg) { for (var x = d1; x < g.L; x += d1 * 2) { c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.5, 0, TAU); c.fillStyle = C1.logLit; c.fill(); c.strokeStyle = C1.logGap; c.lineWidth = 1; c.stroke(); c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.18, 0, TAU); c.fillStyle = C1.log; c.fill(); } }); });
+    return;
+  }
+  if (g.lv === 2) {                                       // деревянные ограждения
+    var C2 = CONFIG.colors;
+    local(ctx, g, function (c) { [-1, 1].forEach(function (sg) { c.strokeStyle = C2.logDark; c.lineWidth = 2; c.beginPath(); c.moveTo(0, sg * g.W / 2); c.lineTo(g.L, sg * g.W / 2); c.stroke(); c.fillStyle = C2.log; for (var x = 0; x <= g.L; x += g.U * 0.25) c.fillRect(x - 1.5, sg * g.W / 2 - 1.5, 3, 3); }); });
+    return;
+  }
   var C = CONFIG.colors, Wc = CONFIG.wall, mL = Wc.merlonLen * g.U, mH = Wc.merlonH * g.U, step = (Wc.merlonLen + Wc.merlonGap) * g.U;
   var r = rng(seed + 37), broken = hp < CONFIG.damage.collapseBelow;
   local(ctx, g, function (c) {
@@ -211,13 +253,23 @@ function drawBattlements(ctx, g, seed, hp) {
   });
 }
 
-// Малая башня посередине стены, выступает наружу на 0.15 U; маленький синий конус
+// Малая башня посередине стены, выступает наружу на 0.15 U (1: деревянная будка 0.4 U; 2: камень по краям, дерево в центре; 3: камень + синий конус)
 function drawSmallTower(ctx, g) {
   var C = CONFIG.colors, p = toWorld(g, g.L / 2, g.W / 2 + g.smOut);
+  if (g.lv === 1) {
+    var s = 0.4 * g.U;
+    ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(g.ang);
+    ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(-s / 2 + 2, -s / 2 + 2, s, s);
+    ctx.fillStyle = C.log; ctx.fillRect(-s / 2, -s / 2, s, s); ctx.lineWidth = 1.4; ctx.strokeStyle = C.outline; ctx.strokeRect(-s / 2, -s / 2, s, s);
+    ctx.fillStyle = C.shingleA; ctx.fillRect(-s * 0.36, -s * 0.36, s * 0.72, s * 0.72); ctx.fillStyle = C.shingleB; ctx.fillRect(-s * 0.36, -s * 0.36, s * 0.72, s * 0.2);
+    ctx.restore();
+    return;
+  }
   ctx.beginPath(); ctx.arc(p[0] + 2, p[1] + 2, g.smR, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
-  ctx.beginPath(); ctx.arc(p[0], p[1], g.smR, 0, TAU); outlined(ctx, C.stoneMid, 1.6);
-  ctx.beginPath(); ctx.arc(p[0], p[1], g.smR * 0.8, 0, TAU); ctx.strokeStyle = C.cornice; ctx.lineWidth = 2; ctx.stroke();
-  ctx.beginPath(); ctx.arc(p[0], p[1], CONFIG.smallTower.roofR * g.U, 0, TAU); outlined(ctx, C.roofMid, 1.2);
+  ctx.beginPath(); ctx.arc(p[0], p[1], g.smR, 0, TAU); outlined(ctx, g.lv === 2 ? C.stone2 : C.stoneMid, 1.6);
+  if (g.lv === 2) { ctx.beginPath(); ctx.arc(p[0], p[1], g.smR * 0.6, 0, TAU); outlined(ctx, C.plankA, 1.2); }
+  else { ctx.beginPath(); ctx.arc(p[0], p[1], g.smR * 0.8, 0, TAU); ctx.strokeStyle = C.cornice; ctx.lineWidth = 2; ctx.stroke(); }
+  ctx.beginPath(); ctx.arc(p[0], p[1], CONFIG.smallTower.roofR * g.U * (g.lv === 2 ? 0.8 : 1), 0, TAU); outlined(ctx, g.lv === 2 ? C.roof2 : C.roofMid, 1.2);
 }
 
 // Круглая башня (уровни 2+). В уровне 3 не вызывается: концы стены — форты.
@@ -268,14 +320,14 @@ function drawFort(ctx, g, lx) {
 }
 
 // Флаг: в мировых координатах, колышется синусоидой (период 2 с, амплитуда 3 px на краю)
-function drawFlag(ctx, px, py, U, state) {
+function drawFlag(ctx, px, py, U, state, lv) {
   var C = CONFIG.colors, FL = CONFIG.flag, t = state.time || 0, len = FL.len * U;
   var w = Math.sin(t * TAU / FL.period) * FL.amp;
   ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py - U * CONFIG.fort.poleH); ctx.lineWidth = 2; ctx.strokeStyle = C.pole; ctx.stroke();
   var top = py - U * CONFIG.fort.poleH;
   ctx.beginPath(); ctx.moveTo(px, top); ctx.quadraticCurveTo(px + len / 2, top - 2 + w, px + len + w, top + 1);
   ctx.lineTo(px + len + w, top + len * 0.6); ctx.quadraticCurveTo(px + len / 2, top + len * 0.4 + w * 0.6, px, top + len * 0.7); ctx.closePath();
-  outlined(ctx, C.roofMid, 0.9);
+  outlined(ctx, lv === 1 ? C.flag1 : lv === 2 ? C.roof2 : C.roofMid, 0.9);
 }
 
 // Трещины при hp < 0.5 (тонкие ломаные, детерминированно)
@@ -324,46 +376,69 @@ function drawHover(ctx, g) {
   });
 }
 
-/* ============================== главная функция ============================== */
-// drawWall(ctx, x1, y1, x2, y2, level, scale, state)
-// state: { hp 0..1, buildProgress 0..1, time (с), hover (bool), seed (число, по умолчанию от координат) }
-function drawWall(ctx, x1, y1, x2, y2, level, scale, state) {
-  state = state || {};
-  var hp = clamp(state.hp == null ? 1 : state.hp, 0, 1);
-  var bp = clamp(state.buildProgress == null ? 1 : state.buildProgress, 0, 1);
-  var t = state.time || 0, sc = scale == null ? 1 : scale;
-  var seed = state.seed != null ? state.seed : Math.round(x1 * 7 + y1 * 13 + x2 * 3 + y2 * 5);
-  var g = geom(x1, y1, x2, y2, sc);
-  // уровни 1–2 рисуются в этапе 3; сейчас всегда каменная версия (уровень 3)
-  ctx.save();
-  drawGroundDecor(ctx, g, seed);
+// Пыль при улучшении: 8 серых кругов r 6–14 px, затухание 0.5 с
+function drawDust(ctx, g, seed, el) {
+  var U = CONFIG.upgrade; if (el == null || el >= U.dustTime) return;
+  var r = rng(seed + 71), k = 1 - el / U.dustTime;
+  for (var i = 0; i < U.dust; i++) {
+    var p = toWorld(g, g.L * (0.1 + r() * 0.8), (r() - 0.5) * g.W * 2), rad = U.rMin + r() * (U.rMax - U.rMin);
+    ctx.beginPath(); ctx.arc(p[0], p[1] - (1 - k) * 8, rad * (1 + (1 - k) * 0.5), 0, TAU); ctx.fillStyle = 'rgba(200,200,190,' + (0.6 * k).toFixed(3) + ')'; ctx.fill();
+  }
+}
+// Бейдж уровня: круг 18 px, цифра, золотая рамка (в экранных px: pxK = 1 / масштаб камеры)
+function drawBadge(ctx, wx, wy, level, pxK) {
+  var B = CONFIG.badge, r = B.r * pxK;
+  ctx.beginPath(); ctx.arc(wx, wy, r, 0, TAU); ctx.fillStyle = B.bg; ctx.fill(); ctx.lineWidth = 2 * pxK; ctx.strokeStyle = B.border; ctx.stroke();
+  ctx.fillStyle = B.text; ctx.font = '700 ' + (11 * pxK) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(level), wx, wy + 0.5 * pxK);
+}
+
+function bodyLayers(ctx, g, seed, hp, bp) {
   drawMoss(ctx, g, seed, hp);
   drawShadow(ctx, g);
-  // проявление стены по buildProgress: обрезка по длине (в мировых координатах)
   ctx.save();
   var a = toWorld(g, -g.U, -g.W * 2), b = toWorld(g, g.L * bp + g.U, -g.W * 2), c2 = toWorld(g, g.L * bp + g.U, g.W * 2), d = toWorld(g, -g.U, g.W * 2);
   ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c2[0], c2[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.clip();
-  drawWallBody(ctx, g);
+  drawWallBody(ctx, g, seed);
   drawWalkway(ctx, g);
   drawBattlements(ctx, g, seed, hp);
   drawSmallTower(ctx, g);
   ctx.restore();
-  // форты на концах появляются ближе к концу строительства
-  ctx.save(); ctx.globalAlpha = clamp((bp - 0.4) / 0.6, 0, 1);
-  drawFort(ctx, g, 0); drawFort(ctx, g, g.L);
-  ctx.restore();
+}
+
+// drawWall(ctx, x1, y1, x2, y2, level, scale, state)
+// state: { hp 0..1, buildProgress 0..1, time (с), hover, seed, noForts (форты рисует игра), noDecor, prevLevel + fade 0..1 (плавная смена), dust (с с начала улучшения), badge (1/масштаб камеры) }
+function drawWall(ctx, x1, y1, x2, y2, level, scale, state) {
+  state = state || {};
+  level = level === 1 || level === 2 ? level : 3;
+  var hp = clamp(state.hp == null ? 1 : state.hp, 0, 1);
+  var bp = clamp(state.buildProgress == null ? 1 : state.buildProgress, 0, 1);
+  var sc = scale == null ? 1 : scale;
+  var seed = state.seed != null ? state.seed : Math.round(x1 * 7 + y1 * 13 + x2 * 3 + y2 * 5);
+  var g = geom(x1, y1, x2, y2, sc, level);
+  ctx.save();
+  if (!state.noDecor) drawGroundDecor(ctx, g, seed);
+  if (state.prevLevel && state.fade != null && state.fade < 1) {                   // crossfade 0.3 с
+    ctx.save(); ctx.globalAlpha = 1 - state.fade; bodyLayers(ctx, geom(x1, y1, x2, y2, sc, state.prevLevel), seed, hp, bp); ctx.restore();
+    ctx.save(); ctx.globalAlpha = state.fade; bodyLayers(ctx, g, seed, hp, bp); ctx.restore();
+  } else bodyLayers(ctx, g, seed, hp, bp);
+  if (!state.noForts) {
+    ctx.save(); ctx.globalAlpha = clamp((bp - 0.4) / 0.6, 0, 1);
+    drawFort(ctx, g, 0); drawFort(ctx, g, g.L);
+    ctx.restore();
+    var f1 = toWorld(g, 0, 0), f2 = toWorld(g, g.L, 0);
+    if (bp >= 0.9) { drawFlag(ctx, f1[0], f1[1], g.U, state, level); drawFlag(ctx, f2[0], f2[1], g.U, state, level); }
+  }
   drawCracks(ctx, g, seed, hp);
-  // флаги над фортами (в мировых координатах, чтобы не наклонялись вместе со стеной)
-  var f1 = toWorld(g, 0, 0), f2 = toWorld(g, g.L, 0);
-  if (bp >= 0.9) { drawFlag(ctx, f1[0], f1[1], g.U, state); drawFlag(ctx, f2[0], f2[1], g.U, state); }
-  if (hp < CONFIG.damage.collapseBelow) { var mid = toWorld(g, g.L / 2, 0); drawSmoke(ctx, mid[0], mid[1], g.U, state); }
+  var mid = toWorld(g, g.L / 2, 0);
+  if (hp < CONFIG.damage.collapseBelow) drawSmoke(ctx, mid[0], mid[1], g.U, state);
   drawScaffold(ctx, g, bp);
+  drawDust(ctx, g, seed, state.dust);
   if (state.hover) drawHover(ctx, g);
+  if (state.badge && bp >= 1) drawBadge(ctx, mid[0], mid[1] - g.W, level, state.badge);
   ctx.restore();
 }
 
 /* ============================== экспорт ============================== */
-var api = { drawWall: drawWall, CONFIG: CONFIG, drawTower: drawTower, drawFort: drawFort };
-if (typeof module !== 'undefined' && module.exports) module.exports = api;
-root.WallDraw = api;
-})(typeof window !== 'undefined' ? window : globalThis);
+export { drawWall, CONFIG, drawTower, drawFort, drawShadow, drawWallBody, drawWalkway, drawBattlements, drawStonework, drawLogs, drawMoss, drawFlag, drawCracks, drawSmallTower, drawGroundDecor };
+export const api = { drawWall, CONFIG };
+if (typeof window !== 'undefined') window.WallDraw = api;
