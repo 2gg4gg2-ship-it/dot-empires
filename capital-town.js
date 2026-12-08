@@ -1,6 +1,6 @@
 // Столица и города: средневековый город, вид сверху, тёмные контуры #1c1d1f, тени вправо-вниз.
 // Геометрия в метрах (1 м = U px). Радиус стены 96 м. Спрайт строится ОДИН раз на страну и уровень
-// и кэшируется (при смене уровня старый спрайт заменяется); в кадре — один drawImage.
+// и кэшируется по ключу «цвет_уровень» (при прокачке сразу берётся спрайт нового уровня); в кадре — один drawImage.
 // Уровни: 1 — деревянный частокол, два башенных помоста у донжона; 2 — каменные ворота, четыре башни;
 // 3 — восемь башен на стене, знамёна, больше домов; 4 — зубцы по стене; 5 — высокие флаги.
 // Город (kk = 0.75): тот же стиль, меньше домов и производственных построек.
@@ -60,14 +60,17 @@ const oct = i => { const a = Math.PI / 8 + i * Math.PI / 4; return [Math.cos(a) 
 function feats(lv, city) {
   const L = Math.max(1, Math.min(5, lv | 0));
   return {
-    L,
-    stone: L >= 2,                           // каменная стена (до того деревянный частокол)
+    L, city,
+    wall: !city || L >= 2,                   // город 1-го уровня без стены
+    wallStone: L >= 3,                       // каменная стена (до того деревянный частокол)
+    gateStone: L >= 2,                       // каменный барбакан у южных ворот
     towers8: L >= 3 && !city,                // восемь башен на стене
-    merlons: L >= 4,                         // зубцы по наружному краю стены
-    keepTowers: L >= 2 ? 4 : 2,              // башни донжона
-    banners: L >= 3,                         // синие знамёна у ворот
+    merlons: L >= 3,                         // зубцы по наружному краю стены
+    bastions: L >= 4,                        // контрфорсы, золотые шпили, стяги на всех башнях
+    keepTowers: city ? (L >= 3 ? 4 : 2) : (L >= 2 ? 4 : 2),   // башни донжона
+    banners: L >= 3,                         // синие знамёна у ворот и замка
     tallFlags: L >= 5,                       // высокие флаги над залом
-    houses: city ? 4 + L : 10 + (L >= 3 ? 2 : 0),   // крупные дома: город 5–7, столица 10–12
+    houses: city ? 4 + Math.min(L, 2) : [6, 8, 10, 12, 12][L - 1],   // город 5–6, столица 6 / 8 / 10 / 12
     stalls: L >= 3 ? 6 : 4,
     prod: !city,
   };
@@ -371,20 +374,22 @@ function keep(c, color, r, F) {
   for (const [tx, ty] of pick) tower(c, tx, ty, TOW, KEEP, true);
 }
 
-// крепостная башня стены: камень или дерево, зубцы, дощатый помост
-function wallTower(c, x, y, base, stone) {
+// крепостная башня стены: камень или дерево, зубцы, дощатый помост, стяг; на Ур. 4–5 золотой шпиль и стяг страны
+function wallTower(c, x, y, base, stone, flag, gold) {
   tower(c, x, y, TOW * 0.9, base, stone);
   const a = Math.atan2(y, x), dx = Math.cos(a), dy = Math.sin(a);
   const px = x + dx * TOW * 0.95, py = y + dy * TOW * 0.95;
-  c.beginPath(); c.moveTo(px - dy * 1.2, py + dx * 1.2); c.lineTo(px + dx * 4, py + dy * 4); c.lineTo(px + dy * 1.2, py - dx * 1.2); c.closePath();
-  c.fillStyle = BLUE; c.fill(); ol(c, 0.3);
+  c.beginPath(); c.moveTo(px - dy * 1.2, py + dx * 1.2); c.lineTo(px + dx * 4.5, py + dy * 4.5); c.lineTo(px + dy * 1.2, py - dx * 1.2); c.closePath();
+  c.fillStyle = flag; c.fill(); ol(c, 0.3);
+  if (gold) { circ(c, x, y, 2.1, GOLD, 0.4); circ(c, x - 0.5, y - 0.5, 0.7, '#f3dc84', 0.1); }
 }
 
 // стена: лента, контрфорсы, зубцы, башни, ворота
-function cityWall(c, r, F) {
-  const col = F.stone ? WALL : WOOD_D;
-  for (let i = 0; i < 8; i++) wallLine(c, oct(i), oct((i + 1) % 8), WALL_T, col, F.stone);
-  if (F.stone) for (let k = 0; k < 8; k++) {
+function cityWall(c, css, F) {
+  if (!F.wall) return;
+  const col = F.wallStone ? WALL : WOOD_D;
+  for (let i = 0; i < 8; i++) wallLine(c, oct(i), oct((i + 1) % 8), WALL_T, col, F.wallStone);
+  if (F.bastions) for (let k = 0; k < 8; k++) {
     const a = k * Math.PI / 4;
     c.save(); c.translate(Math.cos(a) * (APO + 4), Math.sin(a) * (APO + 4)); c.rotate(a);
     rect(c, -1.4, -1.6, 2.8, 3.2, WALL, 0.5);
@@ -404,12 +409,12 @@ function cityWall(c, r, F) {
   c.beginPath(); octagon(c, wr); c.strokeStyle = WOOD; c.lineWidth = 1.8; c.stroke();
   c.beginPath(); octagon(c, wr); c.setLineDash([1.3, 1.3]); c.strokeStyle = WOOD_D; c.lineWidth = 0.6; c.stroke(); c.setLineDash([]);
   const idx = F.towers8 ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 2, 4, 6];
-  for (const i of idx) { const [x, y] = oct(i); wallTower(c, x, y, F.stone ? KEEP_D : WOOD, F.stone); }
+  for (const i of idx) { const [x, y] = oct(i); wallTower(c, x, y, F.wallStone ? KEEP_D : WOOD, F.wallStone, F.bastions ? css : BLUE, F.bastions); }
   // южные ворота: барбакан с двумя башнями, дубовые створки, жаровни, знамёна
   const gy = APO;
-  if (F.stone) {
+  if (F.gateStone) {
     rect(c, -10, gy - 4.5, 20, 9, WALL, 0.9);
-    for (const sx of [-11, 11]) { shadowCirc(c, sx, gy, 4.6); tower(c, sx, gy, 4.6, KEEP_D, true); }
+    for (const sx of [-11, 11]) tower(c, sx, gy, 4.6, KEEP_D, true);
   } else {
     for (const sx of [-7, 7]) rect(c, sx - 1.2, gy - 4, 2.4, 8, WOOD_D, 0.5);
   }
@@ -418,7 +423,7 @@ function cityWall(c, r, F) {
   c.strokeStyle = WOOD_RIB; c.lineWidth = 0.3;
   for (const x of [-2.6, 2.6]) { c.beginPath(); c.moveTo(x, gy - 3.4); c.lineTo(x, gy + 3.4); c.stroke(); }
   for (const y of [-1.5, 1.5]) { c.beginPath(); c.moveTo(-5.2, gy + y); c.lineTo(5.2, gy + y); c.stroke(); }
-  if (F.stone) { c.fillStyle = WALL_HI; c.fillRect(-6, gy - 4.5, 12, 1.1); brazier(c, -8, gy - 5.6); brazier(c, 8, gy - 5.6); }
+  if (F.gateStone) { c.fillStyle = WALL_HI; c.fillRect(-6, gy - 4.5, 12, 1.1); brazier(c, -8, gy - 5.6); brazier(c, 8, gy - 5.6); }
   if (F.banners) { banner(c, -17, gy - 5, 9); banner(c, 17, gy - 5, 9); }
 }
 
@@ -428,14 +433,14 @@ function build(css, lv, city) {
   const c = cv.getContext('2d');
   c.scale(U, U); c.translate(R, R);
   const r = rnd(hashStr(css));                                    // один seed на страну: дома не переставляются при росте
-  groundOutside(c, r);
+  if (F.wall) groundOutside(c, r);
   groundInside(c, r);
   streets(c, r);
   quarters(c, r, F);
   if (F.prod) productionBuildings(c);
   southPlaza(c, F);
   keep(c, css, r, F);
-  cityWall(c, r, F);
+  cityWall(c, css, F);
   return cv;
 }
 
@@ -448,10 +453,10 @@ function toCss(col) {
 
 // спрайт нужного уровня: кэш на страну, при смене уровня заменяется
 function spriteFor(color, lv, city) {
-  const css = toCss(color), key = (city ? 'c:' : 'k:') + css, L = Math.max(1, Math.min(5, lv | 0));
-  let e = cache.get(key);
-  if (!e || e.lv !== L) { e = { lv: L, cv: build(css, L, city) }; cache.set(key, e); }
-  return e.cv;
+  const css = toCss(color), L = Math.max(1, Math.min(5, lv | 0)), key = `${city ? 'c' : 'k'}:${css}_${L}`;   // ключ: цвет + уровень
+  let cv = cache.get(key);
+  if (!cv) { cv = build(css, L, city); cache.set(key, cv); }
+  return cv;
 }
 
 function drawAt(ctx, cam, x, y, cv, k) {
