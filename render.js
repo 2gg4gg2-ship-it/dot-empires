@@ -557,8 +557,10 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
       const lv = w.level || 1, L = w.len || 1, n = w.segs.length, seg = L / n, gate = gateSpot(w);
       const whole = sc >= 0.12 && w.segs.every(g => g.hp > 0);             // целая стена (в т.ч. с воротами): «Стена с тремя башнями»
       if (whole) bodies.push({ w, e, hp: w.segs.reduce((q, g) => q + g.hp / (g.max || 1), 0) / n });
-      const ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, cap = W && W.caps && W.caps[e.id];
-      const outer = cap ? (Math.sign(-uy * ((w.ax + w.bx) / 2 - cap.x) + ux * ((w.ay + w.by) / 2 - cap.y)) || 1) : 1;
+      const ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, mx0 = (w.ax + w.bx) / 2, my0 = (w.ay + w.by) / 2;
+      let cap = null, cd = Infinity;                                            // свой город или столица, ближайшие к середине стены
+      for (const q of [W && W.caps && W.caps[e.id], ...e.buildings.filter(b => b.kind === 'city' || b.kind === 'castle')]) if (q) { const d = Math.hypot(q.x - mx0, q.y - my0); if (d < cd) { cd = d; cap = q; } }
+      const outer = cap ? (Math.sign(-uy * (mx0 - cap.x) + ux * (my0 - cap.y)) || 1) : 1;
       const P = d => [w.ax + ux * d, w.ay + uy * d], list = [];
       for (let i = 0; i < n; i++) {
         const a = i * seg, b = (i + 1) * seg;

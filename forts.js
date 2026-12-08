@@ -11,7 +11,7 @@ const GATE_CLEAR = 34;                                  // ворота не б�
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 36, clear: 16, water: 18, hp: 1200, armor: 25 };
-export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 550, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 480, autoLen: 420, autoMax: 2, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
 // 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
 export const FORT_LV = [null,
   { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 90, iron: 60, gold: 75 } },
@@ -138,7 +138,7 @@ export function roadAlong(map, a, b) {
   return false;
 }
 
-// Можно ли соединить a и b ({x, y}) стеной: до 550 px, без моря и гор, хватает ресурсов
+// Можно ли соединить a и b ({x, y}) стеной: до 480 px, без моря и гор, хватает ресурсов
 export function wallPlan(map, econs, owner, a, b) {
   const len = dist(a.x, a.y, b.x, b.y), econ = econs[owner];
   const out = { ok: false, len, cost: wallCost(len), reason: '' };
@@ -239,34 +239,49 @@ export function nearestFort(econs, owner, x, y) {
   for (const b of econs[owner].buildings) if (b.kind === 'fort') { const d = dist(b.x, b.y, x, y); if (d < bd) { bd = d; best = b; } }
   return best;
 }
-// Предпросмотр второй крепости: линия к ближайшей своей крепости, расстояние, цена стены и крепости
+// Авто-соединение: до 2 ближайших своих крепостей в радиусе autoLen, между которыми ещё нет стены
+export function autoLinks(map, econs, owner, x, y) {
+  const near = econs[owner].buildings
+    .filter(b => b.kind === 'fort' && Math.hypot(b.x - x, b.y - y) <= WALL.autoLen)
+    .sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y))
+    .slice(0, WALL.autoMax);
+  const out = [];
+  for (const a of near) { const wp = wallPlan(map, econs, owner, a, { x, y }); if (wp.ok) out.push({ a, wp }); }
+  return out;
+}
+// Предпросмотр крепости: цена = форт + все авто-стены; anchor/wall — первая стена для линии предпросмотра
 export function fortPlan(map, st, econs, W, owner, x, y) {
   const econ = econs[owner], fcost = buildCost(econ, 'fort');
   const chk = fortCheck(map, st, econs, W, owner, x, y);
-  const anchor = nearestFort(econs, owner, x, y);
-  if (!anchor) {
-    if (!chk.ok) return { ok: false, reason: chk.reason, anchor: null, wall: null, cost: fcost };
-    if (!canPay(econ, fcost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, fcost).replace('не хватает: ', ''), anchor: null, wall: null, cost: fcost };
-    return { ok: true, reason: '', anchor: null, wall: null, cost: fcost };
-  }
-  const wp = wallPlan(map, econs, owner, anchor, { x, y });
-  const cost = { wood: fcost.wood + wp.cost.wood, iron: fcost.iron + wp.cost.iron, gold: fcost.gold + wp.cost.gold };
-  const reason = !chk.ok ? chk.reason : !wp.ok ? wp.reason
-    : canPay(econ, cost) ? '' : 'Не хватает на крепость и стену: ' + lacking(econ, cost).replace('не хватает: ', '');
-  return { ok: !reason, reason, anchor, wall: { ...wp, ok: !reason, reason: reason || wp.reason }, cost };
+  const links = autoLinks(map, econs, owner, x, y);
+  const sum = links.reduce((t, l) => ({ wood: t.wood + l.wp.cost.wood, iron: t.iron + l.wp.cost.iron, gold: t.gold + l.wp.cost.gold }), { wood: 0, iron: 0, gold: 0 });
+  const cost = { wood: fcost.wood + sum.wood, iron: fcost.iron + sum.iron, gold: fcost.gold + sum.gold };
+  const first = links[0] || null;
+  if (!chk.ok) return { ok: false, reason: chk.reason, anchor: first && first.a, wall: first && first.wp, cost, links };
+  const reason = canPay(econ, cost) ? '' : 'Не хватает на крепость и стены: ' + lacking(econ, cost).replace('не хватает: ', '');
+  return { ok: !reason, reason, anchor: first ? first.a : null, wall: first ? { ...first.wp, ok: !reason, reason: reason || first.wp.reason } : null, cost, links };
 }
-// Ставит крепость и, если есть соседняя своя крепость, автоматически стену между ними
+// Ставит крепость и автоматически стены ко всем подходящим своим крепостям рядом
 export function placeFortWall(map, st, econs, W, owner, x, y) {
   const p = fortPlan(map, st, econs, W, owner, x, y);
   if (!p.ok) return p;
   const r = placeFort(map, st, econs, W, owner, 'fort', x, y);
   if (!r.ok) return r;
-  if (!p.anchor) return r;
-  const w = buildWall(map, econs, owner, p.anchor, r.b);
+  let first = null;
+  for (const l of p.links) {
+    const w = buildWall(map, econs, owner, l.a, r.b);
+    if (!w.ok) continue;
+    if (!first) first = w.w;
+    try { if (roadCrossing(map, w.w, () => true)) openGate(map, econs, W, owner, w.w); } catch (e) { console.error('gate', e); }
+  }
+  return { ok: true, b: r.b, wall: first, len: first ? first.len : 0, links: p.links.length };
+}
+// Ручная стена между двумя своими башнями (режим «Стена» в «Стройке»); ворота — автоматически на дороге
+export function manualWall(map, econs, W, owner, a, b) {
+  const w = buildWall(map, econs, owner, a, b);
   if (!w.ok) return w;
-  let gate = null;
-  try { if (roadCrossing(map, w.w, () => true)) gate = openGate(map, econs, W, owner, w.w); } catch (e) { console.error('gate', e); }   // дорога пересекает стену — ворота ставятся сами
-  return { ok: true, b: r.b, wall: w.w, len: w.len, gate: !!(gate && gate.ok) };
+  try { if (roadCrossing(map, w.w, () => true)) openGate(map, econs, W, owner, w.w); } catch (e) { console.error('gate', e); }
+  return w;
 }
 // Ворота ставятся бесплатно в середину стены; дорога ведёт к ближайшей сети дорог
 function stubRoad(map, w, gx, gy, E = null) {

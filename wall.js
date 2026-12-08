@@ -266,9 +266,9 @@ function drawBattlements(ctx, g, seed, hp) {
         c.lineWidth = 1; c.strokeStyle = C.outline; c.strokeRect(x, y0, mL, mH);
         c.fillStyle = C.loophole; c.fillRect(x + mL + (step - mL) / 2 - 0.6, sg * g.W / 2 - 2, 1.2, 4);        // бойница между зубцами
       }
-      if (g.lv === 4 && sg > 0) for (var q = 6; q < g.L; q += 9) {                                            // противопехотные колья наружу
-        c.beginPath(); c.moveTo(q - 1.6, g.W / 2 + 2); c.lineTo(q, g.W / 2 + 8); c.lineTo(q + 1.6, g.W / 2 + 2); c.closePath(); c.fillStyle = '#6a4a28'; c.fill(); c.lineWidth = 0.8; c.strokeStyle = C.outline; c.stroke();
-        c.beginPath(); c.moveTo(q - 0.9, g.W / 2 + 6); c.lineTo(q, g.W / 2 + 9); c.lineTo(q + 0.9, g.W / 2 + 6); c.closePath(); c.fillStyle = P.spike; c.fill();
+      if (g.lv === 4 && sg === (g.spikeSide || 1)) for (var q = 6; q < g.L; q += 9) {                                            // противопехотные колья наружу
+        c.beginPath(); c.moveTo(q - 1.6, sg * (g.W / 2 + 2)); c.lineTo(q, sg * (g.W / 2 + 8)); c.lineTo(q + 1.6, sg * (g.W / 2 + 2)); c.closePath(); c.fillStyle = '#6a4a28'; c.fill(); c.lineWidth = 0.8; c.strokeStyle = C.outline; c.stroke();
+        c.beginPath(); c.moveTo(q - 0.9, sg * (g.W / 2 + 6)); c.lineTo(q, sg * (g.W / 2 + 9)); c.lineTo(q + 0.9, sg * (g.W / 2 + 6)); c.closePath(); c.fillStyle = P.spike; c.fill();
       }
     });
   });
@@ -503,6 +503,8 @@ function drawWall(ctx, x1, y1, x2, y2, level, scale, state) {
   var sc = scale == null ? 1 : scale;
   var seed = state.seed != null ? state.seed : Math.round(x1 * 7 + y1 * 13 + x2 * 3 + y2 * 5);
   var g = geom(x1, y1, x2, y2, sc, level);
+  g.spikeSide = 1;                                                              // +1: колья на стороне +нормали (-dy, dx)
+  if (state.city) { var dxw = x2 - x1, dyw = y2 - y1, dotw = ((x1 + x2) / 2 - state.city.x) * (-dyw) + ((y1 + y2) / 2 - state.city.y) * dxw; g.spikeSide = dotw >= 0 ? 1 : -1; }
   ctx.save();
   if (!state.noDecor) drawGroundDecor(ctx, g, seed);
   if (state.prevLevel && state.fade != null && state.fade < 1) {                   // crossfade 0.3 с

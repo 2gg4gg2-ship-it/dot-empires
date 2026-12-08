@@ -13,8 +13,8 @@ import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './wo
 import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=25';
-import { attachForts, placeFort, wallPlan, buildWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=25';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=26';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=26';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -70,6 +70,7 @@ let acc = 0, last = performance.now(), lastBake = 0, savedSpeed = 1;
 const SAVE_KEY = 'dotEmpires.save.v2';
 let fortB = null, fortInfo = null;   // предпросмотр второй крепости: точка, расчёт стены и цены
 let wallTap = null;
+let wallMode = false, wallA = null;     // режим «Стена»: первая башня и выбор второй
 let selW = null;                     // выбранная стена: для кнопки «Ворота посередине»
 let foundMode = false;     // кнопка «Основать город»: на карте зелёное кольцо допустимой зоны
 let lastSave = 0;
@@ -191,7 +192,7 @@ function createWorldMap(seed) {
   overlay = document.createElement('canvas'); overlay.width = overlay.height = OVER_SIZE;
   overlayKey = '';
   renderer.uploadFill(overlay);
-  selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false; foundMode = false; fortB = fortInfo = null; selW = null;
+  selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false; foundMode = false; fortB = fortInfo = null; selW = null; wallMode = false; wallA = null;
   if (dipView) dipView.close();
   cam.fit();
   $('btnCapital').disabled = true;
@@ -313,10 +314,13 @@ function renderTools() {
   if (tab === 'build') {
     const cards = ORDER.map(k => {
       const c = el('button', 'tc' + (placeKind === k ? ' sel' : ''), `${svg(KIND_ICON[k])}<span>${BUILDINGS[k].short}</span><span class="price">${chips(buildCost(me(), k))}</span>`);
-      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; fortB = fortInfo = null; selW = null; renderTools(); renderCard(); if (placeKind) toast(k === 'fort' ? 'Тапни по своей земле: от построек 36 px, от воды 18 px, от гор 16 px' : 'Тапни по своей земле: здание встанет сразу'); };
+      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; fortB = fortInfo = null; selW = null; wallMode = false; wallA = null; renderTools(); renderCard(); if (placeKind) toast(k === 'fort' ? 'Тапни по своей земле: от построек и стен 26 px, от воды и гор 20 px' : 'Тапни по своей земле: здание встанет сразу'); };
       towerBtns.push(['b', k, c]);
       return c;
     });
+    const wc = el('button', 'tc' + (wallMode ? ' sel' : ''), `${svg('wall')}<span>Стена</span><span class="price">${chips({ wood: WALL.rate.wood, iron: WALL.rate.iron, gold: WALL.rate.gold })}</span>`);
+    wc.onclick = () => { wallMode = !wallMode; wallA = null; placeKind = null; fortB = fortInfo = null; selW = null; renderTools(); renderCard(); toast(wallMode ? 'Стена: тапни первую башню, затем вторую (до 480 px)' : 'Режим стены выключен'); };
+    cards.push(wc);
     tools.appendChild(block(placeKind === 'fort' ? 'Крепость · вторая соединится стеной сама' : placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
     if (selW) {                                                                 // выбранная стена: ворота бесплатно в середине
       const open = !!(selW.gate || selW.segs.some(g => g.gate));
@@ -578,6 +582,7 @@ function onTap(sx, sy) {
     const wl = wallAtScreen(sx, sy);
     if (wl) { selW = wl; wallTap = { x: wx, y: wy }; selB = null; tab = 'build'; renderBar(); renderTools(); renderCard(true); return; }
   }
+  if (wallMode) { wallModeTap(sx, sy); return; }
   if (placeKind === 'fort') { fortTap(wx, wy); return; }
   if (placeKind) {
     const r = (placeKind === 'fort' ? placeFort : placeBuilding)(map, st, econs, W, 0, placeKind, wx, wy);
@@ -633,6 +638,20 @@ function fortTap(wx, wy) {
   flash = { x: wx, y: wy, t: performance.now() / 1000 };
   fortB = fortInfo = null; resKey = ''; renderTools(); saveGame();
   toast(`Крепость и стена ${Math.round(r.len)} px построены`);
+}
+
+// режим «Стена»: первый тап — первая своя башня/город, второй — вторая; стена строится сразу, цена в подсказке
+function wallModeTap(sx, sy) {
+  const node = wallNodeAt(sx, sy);
+  if (!node) { toast('Выбери свою крепость или город', true); return; }
+  if (!wallA) { wallA = node; renderTools(); toast('Теперь тапни вторую свою башню или город (до 480 px)'); return; }
+  if (Math.hypot(node.x - wallA.x, node.y - wallA.y) < 1) { toast('Выбери другую башню', true); return; }
+  const p = wallPlan(map, econs, 0, wallA, node);
+  if (!p.ok) { toast(p.reason, true); return; }
+  const r = manualWall(map, econs, W, 0, wallA, node);
+  if (!r.ok) { toast(r.reason, true); return; }
+  toast(`Стена ${Math.round(p.len)} px: ${costText(p.cost)}`);
+  wallA = null; resKey = ''; renderTools(); saveGame();
 }
 
 // ближайшая своя стена к тапу (ошибка до 16 px на экране)

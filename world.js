@@ -15,7 +15,7 @@ const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
 export const CAPITAL_CLEAR = 26 * K3;         // и до замка столицы: 78
 export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
-export const ROAD_CLEAR = BUILD_ZONE; // тракт не заходит в круг постройки
+export const ROAD_CLEAR = 26; // тракт не заходит в круг постройки
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
@@ -69,6 +69,7 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (!map.geo.buildable(x, y)) return { ok: false, reason: 'Строить можно только на равнине' };
   if (nav.river[cell] || map.geo.water.nearWater(x, y, WATER_CLEAR)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
   if (nearRoad(map, x, y, ROAD_CLEAR)) return { ok: false, reason: 'Рядом дорога или мост' };
+  for (const e of econs) for (const w of e.walls || []) if (segDist(x, y, [w.ax, w.ay], [w.bx, w.by]) < ROAD_CLEAR) return { ok: false, reason: 'Рядом стена' };
   if (nearRoad(map, x, y, PATH_CLEAR, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит тропинка' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
   for (const c of W.caps) {
