@@ -1,4 +1,4 @@
-import { drawCapitalSprite } from './capital-art.js?v=26';
+import { drawCapitalSprite } from './capital-town.js?v=27';
 // Замок столицы в стиле сурового средневековья: 2.5D-спрайт на OffscreenCanvas (координаты 256x256, буфер x2, кэш по цвету страны).
 // Ров с тёмной водой и подъёмным мостом, частокол на земляном валу, каменная кладка с зубцами и деревянными галереями,
 // 4 башни с черепичными крышами цвета страны, герса, двор с фахверковыми домиками, донжон с контрфорсами и дымящей трубой.
@@ -335,8 +335,9 @@ function drawSettlement(ctx, cam, dpr, x, y, cfg) {
   ctx.restore();
 }
 
+let capFail = false;   // если новая столица не нарисовалась, дальше рисуем прежний замок
 function drawOne(ctx, cam, dpr, c, lv, t, kk) {
-  if (kk >= 1) { drawCapitalSprite(ctx, cam, dpr, c.x, c.y, c.color); return; }   // столица: средневековый город из capital-art.js
+  if (kk >= 1 && !capFail) { try { drawCapitalSprite(ctx, cam, dpr, c.x, c.y, c.color); return; } catch (e) { capFail = true; console.error('capital sprite', e); } }   // столица: средневековый город из capital-art.js
   {
     const S = castleSizePx(cam, lv, kk), k = S / SP;
     const sx = (c.x - cam.x) * cam.scale + cam.viewW / 2, sy = (c.y - cam.y) * cam.scale + cam.viewH / 2;
