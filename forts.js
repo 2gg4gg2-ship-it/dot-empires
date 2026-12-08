@@ -385,6 +385,7 @@ export function openGate(map, econs, W, owner, w) {
 // Ворота в точке (wx, wy) на своей стене: проём в один сегмент (30 px) с башнями-пилонами; стоимость GATE_COST
 export function placeGate(map, econs, W, owner, w, wx, wy) {
   if (!w || w.owner !== owner) return { ok: false, reason: 'Это не ваша стена' };
+  if (w.len < 34) return { ok: false, reason: 'Ворота ставятся на стену от 34 px' };
   if (w.gate || w.segs.some(g => g.gate)) return { ok: false, reason: 'На этой стене уже есть ворота' };
   const econ = econs[owner];
   if (!canPay(econ, GATE_COST)) return { ok: false, reason: 'Не хватает на ворота: ' + lacking(econ, GATE_COST).replace('не хватает: ', '') };
