@@ -4,7 +4,7 @@
 // Плитка = текстура 1024x1024 (запечённые земля, море и деревья); 2D-холст плитки живёт только на время запекания.
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
 import { borderWidth } from './overlay.js';
-import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortgfx.js?v=21';
+import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=22';
 import { COLORS } from './strategy.js';
 import { maxHpOf } from './economy.js';
 import { ROAD_W } from './scale.js';
@@ -538,7 +538,7 @@ function fortSprite(lv, col) {
   }
   return cv;
 }
-import { drawWall as drawWallArt, CONFIG as WALL_ART } from './wall.js?v=21';
+import { drawWall as drawWallArt, CONFIG as WALL_ART } from './wall.js?v=22';
 const WALL_SCALE = 0.75, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 0.75 = 36 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;

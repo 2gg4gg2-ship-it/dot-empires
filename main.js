@@ -13,8 +13,8 @@ import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './wo
 import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=21';
-import { attachForts, placeFort, wallPlan, buildWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=21';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=22';
+import { attachForts, placeFort, wallPlan, buildWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=22';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
