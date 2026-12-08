@@ -4,7 +4,7 @@
 // Плитка = текстура 1024x1024 (запечённые земля, море и деревья); 2D-холст плитки живёт только на время запекания.
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
 import { borderWidth } from './overlay.js';
-import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=22';
+import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=23';
 import { COLORS } from './strategy.js';
 import { maxHpOf } from './economy.js';
 import { ROAD_W } from './scale.js';
@@ -538,7 +538,7 @@ function fortSprite(lv, col) {
   }
   return cv;
 }
-import { drawWall as drawWallArt, CONFIG as WALL_ART } from './wall.js?v=22';
+import { drawWall as drawWallArt, CONFIG as WALL_ART } from './wall.js?v=23';
 const WALL_SCALE = 0.75, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 0.75 = 36 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;
@@ -555,10 +555,8 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
     for (const w of e.walls || []) {
       if (far(w.ax, w.ay, 700) && far(w.bx, w.by, 700) && far((w.ax + w.bx) / 2, (w.ay + w.by) / 2, 700)) continue;
       const lv = w.level || 1, L = w.len || 1, n = w.segs.length, seg = L / n, gate = gateSpot(w);
-      if (!gate && sc >= 0.12 && w.segs.every(g => g.hp > 0)) {          // целая стена без ворот: «Стена с тремя башнями»
-        bodies.push({ w, e, hp: w.segs.reduce((q, g) => q + g.hp / (g.max || 1), 0) / n });
-        continue;
-      }
+      const whole = sc >= 0.12 && w.segs.every(g => g.hp > 0);             // целая стена (в т.ч. с воротами): «Стена с тремя башнями»
+      if (whole) bodies.push({ w, e, hp: w.segs.reduce((q, g) => q + g.hp / (g.max || 1), 0) / n });
       const ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, cap = W && W.caps && W.caps[e.id];
       const outer = cap ? (Math.sign(-uy * ((w.ax + w.bx) / 2 - cap.x) + ux * ((w.ay + w.by) / 2 - cap.y)) || 1) : 1;
       const P = d => [w.ax + ux * d, w.ay + uy * d], list = [];
@@ -571,10 +569,10 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
           if (last && Math.abs(last[1] - p) < 0.01) last[1] = q; else list.push([p, q]);
         }
       }
-      for (const [p, q] of list) runs.push({ kind: 'run', w, a: p, b: q, lv, outer, seg, P });
+      if (!whole) for (const [p, q] of list) runs.push({ kind: 'run', w, a: p, b: q, lv, outer, seg, P });
       if (sc < 0.12) continue;
       const hpOf = i => w.segs[i].hp / (w.segs[i].max || 1);
-      for (let d = WALL_TOWER; d < L - 20; d += WALL_TOWER) {          // промежуточные башенки каждые 90 px
+      for (let d = WALL_TOWER; !whole && d < L - 20; d += WALL_TOWER) {          // промежуточные башенки каждые 90 px
         if (gate && Math.abs(d - gate.d) < GATE_HALF + 16) continue;
         const i = Math.min(n - 1, Math.floor(d / seg));
         if (w.segs[i].hp <= 0) continue;

@@ -6,7 +6,7 @@ import { MOUNT_H } from './mountains.js';
 import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
 import { drawBranch, TREE_GAP } from './roads.js';
 import { ROAD_W } from './scale.js';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=22';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=23';
 const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
@@ -116,7 +116,7 @@ function roadCrosses(map, x0, y0, x1, y1) {
 
 // Дорога не должна идти вдоль стены: если дорога ближе ROAD_GAP px к линии стены на участке дольше ROAD_RUN px
 // (и почти параллельна ей), стену строить нельзя. Пересечение под углом (ворота) разрешено.
-export const WALL_ROAD = { gap: 30, run: 40, maxAngle: 35 * Math.PI / 180, step: 5 };
+export const WALL_ROAD = { gap: 30, run: 40, maxAngle: 35 * Math.PI / 180, step: 5, block: false };   // block: true — запрещать стену вдоль дороги; по умолчанию стена может лечь на дорогу, и там появляются ворота
 export function roadAlong(map, a, b) {
   const len = dist(a.x, a.y, b.x, b.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, G = WALL_ROAD;
   const lx = Math.min(a.x, b.x) - G.gap, hx = Math.max(a.x, b.x) + G.gap, ly = Math.min(a.y, b.y) - G.gap, hy = Math.max(a.y, b.y) + G.gap;
@@ -150,7 +150,7 @@ export function wallPlan(map, econs, owner, a, b) {
       out.reason = 'Стена не может пересекать море или горы'; return out;
     }
   }
-  if (roadAlong(map, a, b)) { out.reason = 'Стена не может идти вдоль дороги (ближе 30 px)'; return out; }
+  if (WALL_ROAD.block && roadAlong(map, a, b)) { out.reason = 'Стена не может идти вдоль дороги (ближе 30 px)'; return out; }
   if (wallsOf(econ).some(w => (dist(w.ax, w.ay, a.x, a.y) < 2 && dist(w.bx, w.by, b.x, b.y) < 2) || (dist(w.ax, w.ay, b.x, b.y) < 2 && dist(w.bx, w.by, a.x, a.y) < 2))) {
     out.reason = 'Стена здесь уже есть'; return out;
   }
@@ -262,7 +262,9 @@ export function placeFortWall(map, st, econs, W, owner, x, y) {
   if (!p.anchor) return r;
   const w = buildWall(map, econs, owner, p.anchor, r.b);
   if (!w.ok) return w;
-  return { ok: true, b: r.b, wall: w.w, len: w.len };
+  let gate = null;
+  try { if (roadCrossing(map, w.w, () => true)) gate = openGate(map, econs, W, owner, w.w); } catch (e) { console.error('gate', e); }   // дорога пересекает стену — ворота ставятся сами
+  return { ok: true, b: r.b, wall: w.w, len: w.len, gate: !!(gate && gate.ok) };
 }
 // Ворота ставятся бесплатно в середину стены; дорога ведёт к ближайшей сети дорог
 function stubRoad(map, w, gx, gy, E = null) {

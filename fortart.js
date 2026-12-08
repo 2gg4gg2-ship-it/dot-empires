@@ -47,6 +47,7 @@ export function drawFortStatic(c, lv, col) {
   g.addColorStop(0, 'rgba(110,99,79,0.97)'); g.addColorStop(0.72, 'rgba(110,99,79,0.82)'); g.addColorStop(1, 'rgba(110,99,79,0)');
   c.fillStyle = g; c.beginPath(); c.arc(0, 0, PAD_R, 0, TAU); c.fill();
   c.fillStyle = 'rgba(8,10,6,0.36)'; c.beginPath(); c.ellipse(7, 8, 24, 23, 0, 0, TAU); c.fill();   // тень вправо-вниз
+  c.beginPath(); c.arc(0, 0, FORT_R + 3, 0, TAU); c.fillStyle = '#6f695e'; c.fill();                 // сплошное основание: трава не просвечивает
   const R = lv === 1 ? FORT_R : FORT_R + 1, stone = lv === 1 ? '#8c867c' : '#948e84';
   const rg = c.createRadialGradient(-7, -7, 3, 0, 0, R); rg.addColorStop(0, mixc(stone, 0.14)); rg.addColorStop(1, mixc(stone, -0.18));
   c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fillStyle = rg; c.fill();
@@ -77,10 +78,15 @@ export function drawFortStatic(c, lv, col) {
 
 // ---------- живые детали: флаг, баллиста, дым ----------
 export function flag(c, x, y, col, t, s = 1) {
-  const w = Math.sin(t * 4 + x * 0.3) * 1.8 * s;
-  c.fillStyle = OUT; c.beginPath(); c.arc(x, y, 1.3 * s, 0, TAU); c.fill();
-  c.beginPath(); c.moveTo(x, y - 0.8 * s); c.quadraticCurveTo(x + 5 * s, y - 2.4 * s + w, x + 10 * s, y - 1.2 * s + w); c.lineTo(x + 10 * s, y + 2.8 * s + w); c.quadraticCurveTo(x + 5 * s, y + 3.2 * s + w * 0.6, x, y + 1.6 * s); c.closePath();
-  c.fillStyle = col; c.fill(); c.lineWidth = 0.8; c.strokeStyle = OUT; c.stroke();
+  // шест с полотнищем в цвет страны: хорошо виден над башней (высота ~22, полотнище ~16 × 9)
+  const h = 22 * s, w = Math.sin(t * 3 + x * 0.3) * 2 * s, top = y - h;
+  c.fillStyle = 'rgba(0,0,0,0.28)'; c.beginPath(); c.ellipse(x + 3, y + 1.5, 3.5 * s, 2 * s, 0, 0, TAU); c.fill();
+  c.strokeStyle = OUT; c.lineWidth = 2.6 * s; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(x, top); c.stroke();
+  c.strokeStyle = '#d8cfb4'; c.lineWidth = 1.2 * s; c.beginPath(); c.moveTo(x, y); c.lineTo(x, top); c.stroke();
+  c.beginPath(); c.moveTo(x, top); c.quadraticCurveTo(x + 8 * s, top - 2 * s + w, x + 16 * s, top + 1 * s + w);
+  c.lineTo(x + 14 * s, top + 4.5 * s + w); c.lineTo(x + 16 * s, top + 9 * s + w); c.quadraticCurveTo(x + 8 * s, top + 7 * s + w * 0.6, x, top + 9 * s); c.closePath();
+  c.fillStyle = col; c.fill(); c.lineWidth = 1.1 * s; c.strokeStyle = OUT; c.lineJoin = 'round'; c.stroke();
+  c.fillStyle = '#e0b84a'; c.beginPath(); c.arc(x, top - 0.5 * s, 1.8 * s, 0, TAU); c.fill();
 }
 function ballista(c, aim) {
   c.save(); c.rotate(aim);
@@ -112,7 +118,7 @@ export function cracks(c, seed, R, n) {
 // динамический слой форта: флаг, баллиста (ур. 4, наводится на цель), трещины и дым при HP < 50 %
 export function drawFortLive(c, lv, col, t, aim, hpFrac, seed) {
   if (lv === 4) ballista(c, aim);
-  if (lv === 5) flag(c, 0, -1, col, t, 1.1); else flag(c, lv === 3 ? 0 : 7, lv === 3 ? 0 : -7, col, t);
+  flag(c, 0, 0, col, t, 1);
   if (hpFrac < 0.5) { cracks(c, seed, FORT_R, 5); smoke(c, t, seed, 4, 0.9); }
 }
 // руины форта: тёмная гарь, обломки кладки, щебень и дым

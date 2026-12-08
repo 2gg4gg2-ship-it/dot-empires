@@ -134,6 +134,7 @@ function drawMoss(ctx, g, seed, hp) {
   ctx.save(); ctx.globalAlpha = g.lv === 2 ? M.alpha2 : M.alpha;
   for (var i = 0; i < cnt; i++) {
     var t = r() < M.endShare ? (r() < 0.5 ? r() * M.endRange : 1 - r() * M.endRange) : r();
+    t = clamp(t, 34 / g.L, 1 - 34 / g.L);                // мох не заходит на башни
     var side = r() < 0.5 ? -1 : 1, rad = g.U * (M.minR + r() * (M.maxR - M.minR));
     var lx = t * g.L, ly = side * (g.W / 2 + rad * 0.3);
     for (var k = 0; k < 3; k++) {                        // пятно из трёх кругов
