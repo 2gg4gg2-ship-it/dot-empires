@@ -10,7 +10,7 @@ import {
 } from './economy.js';
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
 import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './worldview.js';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=29';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=30';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=27';
