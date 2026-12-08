@@ -734,6 +734,8 @@ function dipFrame(now) {
 }
 renderBar();
 showScreen('menu');
+console.info('Сборка 19: отладка ошибок включена');
+setTimeout(() => toast('Сборка 19 · отладка ошибок включена'), 600);
 requestAnimationFrame(frame);
 
 // ---------- клавиатура: WASD и стрелки ----------
