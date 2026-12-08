@@ -1,66 +1,64 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Стена — тест (этап 1, уровень 3)</title>
+<title>Стена · уровень 3 (тест)</title>
 <style>
-  body { margin: 0; background: #1a120b; color: #f0e6c8; font-family: Georgia, serif; }
-  .panel { background: #2b1d12; border: 2px solid #c9a24a; border-radius: 6px; padding: 10px; margin: 8px; }
-  canvas { display: block; width: 100%; height: auto; border-radius: 4px; }
-  label { display: block; margin: 8px 0 2px; font-size: 14px; }
-  input[type=range] { width: 100%; }
-  button { background: #2b1d12; color: #f0e6c8; border: 2px solid #c9a24a; border-radius: 4px; padding: 8px 12px; font: inherit; }
-  button:disabled { opacity: 0.45; }
-  .row { display: flex; gap: 8px; margin-top: 10px; }
+  body { margin: 0; background: #1d2a17; color: #f0e6c8; font: 14px system-ui, sans-serif; }
+  #panel { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px; background: #2b1d12; border-bottom: 2px solid #c9a24a; }
+  #panel button { background: #3a2a18; color: #f0e6c8; border: 1px solid #c9a24a; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  #panel button:disabled { opacity: .45; cursor: default; }
+  #card { background: #2b1d12; border: 2px solid #c9a24a; border-radius: 12px; padding: 10px 14px; min-width: 230px; }
+  #card b { color: #f0e6c8; font-size: 16px; }
+  #badge { display: inline-block; width: 18px; height: 18px; line-height: 18px; border-radius: 50%; text-align: center; background: #2b1d12; color: #f0e6c8; border: 2px solid #c9a24a; font-size: 12px; }
+  canvas { display: block; width: 100%; height: auto; }
 </style>
 </head>
 <body>
-<div class="panel"><canvas id="c" width="720" height="900"></canvas></div>
-<div class="panel">
-  <label>HP: <span id="hpv">1.00</span></label>
-  <input type="range" id="hp" min="0" max="1" step="0.01" value="1">
-  <label>Масштаб: <span id="scv">1.5</span></label>
-  <input type="range" id="sc" min="0.5" max="3" step="0.1" value="1.5">
-  <label>Угол: <span id="anv">45</span>°</label>
-  <input type="range" id="an" min="0" max="360" step="1" value="45">
-  <label>Длина: <span id="lnv">560</span> px</label>
-  <input type="range" id="ln" min="150" max="800" step="10" value="560">
-  <label><input type="checkbox" id="decor" checked> Окружение (трава, кусты)</label>
-  <div class="row">
-    <button disabled>Построить (этап 3)</button>
-    <button disabled>Улучшить (этап 3)</button>
+<div id="panel">
+  <label>HP <input id="hp" type="range" min="0" max="100" value="100"> <span id="hpv">100%</span></label>
+  <button id="build">Построить</button>
+  <button id="upgrade" disabled>Улучшить (ур. 3 — максимум этапа 1)</button>
+  <div id="card">
+    <b>Стена</b> <span id="badge">3</span><br>
+    Здоровье: <span id="hpText">100%</span><br>
+    Защита: броня 20 · форт броня 25<br>
+    Стоимость ур. 3: <span id="cost"></span>
   </div>
-  <p style="font-size:13px;margin:10px 0 0">Сейчас готов только уровень 3. Уровни 1 и 2 будут на этапе 2.</p>
 </div>
+<canvas id="cv" width="900" height="520"></canvas>
 <script src="wall.js"></script>
 <script>
 (function () {
-  var cv = document.getElementById('c'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-  var bg = document.createElement('canvas'); bg.width = W; bg.height = H;
-  var bgOn = null;
-  function $(id) { return document.getElementById(id); }
-  function val(id) { return parseFloat($(id).value); }
-  function bind(id, out, fmt) {
-    $(id).addEventListener('input', function () { $(out).textContent = fmt ? fmt(val(id)) : val(id); });
-  }
-  bind('hp', 'hpv', function (v) { return v.toFixed(2); });
-  bind('sc', 'scv'); bind('an', 'anv'); bind('ln', 'lnv');
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var hpEl = document.getElementById('hp'), hpv = document.getElementById('hpv');
+  var hpText = document.getElementById('hpText'), costEl = document.getElementById('cost');
+  var buildBtn = document.getElementById('build');
+  var C = WallDraw.CONFIG;
+  var state = { hp: 1, buildProgress: 1, time: 0, hover: false };
+  var buildStart = -1;
 
-  function makeBg(on) {
-    var b = bg.getContext('2d');
-    if (on) WallGfx.drawGroundDecor(b, W, H);
-    else { b.fillStyle = WallGfx.CONFIG.colors.grass; b.fillRect(0, 0, W, H); }
-    bgOn = on;
-  }
-  function frame(ms) {
-    var on = $('decor').checked;
-    if (on !== bgOn) makeBg(on);
-    ctx.drawImage(bg, 0, 0);
-    var a = val('an') * Math.PI / 180, hl = val('ln') / 2, cx = W / 2, cy = H / 2;
-    var x1 = cx - Math.cos(a) * hl, y1 = cy - Math.sin(a) * hl;
-    var x2 = cx + Math.cos(a) * hl, y2 = cy + Math.sin(a) * hl;
-    WallGfx.drawWall(ctx, x1, y1, x2, y2, 3, val('sc'), { hp: val('hp'), buildProgress: 1, time: ms / 1000 });
+  function fmtCost(c) { return Object.keys(c).map(function (k) { return c[k] + ' ' + ({ wood: 'дерево', iron: 'железо', gold: 'золото' })[k]; }).join(', '); }
+  costEl.textContent = fmtCost(C.costs[3]);
+
+  // координаты: диагональ от верхнего левого угла к нижнему правому, как на скриншоте
+  var X1 = 170, Y1 = 150, X2 = 740, Y2 = 380;
+
+  hpEl.oninput = function () {
+    state.hp = hpEl.value / 100; hpv.textContent = hpEl.value + '%'; hpText.textContent = hpEl.value + '%';
+  };
+  buildBtn.onclick = function () { buildStart = performance.now() / 1000; state.buildProgress = 0; };
+
+  function frame(now) {
+    var t = now / 1000;
+    state.time = t;
+    if (buildStart >= 0) {
+      state.buildProgress = Math.min(1, (t - buildStart) / C.build.time);
+      if (state.buildProgress >= 1) buildStart = -1;
+    }
+    ctx.fillStyle = C.colors.grass; ctx.fillRect(0, 0, cv.width, cv.height);
+    WallDraw.drawWall(ctx, X1, Y1, X2, Y2, 3, 1, state);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
