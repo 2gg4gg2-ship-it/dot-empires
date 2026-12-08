@@ -3,7 +3,6 @@ import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js'
 import { buildMountains, drawMountains, drawScree, drawRock, MOUNT_H } from './mountains.js';
 import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js';
 import { CASTLE_WATER } from './scale.js';
-import { installDecorAtlas } from './spriteatlas.js';
 // Мир 8192x8192. Данные (высоты, биомы, деревья) лёгкие и считаются по seed; картинка рисуется лениво:
 // мир режется на плитки CHUNK_SPAN x CHUNK_SPAN (16x16 = 256), каждая плитка рисуется на временном холсте
 // 1024x1024 только когда попала в камеру, запекается видеокартой и холст сразу освобождается (см. render.js, main.js).
@@ -83,7 +82,15 @@ function drawStump(ctx, x, y, r, dr) {
   ctx.fillStyle = 'rgba(88,128,44,0.8)'; ell(ctx, x + r * 0.55, y + r * 0.6, r * 0.45, r * 0.26, 0.7); ctx.fill();
 }
 function drawBoulder(ctx, x, y, r, dr) { drawRock(ctx, x, y, r, dr); }
-// кусты и камни рисует спрайт-атлас (spriteatlas.js): здесь остались только брёвна и пни
+function drawBush(ctx, x, y, r, dr) {
+  ctx.fillStyle = 'rgba(20,28,8,0.28)'; ell(ctx, x + r * 0.5, y + r * 0.6, r * 1.3, r * 0.8, 0.5); ctx.fill();
+  for (let i = 0; i < 4; i++) {
+    const bx = x + (dr() - 0.5) * r * 1.3, by = y + (dr() - 0.5) * r, br = r * (0.55 + dr() * 0.25);
+    ctx.fillStyle = '#1c2f18'; ctx.beginPath(); ctx.arc(bx + 1, by + 1.5, br, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#2e4524'; ctx.beginPath(); ctx.arc(bx, by, br * 0.9, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#4a6034'; ctx.beginPath(); ctx.arc(bx - br * 0.3, by - br * 0.3, br * 0.4, 0, TAU); ctx.fill();
+  }
+}
 
 // ---------- кроны (атлас): каждая крона в трёх слоях ----------
 // слой 0 — ствол и тёмная изнанка кроны (стоят неподвижно), слой 1 — средний ярус (в ветер сдвигается на 50%),
@@ -232,26 +239,21 @@ export function generateMap(seed = 12345, res = 2) {
 
   // ---- деревья: детерминированно по ячейкам 64x64, считаются только для загруженных плиток ----
   const atlas = makeAtlas(rng((seed * 31337 + 5) >>> 0));
-  const decorSt = installDecorAtlas(res);              // кусты и камни: атлас запекается один раз на размер плитки
   const cellSeed = (ci, cj, salt) => (Math.imul(ci + 1, 73856093) ^ Math.imul(cj + 1, 19349663) ^ Math.imul(seed + salt * 1013, 83492791)) >>> 0;
   const cuts = [];                                    // вырубки: { box, pred } — под зданиями, дорогами и тропинками
-  const TF = { h: 0, m: 0, d: 0, f: 0 };
   const genTrees = (x0, y0, x1, y1) => {
     const out = [];
     for (let cj = Math.max(0, Math.floor(y0 / CELL)); cj <= Math.min(WORLD_H / CELL - 1, Math.floor(y1 / CELL)); cj++) {
       for (let ci = Math.max(0, Math.floor(x0 / CELL)); ci <= Math.min(WORLD_W / CELL - 1, Math.floor(x1 / CELL)); ci++) {
         const r = rng(cellSeed(ci, cj, 1));
         for (let t = 0; t < 70; t++) {
-          const x = (ci + r()) * CELL, y = (cj + r()) * CELL, rad = (9 + r() * 6) * OBJ_K * 1.5, u = r(), pr = r();   // крона 14–24 м   // числа берутся всегда: результат не зависит от рамки
+          const x = (ci + r()) * CELL, y = (cj + r()) * CELL, rad = (9 + r() * 6) * OBJ_K, u = r(), pr = r();   // числа берутся всегда: результат не зависит от рамки
           if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
-          T.fieldsAt(x, y, TF);
-          if (TF.d > -4) continue;
-          const hh = TF.h, p = TF.f * 0.9 + (hh >= LV.PLAIN_MIN && hh < 0.69 ? 0.02 : 0);
-          if (pr >= p || !(hh >= LV.PLAIN_MIN && hh < LV.MOUNT && TF.d < -(rad + 6)) || water.wdist(x, y) < rad + 12) continue;    // у воды просека: река не упирается в лес
+          if (T.dist(x, y) > -4) continue;
+          const hh = T.heightAt(x, y), p = T.forestAt(x, y) * 0.9 + (hh >= LV.PLAIN_MIN && hh < 0.69 ? 0.02 : 0);
+          if (pr >= p || !T.treeOk(x, y, rad) || water.wdist(x, y) < rad + 12) continue;    // у воды просека: река не упирается в лес
           const tr = { x, y, r: rad, k: u < 0.3 ? atlas.leafy + Math.floor(u / 0.3 * atlas.pine) : Math.floor((u - 0.3) / 0.7 * atlas.leafy) };
-          let cut = false;
-          for (let q = 0; q < cuts.length; q++) { const c = cuts[q]; if (x >= c.box[0] && x <= c.box[2] && y >= c.box[1] && y <= c.box[3] && c.pred(tr)) { cut = true; break; } }
-          if (cut) continue;
+          if (cuts.some(c => x >= c.box[0] && x <= c.box[2] && y >= c.box[1] && y <= c.box[3] && c.pred(tr))) continue;
           out.push(tr);
         }
       }
@@ -313,17 +315,15 @@ export function generateMap(seed = 12345, res = 2) {
   // ---- земля: цвет по биому ----
   const C = { grass: [88, 110, 59], grass2: [117, 125, 71], moss: [59, 82, 41], dry: [117, 125, 71], forest: [48, 70, 33], sand: [166, 148, 104], wet: [112, 96, 68], foot: [96, 92, 78], rock: [74, 71, 66] };
   const mx = (a, b, t) => a + (b - a) * t;
-  const F = { h: 0, m: 0, d: 0, f: 0 };
   function colorAt(x, y, o) {
-    T.fieldsAt(x, y, F);                                      // высота, влажность, берег и лес за один проход
-    const h = F.h, m = F.m, d = F.d;
+    const h = T.heightAt(x, y), m = T.moistAt(x, y), d = T.dist(x, y);
     const t = smooth(0.3, 0.7, 0.6 * vnoise(x / 240, y / 240, 1) + 0.4 * vnoise(x / 60, y / 60, 2)), n3 = vnoise(x / 17, y / 17, 3);
     let r = mx(C.grass[0], C.grass2[0], t), g = mx(C.grass[1], C.grass2[1], t), b = mx(C.grass[2], C.grass2[2], t);
     const mo = smooth(0.52, 0.72, vnoise(x / 130 + 9, y / 130, 8)) * 0.8 + smooth(0.6, 0.8, vnoise(x / 40, y / 40, 9)) * 0.25;   // мягкие пятна мха
     r = mx(r, C.moss[0], mo); g = mx(g, C.moss[1], mo); b = mx(b, C.moss[2], mo);
     const dry = smooth(0.5, 0.25, m) * 0.55;
     r = mx(r, C.dry[0], dry); g = mx(g, C.dry[1], dry); b = mx(b, C.dry[2], dry);
-    const f = F.f * 0.85;
+    const f = T.forestAt(x, y) * 0.85;
     r = mx(r, C.forest[0], f); g = mx(g, C.forest[1], f); b = mx(b, C.forest[2], f);
     const ft = smooth(0.64, 0.71, h), rk = smooth(0.70, 0.76, h);      // предгорья -> каменистая земля, дальше ровный тёмный камень под хребтами (без пятен и тумана)
     if (ft > 0) {
@@ -337,23 +337,18 @@ export function generateMap(seed = 12345, res = 2) {
     o[0] = mx(r, C.wet[0], wt) * v; o[1] = mx(g, C.wet[1], wt) * v; o[2] = mx(b, C.wet[2], wt) * v;
   }
   // базовая окраска прямоугольника через картинку S x S, мягко растянутую на холст (преобразование ctx — мировое)
-  const rgb = [0, 0, 0], scratch = new Map();                // ImageData и временный холст живут по одному на размер S
+  const rgb = [0, 0, 0];
   function base(ctx, x0, y0, size, S) {
-    let sc = scratch.get(S);
-    if (!sc) {
-      const tmp = document.createElement('canvas'); tmp.width = tmp.height = S;
-      const tc = tmp.getContext('2d');
-      scratch.set(S, sc = { tmp, tc, img: tc.createImageData(S, S) });
-    }
-    const img = sc.img, d = img.data, st = size / S;
+    const img = ctx.createImageData(S, S), st = size / S;
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
       colorAt(x0 + (i + 0.5) * st, y0 + (j + 0.5) * st, rgb);
       const q = (j * S + i) * 4;
-      d[q] = rgb[0]; d[q + 1] = rgb[1]; d[q + 2] = rgb[2]; d[q + 3] = 255;
+      img.data[q] = rgb[0]; img.data[q + 1] = rgb[1]; img.data[q + 2] = rgb[2]; img.data[q + 3] = 255;
     }
-    sc.tc.putImageData(img, 0, 0);
+    const tmp = document.createElement('canvas'); tmp.width = tmp.height = S;
+    tmp.getContext('2d').putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(sc.tmp, x0, y0, size, size);
+    ctx.drawImage(tmp, x0, y0, size, size);
   }
   // мелочи по ячейкам 64x64: соседние плитки рисуют одни и те же объекты, шва нет
   function decor(ctx, t) {
@@ -379,9 +374,9 @@ export function generateMap(seed = 12345, res = 2) {
         if (fc < 0.55 && hc >= LV.PLAIN_MIN && hc < 0.66) {                             // кусты на опушках и полянах
           for (let k = Math.floor(1.6 + r()); k > 0; k--) {
             const x = cx + r() * CELL, y = cy + r() * CELL, br = 5 + r() * 4;
-            if (ok(x, y, 12)) decorSt.stampBush(ctx, x, y, br, r, OBJ_K);
+            if (ok(x, y, 12)) small(ctx, x, y, () => drawBush(ctx, x, y, br, r));
           }
-          if (r() < 0.07) { const x = cx + r() * CELL, y = cy + r() * CELL, br = 8 + r() * 5; if (ok(x, y, 12)) drawBoulder(ctx, x, y, br * OBJ_K, r); }
+          if (r() < 0.07) { const x = cx + r() * CELL, y = cy + r() * CELL, br = 8 + r() * 5; if (ok(x, y, 12)) small(ctx, x, y, () => drawBoulder(ctx, x, y, br, r)); }
         }
         if (hc >= 0.64 && hc < 0.78 && r() < 0.5) {                                     // осыпи и валуны: только группами у подножия гор (0.67 <= h < 0.73)
           const x = cx + r() * CELL, y = cy + r() * CELL, hp = T.heightAt(x, y), n = 3 + ((r() * 4) | 0), sd = (r() * 4294967296) >>> 0;

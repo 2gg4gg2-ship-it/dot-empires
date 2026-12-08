@@ -42,7 +42,7 @@
   #res svg { width:16px; height:16px; }
   #res span:nth-child(1) svg { color:#9ccc5a; } #res span:nth-child(2) svg { color:#c8894a; }
   #res span:nth-child(3) svg { color:#ffd45a; } #res span:nth-child(4) svg { color:#b8c4d0; }
-  #res .inc { color:#6fe08a; font-size:9px; font-weight:800; white-space:nowrap; }
+  #res .inc { color:#6fe08a; font-size:11px; font-weight:800; }
   #res .inc.neg { color:#ff6b6b; } #res .inc.zero { color:#8fa3b5; }
   #bcard { position:fixed; left:50%; bottom:calc(var(--dock,64px) + 8px); transform:translate(-50%,130%); z-index:4; width:min(440px,94vw); padding:12px 14px 12px; border-radius:16px; opacity:0; pointer-events:none;
     background:linear-gradient(#41452f,#2c3022); border:2px solid #c9a34a; box-shadow:0 8px 24px rgba(0,0,0,.55), inset 0 0 8px rgba(0,0,0,.5); color:#e6dcc0; transition:transform .22s ease-out, opacity .2s; }
@@ -101,8 +101,7 @@
   #tools .lockic { position:absolute; top:3px; right:4px; width:12px !important; height:12px !important; }
   #bar { display:none; }
   #bar.show { display:flex; }
-  #bar button { flex:1; min-width:0; height:44px; gap:1px; font-size:9px; white-space:nowrap; padding-left:2px; padding-right:2px; }
-  #bar button span { font-size:9px; white-space:nowrap; }
+  #bar button { flex:1; min-width:56px; height:44px; gap:1px; }
   #bar button svg { width:20px; height:20px; }
   #bar button.on { background:var(--amber); border-color:var(--gold-hi); color:var(--amber-ink); box-shadow:0 0 14px 2px rgba(255,154,31,.75),inset 0 0 6px rgba(255,255,255,.35); }
   #tools .tc:active:not(.lock), #bar button:active { transform:scale(.95); }
@@ -143,7 +142,7 @@
   /* ===== экономика: карточка здания, ресурсы ===== */
   #res span:nth-child(5) svg { color:#d98a6a; }
   #res .cap { color:#a3a593; font-size:11px; }
-  #res { font-size:13px; gap:2px; } #res .inc { font-size:9px; white-space:nowrap; }
+  #res { font-size:13px; gap:2px; } #res .inc { font-size:10px; }
   #bcard .hp { display:flex; align-items:center; gap:8px; margin:2px 0 6px; font-size:12px; color:#c9c3ac; }
   #bcard .hp .bar { flex:1; height:9px; border-radius:5px; background:rgba(0,0,0,.55); border:1px solid #0c0d0f; overflow:hidden; }
   #bcard .hp .bar i { display:block; height:100%; background:linear-gradient(#7fe08a,#2f9a47); } #bcard .hp .bar i.low { background:linear-gradient(#ff8a7a,#c24a3a); }
@@ -151,7 +150,7 @@
   #bcard .rp { padding:10px 14px; border-radius:10px; font-weight:800; background:linear-gradient(#4a8fb8,#2f6585); color:#eaf6ff; }
   #bcard .rp:disabled { background:#3a3d3f; color:#7d7a6e; opacity:1; }
   #bcard .why.rpc { color:#9cc9ff; }
-  #bar button span { font-size:11px; line-height:1.1; }
+  #bar button span { font-size:8.5px; letter-spacing:-0.2px; line-height:1.1; }
 
   /* ===== дипломатия ===== */
   #cbs { position:fixed; left:12px; right:12px; top:calc(var(--top) + 112px); z-index:3; display:flex; flex-wrap:wrap; gap:6px; pointer-events:none; }
@@ -191,7 +190,6 @@
     <div class="logo"><i></i>Dot Empires</div>
     <p class="sub">Стратегия о странах и армиях точек. Создай мир, выбери столицу и смотри, как растут государства.</p>
     <button id="btnNew" class="primary">Новая игра</button>
-    <button id="btnFps" class="fpsToggle">Счётчик FPS: выкл</button>
     <button id="btnContinue" class="ghost" disabled>Продолжить</button>
   </div>
 </section>
@@ -239,7 +237,7 @@
 <div id="cbs"></div>
 <section id="dip" class="ui"></section>
 <div id="toast"></div>
-<link rel="modulepreload" href="forts.js?v=27">
-<script type="module" src="main.js?v=27"></script>
+<link rel="modulepreload" href="forts.js">
+<script type="module" src="main.js"></script>
 </body>
 </html>
