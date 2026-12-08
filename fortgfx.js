@@ -8,7 +8,7 @@ export const TOWER_R = [0, 8, 8.5, 10, 10, 10];               // радиус п
 export const GATE_HALF = 16;                                  // половина длины створок ворот вдоль стены
 
 const mixc = (col, k) => {                                    // осветление (k>0) / затемнение (k<0) цвета rgb(r,g,b)
-  const [r, g, b] = col.match(/\d+/g).map(Number), f = k < 0 ? 0 : 255, a = Math.abs(k);
+  const [r, g, b] = col[0] === '#' ? [1, 3, 5].map(i => parseInt(col.slice(i, i + 2), 16)) : col.match(/\d+/g).map(Number), f = k < 0 ? 0 : 255, a = Math.abs(k);
   return `rgb(${Math.round(r + (f - r) * a)},${Math.round(g + (g * 0 + f - g) * a)},${Math.round(b + (f - b) * a)})`;
 };
 const hash = (a, b) => { let h = Math.imul(Math.round(a) ^ 0x9e3779b1, 2654435761) ^ Math.imul(Math.round(b) + 0x7f4a7c15, 1597334677); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
