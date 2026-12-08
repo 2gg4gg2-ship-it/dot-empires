@@ -8,6 +8,7 @@ import { planSpurs } from './spur.js';
 import { CITY_RATIO } from './proportions.js';
 import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js';
 import { dropBank } from './water.js';
+import { civilWallClash } from './clash.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY,
@@ -72,6 +73,8 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   if (nav.river[cell] || map.geo.water.nearWater(x, y, WATER_CLEAR)) return { ok: false, reason: 'Рядом вода: строить нельзя' };
   if (nearRoad(map, x, y, ROAD_CLEAR)) return { ok: false, reason: 'Рядом дорога или мост' };
   for (const e of econs) for (const w of e.walls || []) if (segDist(x, y, [w.ax, w.ay], [w.bx, w.by]) < ROAD_CLEAR) return { ok: false, reason: 'Рядом стена' };
+  const wc = civilWallClash(econs, x, y);
+  if (wc) return { ok: false, reason: wc };
   if (nearRoad(map, x, y, PATH_CLEAR, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит тропинка' };
   if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
   for (const c of W.caps) {

@@ -6,6 +6,7 @@ import { MOUNT_H } from './mountains.js';
 import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
 import { drawBranch, TREE_GAP } from './roads.js';
 import { M } from './proportions.js';
+import { towerClash, wallBuildingClash, segDist } from './clash.js';
 import { ROAD_W } from './scale.js';
 export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=25';
 const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
@@ -22,7 +23,9 @@ export const FORT_LV = [null,
   { hp: 3500, armor: 50, range: 240, dmg: 55, cost: { wood: 200, iron: 175, gold: 190 } }];
 // 5 уровней стены: HP сегмента, броня, доля цены стены за улучшение; HP ворот по уровню 800–3200
 export const WALL_LV = [null, { hp: 600, armor: 20, up: 0 }, { hp: 900, armor: 26, up: 0.4 }, { hp: 1300, armor: 32, up: 0.6 }, { hp: 1800, armor: 38, up: 0.9 }, { hp: 2500, armor: 45, up: 1.3 }];
-export const GATE_HP = [0, 800, 1200, 1700, 2400, 3200];
+export const GATE_HP = [0, 300, 450, 650, 900, 1250];      // ворота вдвое слабее стены того же уровня (600, 900, 1300, 1800, 2500)
+export const GATE_COST = { wood: 40, iron: 30, gold: 25 };  // кнопка «Ворота» в «Стройке»
+let capRef = null;                                          // столицы для проверки стен (задаётся в attachForts)
 export const fortLv = b => FORT_LV[Math.min(5, Math.max(1, (b && b.lv) || 1))];
 
 // регистрация здания в экономике (economy.js не трогаем)
@@ -54,6 +57,8 @@ export function fortCheck(map, st, econs, W, owner, x, y) {
   if (rockNear(map, x, y, FORT.clear)) return { ok: false, reason: `Рядом горы: нужно ${FORT.clear} px` };
   const g = FORT.gap, bad = (ax, ay) => dist(ax, ay, x, y) < g;
   if (W.caps.some(c => bad(c.x, c.y)) || econs.some(e => e.cities.some(c => bad(c.x, c.y)) || e.buildings.some(b => bad(b.x, b.y)))) return { ok: false, reason: `Слишком близко к постройке (нужно от ${g} px)` };
+  const tc = towerClash(econs, W.caps, x, y);
+  if (tc) return { ok: false, reason: tc };
   return { ok: true };
 }
 
@@ -147,6 +152,8 @@ export function wallPlan(map, econs, owner, a, b) {
   const len = dist(a.x, a.y, b.x, b.y), econ = econs[owner];
   const out = { ok: false, len, cost: wallCost(len), reason: '' };
   if (isTown(a) || isTown(b)) { out.reason = 'Стена соединяет только башни: столицу и города не трогаем'; return out; }
+  const clash = wallBuildingClash(econs, capRef ? capRef.caps : [], a, b);
+  if (clash) { out.reason = clash; return out; }
   if (len < 40) { out.reason = 'Выбери другую крепость или город'; return out; }
   if (len > WALL.maxLen) { out.reason = `Слишком далеко: до ${WALL.maxLen} px (сейчас ${Math.round(len)})`; return out; }
   const nav = map.nav;
@@ -183,17 +190,15 @@ export function buildWall(map, econs, owner, a, b) {
   return { ok: true, w, gates: w.segs.filter(s => s.gate).length, cost: plan.cost, len: plan.len };
 }
 
-// Первая преграда на пути (x0,y0)→(x1,y1) для отряда владельца owner: стены стран, с которыми война. Свои и не воюющие проходят.
-function wallHit(econs, hostile, owner, x0, y0, x1, y1) {
+// Первая стена любого владельца на пути (без фильтра по войне): нужна для навигации своих отрядов
+function wallHitAny(econs, x0, y0, x1, y1) {
   for (const e of econs) {
-    if (!e.walls || !e.walls.length || e.id === owner || !hostile(owner, e.id)) continue;
-    for (const w of e.walls) {
+    for (const w of e.walls || []) {
       if (Math.max(x0, x1) < Math.min(w.ax, w.bx) - 4 || Math.min(x0, x1) > Math.max(w.ax, w.bx) + 4 ||
           Math.max(y0, y1) < Math.min(w.ay, w.by) - 4 || Math.min(y0, y1) > Math.max(w.ay, w.by) + 4) continue;
       const c = cross(x0, y0, x1, y1, w.ax, w.ay, w.bx, w.by);
       if (!c) continue;
-      const i = Math.min(w.segs.length - 1, Math.floor(c[1] * w.segs.length));
-      if (w.segs[i].hp > 0) return { w, i };
+      return { w, i: Math.min(w.segs.length - 1, Math.floor(c[1] * w.segs.length)), owner: e.id };
     }
   }
   return null;
@@ -202,6 +207,7 @@ function wallHit(econs, hostile, owner, x0, y0, x1, y1) {
 // Подключение к миру: W.fortStep(dt) — обстрел, W.wallCheck(...) — преграда на шаге отряда. Вызывается из main.js.
 export function attachForts(W, econs, map) {
   W.shots = [];
+  capRef = W;
   const hostile = (a, b) => (W.hostile ? W.hostile(a, b) : a !== b);
   W.fortStep = dt => {
     for (const sh of W.shots) sh.life -= dt;
@@ -211,26 +217,33 @@ export function attachForts(W, econs, map) {
       fortFire(f, W.squads, s => hostile(e.id, s.owner), (s, d) => { s.pend += d * (1 - TYPES[s.type].armor); }, dt, W.shots);
     }
   };
+  // стена — непроходима для всех; проход только через ворота (своим — всегда, врагам — пока ворота целы)
   W.wallCheck = (s, x0, y0, x1, y1, dt) => {
-    const h = wallHit(econs, hostile, s.owner, x0, y0, x1, y1);
+    const h = wallHitAny(econs, x0, y0, x1, y1);
     if (!h) return false;
-    const { w, i } = h;
-    // обход: один раз на путь, если конец стены близко
+    const { w, i, owner } = h, seg = w.segs[i], T = TYPES[s.type];
+    const friend = owner === s.owner || !hostile(s.owner, owner);
+    if (seg.gate && (friend || seg.hp <= 0)) return false;            // ворота открыты
+    // обход: один раз на путь — к воротам этой стены (если есть), иначе к концу стены
     if (s.path && (s.bypW !== w.id || s.bypP !== s.path)) {
       s.bypW = w.id; s.bypP = s.path;
-      const goal = s.path[s.path.length - 1], ux = (w.bx - w.ax) / w.len, uy = (w.by - w.ay) / w.len;
-      const side = Math.sign(ux * (s.y - w.ay) - uy * (s.x - w.ax)) || 1;
-      let best = null, bx = Infinity;
-      for (const [ex, ey, k] of [[w.ax, w.ay, -1], [w.bx, w.by, 1]]) {
-        const wx = ex + ux * 50 * k - uy * 30 * side, wy = ey + uy * 50 * k + ux * 30 * side;
-        if (!map.nav.pass[map.nav.cellOf(wx, wy)]) continue;
-        const extra = dist(s.x, s.y, wx, wy) + dist(wx, wy, goal[0], goal[1]) - dist(s.x, s.y, goal[0], goal[1]);
-        if (extra < bx) { bx = extra; best = [wx, wy]; }
+      const G = gateOfWall(w);
+      if (G) { s.path.splice(s.pi, 0, G); return true; }
+      if (friend) {
+        const goal = s.path[s.path.length - 1], ux = (w.bx - w.ax) / w.len, uy = (w.by - w.ay) / w.len;
+        const side = Math.sign(ux * (s.y - w.ay) - uy * (s.x - w.ax)) || 1;
+        let best = null, bx = Infinity;
+        for (const [ex, ey, k] of [[w.ax, w.ay, -1], [w.bx, w.by, 1]]) {
+          const wx = ex + ux * 50 * k - uy * 30 * side, wy = ey + uy * 50 * k + ux * 30 * side;
+          if (!map.nav.pass[map.nav.cellOf(wx, wy)]) continue;
+          const extra = dist(s.x, s.y, wx, wy) + dist(wx, wy, goal[0], goal[1]) - dist(s.x, s.y, goal[0], goal[1]);
+          if (extra < bx) { bx = extra; best = [wx, wy]; }
+        }
+        if (best && bx <= 320) { s.path.splice(s.pi, 0, best); return true; }
       }
-      if (best && bx <= 320) { s.path.splice(s.pi, 0, best); return true; }
     }
-    // штурм сегмента
-    const seg = w.segs[i], T = TYPES[s.type];
+    if (friend) return true;                                           // своя глухая стена без обхода: отряд ждёт, ворота нужны
+    // штурм сегмента врага
     seg.hp -= T.dps * count(s) * dt * 0.5 * (1 - WALL_LV[Math.min(5, w.level || 1)].armor / 100) * (W.morale ? W.morale[s.owner] : 1);
     if (seg.hp <= 0) seg.hp = 0;
     return true;
@@ -276,8 +289,7 @@ export function placeFortWall(map, st, econs, W, owner, x, y) {
   for (const l of p.links) {
     const w = buildWall(map, econs, owner, l.a, r.b);
     if (!w.ok) continue;
-    if (!first) first = w.w;
-    try { if (roadCrossing(map, w.w, () => true)) openGate(map, econs, W, owner, w.w); } catch (e) { console.error('gate', e); }
+    if (!first) first = w.w;                                   // стена глухая: ворота игрок ставит сам
   }
   return { ok: true, b: r.b, wall: first, len: first ? first.len : 0, links: p.links.length };
 }
@@ -300,10 +312,7 @@ export function removeFortCascade(econs, owner, fid) {
 }
 // Ручная стена между двумя своими башнями (режим «Стена» в «Стройке»); ворота — автоматически на дороге
 export function manualWall(map, econs, W, owner, a, b) {
-  const w = buildWall(map, econs, owner, a, b);
-  if (!w.ok) return w;
-  try { if (roadCrossing(map, w.w, () => true)) openGate(map, econs, W, owner, w.w); } catch (e) { console.error('gate', e); }
-  return w;
+  return buildWall(map, econs, owner, a, b);                    // глухая стена; ворота ставятся вручную (placeGate)
 }
 // Ворота ставятся бесплатно в середину стены; дорога ведёт к ближайшей сети дорог
 function stubRoad(map, w, gx, gy, E = null) {
@@ -372,6 +381,39 @@ export function openGate(map, econs, W, owner, w) {
   return { ok: true, path, G, E };
 }
 
+
+// Ворота в точке (wx, wy) на своей стене: проём в один сегмент (30 px) с башнями-пилонами; стоимость GATE_COST
+export function placeGate(map, econs, W, owner, w, wx, wy) {
+  if (!w || w.owner !== owner) return { ok: false, reason: 'Это не ваша стена' };
+  if (w.gate || w.segs.some(g => g.gate)) return { ok: false, reason: 'На этой стене уже есть ворота' };
+  const econ = econs[owner];
+  if (!canPay(econ, GATE_COST)) return { ok: false, reason: 'Не хватает на ворота: ' + lacking(econ, GATE_COST).replace('не хватает: ', '') };
+  const L = w.len, n = w.segs.length, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L;
+  const d = Math.max(0, Math.min(L, (wx - w.ax) * ux + (wy - w.ay) * uy));
+  const towers = [0, L];
+  for (let t = WALL.tower; t < L - 20; t += WALL.tower) towers.push(t);
+  if (towers.some(q => Math.abs(q - d) < GATE_CLEAR)) return { ok: false, reason: `Ворота не ближе ${GATE_CLEAR} px к башне` };
+  pay(econ, GATE_COST);
+  const gi = Math.min(n - 1, Math.floor(d / L * n)), gh = GATE_HP[Math.min(5, w.level || 1)];
+  w.segs[gi].gate = true; w.segs[gi].max = gh; w.segs[gi].hp = gh;
+  const G = [w.ax + ux * d, w.ay + uy * d], nx = -uy, ny = ux, EXT = 1.05 * ROAD_W + 4;
+  let E = null;
+  for (const sg of [1, -1]) {
+    const ex = G[0] + nx * sg * EXT, ey = G[1] + ny * sg * EXT;
+    if (map.nav.pass[map.nav.cellOf(ex, ey)]) { E = [ex, ey]; break; }
+  }
+  w.gate = { d, G, E, onRoad: false };
+  const path = (E && gateRoad(map, econs, W, E[0], E[1], [G, E])) || stubRoad(map, w, G[0], G[1], E);
+  return { ok: true, G, E, path };
+}
+// точка ворот стены (для навигации отрядов) или null
+export function gateOfWall(w) {
+  if (w.gate && w.gate.G) return w.gate.G;
+  const gi = w.segs.findIndex(g => g.gate);
+  if (gi < 0) return null;
+  const L = w.len, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, d = (gi + 0.5) / w.segs.length * L;
+  return [w.ax + ux * d, w.ay + uy * d];
+}
 
 // ---------- прокачка и ремонт стен ----------
 export function wallStats(w) {

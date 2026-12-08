@@ -14,7 +14,7 @@ import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=27';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=27';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=27';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -72,6 +72,7 @@ let acc = 0, last = performance.now(), lastBake = 0, savedSpeed = 1;
 const SAVE_KEY = 'dotEmpires.save.v2';
 let fortB = null, fortInfo = null;   // предпросмотр второй крепости: точка, расчёт стены и цены
 let wallTap = null;
+let gateMode = false;                // режим «Ворота»: тап по своей стене врезает проём
 let wallMode = false, wallA = null;     // режим «Стена»: первая башня и выбор второй
 let selW = null;                     // выбранная стена: для кнопки «Ворота посередине»
 let foundMode = false;     // кнопка «Основать город»: на карте зелёное кольцо допустимой зоны
@@ -196,7 +197,7 @@ function createWorldMap(seed) {
   overlay = document.createElement('canvas'); overlay.width = overlay.height = OVER_SIZE;
   overlayKey = '';
   renderer.uploadFill(overlay);
-  selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false; foundMode = false; fortB = fortInfo = null; selW = null; wallMode = false; wallA = null;
+  selected = null; tab = null; placeKind = null; selB = null; sel = new Set(); boxMode = false; foundMode = false; fortB = fortInfo = null; selW = null; wallMode = false; wallA = null; gateMode = false;
   if (dipView) dipView.close();
   cam.fit();
   $('btnCapital').disabled = true;
@@ -318,27 +319,18 @@ function renderTools() {
   if (tab === 'build') {
     const cards = ORDER.map(k => {
       const c = el('button', 'tc' + (placeKind === k ? ' sel' : ''), `${svg(KIND_ICON[k])}<span>${BUILDINGS[k].short}</span><span class="price">${chips(buildCost(me(), k))}</span>`);
-      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; fortB = fortInfo = null; selW = null; wallMode = false; wallA = null; renderTools(); renderCard(); if (placeKind) toast(k === 'fort' ? 'Тапни по своей земле: от построек и стен 26 px, от воды и гор 20 px' : 'Тапни по своей земле: здание встанет сразу'); };
+      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; fortB = fortInfo = null; selW = null; wallMode = false; wallA = null; gateMode = false; renderTools(); renderCard(); if (placeKind) toast(k === 'fort' ? 'Тапни по своей земле: от построек и стен 26 px, от воды и гор 20 px' : 'Тапни по своей земле: здание встанет сразу'); };
       towerBtns.push(['b', k, c]);
       return c;
     });
     const wc = el('button', 'tc' + (wallMode ? ' sel' : ''), `${svg('wall')}<span>Стена</span><span class="price">${chips({ wood: WALL.rate.wood, iron: WALL.rate.iron, gold: WALL.rate.gold })}</span>`);
     wc.onclick = () => { wallMode = !wallMode; wallA = null; placeKind = null; fortB = fortInfo = null; selW = null; renderTools(); renderCard(); toast(wallMode ? 'Стена: тапни первую башню, затем вторую (до 520 px)' : 'Режим стены выключен'); };
     cards.push(wc);
+    const gb = el('button', 'tc' + (gateMode ? ' sel' : ''), `${svg('fort')}<span>Ворота</span><span class="price">${chips(GATE_COST)}</span>`);
+    gb.onclick = () => { gateMode = !gateMode; wallMode = false; wallA = null; placeKind = null; selW = null; renderTools(); renderCard(); toast(gateMode ? 'Ворота: тапни по своей стене, где врезать проём' : 'Режим ворот выключен'); };
+    cards.push(gb);
     tools.appendChild(block(placeKind === 'fort' ? 'Крепость · вторая соединится стеной сама' : placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
-    if (selW) {                                                                 // выбранная стена: ворота бесплатно в середине
-      const open = !!(selW.gate || selW.segs.some(g => g.gate));
-      const gc = el('button', 'tc' + (open ? ' lock' : ''), `${svg('fort')}<span>${open ? 'Ворота есть' : 'Ворота на дороге'}</span><span class="price">${open ? '—' : 'бесплатно'}</span>`);
-      gc.onclick = () => {
-        if (open) return;
-        const r = openGate(map, econs, W, 0, selW);
-        if (!r.ok) { toast(r.reason, true); return; }
-        const ok = !!(r.path || (selW.gate && selW.gate.onRoad));
-        toast(selW.gate && selW.gate.onRoad ? 'Ворота встали на дороге' : ok ? 'Ворота открыты: дорога проложена' : 'Ворота открыты, но сеть дорог не дотянулась', !ok);
-        selW = null; resKey = ''; renderTools(); saveGame();
-      };
-      tools.appendChild(block('Стена · ворота', [gc]));
-    }
+
   } else {
     const ctl = [
       ['all', 'Все', () => { sel = new Set(W.squads.filter(s => s.owner === 0).map(s => s.id)); toast(`Выбрано отрядов: ${sel.size}`); }],
@@ -403,7 +395,7 @@ function renderWallCard() {
     `<button class="rp" ${rp.units > 0 ? '' : 'disabled'}>Починить</button>` +
     `<button class="rm" style="color:#ffb4a8">Снести стену</button>` +
     `<button class="go" ${up && can ? '' : 'disabled'}>${up ? 'Улучшить до Ур. ' + (s.lv + 1) : 'Максимум'}</button></div></div>` +
-    (up && !can ? `<div class="why">Не хватает ресурсов для улучшения</div>` : '') + (!gate ? `<div class="why" style="color:#c9c3ac">Ворота на дороге — кнопка в меню «Стройка»</div>` : '');
+    (up && !can ? `<div class="why">Не хватает ресурсов для улучшения</div>` : '') + (!gate ? `<div class="why" style="color:#c9c3ac">Ворота — кнопка «Ворота» в меню «Стройка»</div>` : '');
   box.classList.add('show'); cardKey = '';
   box.querySelector('.x').onclick = () => { selW = null; renderTools(); renderCard(); };
   box.querySelector('.go').onclick = () => { const r = upgradeWall(econ, w); if (!r.ok) { toast(cap1(r.reason), true); return; } toast('Стена: уровень ' + w.level); resKey = ''; renderWallCard(); saveGame(); };
@@ -575,6 +567,15 @@ function onTap(sx, sy) {
     const mine = W.squads.filter(s => sel.has(s.id));
     if (mine.length) { orderMove(map, W, mine, foe.x, foe.y); toast(`Атака: ${TYPES[foe.type].name} · ${st.countries[foe.owner].name}`); }
     else toast(`${TYPES[foe.type].name} · ${st.countries[foe.owner].name} · ${count(foe)} точек`);
+    return;
+  }
+  if (gateMode) {                                               // ворота врезаются в точке тапа на своей стене
+    const wl = wallAtScreen(sx, sy);
+    if (!wl) { toast('Тапни по своей стене', true); return; }
+    const r = placeGate(map, econs, W, 0, wl, wx, wy);
+    if (!r.ok) { toast(r.reason, true); return; }
+    gateMode = false; resKey = ''; renderTools(); saveGame();
+    toast('Ворота врезаны');
     return;
   }
   if (wallMode || placeKind === 'fort') {                       // режим стройки: карточка прокачки закрыта, тап — магнит
