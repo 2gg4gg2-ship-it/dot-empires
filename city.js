@@ -1,4 +1,4 @@
-import { drawCapitalSprite } from './capital-town.js?v=28';
+import { drawCapitalSprite, drawCitySprite, CAPITAL_D } from './capital-town.js?v=29';
 // Замок столицы в стиле сурового средневековья: 2.5D-спрайт на OffscreenCanvas (координаты 256x256, буфер x2, кэш по цвету страны).
 // Ров с тёмной водой и подъёмным мостом, частокол на земляном валу, каменная кладка с зубцами и деревянными галереями,
 // 4 башни с черепичными крышами цвета страны, герса, двор с фахверковыми домиками, донжон с контрфорсами и дымящей трубой.
@@ -407,7 +407,7 @@ export function drawCities(ctx, cam, dpr, st, econs, t, kk = 0.75) {
     const col = st.countries[e.id].color;
     e.cities.forEach((city, i) => {
       drawOne(ctx, cam, dpr, { x: city.x, y: city.y, color: col, id: e.id + i + 1 }, city.lv, t, kk);
-      const S = castleSizePx(cam, city.lv, kk), sx = (city.x - cam.x) * cam.scale + cam.viewW / 2, sy = (city.y - cam.y) * cam.scale + cam.viewH / 2;
+      const S = CAPITAL_D * cam.scale * kk, sx = (city.x - cam.x) * cam.scale + cam.viewW / 2, sy = (city.y - cam.y) * cam.scale + cam.viewH / 2;
       if (S < 20 || sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) return;
       const f = Math.max(9, Math.min(13, S / 8)), top = sy - S * CASTLE_TOP - Math.max(3, S * 0.03);
       ctx.font = `700 ${f}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -484,7 +484,7 @@ function drawSettlement(ctx, cam, dpr, x, y, cfg) {
 
 let capFail = false;   // если новая столица не нарисовалась, дальше рисуем прежний замок
 function drawOne(ctx, cam, dpr, c, lv, t, kk) {
-  if (kk >= 1 && !capFail) { try { drawCapitalSprite(ctx, cam, dpr, c.x, c.y, c.color); return; } catch (e) { capFail = true; console.error('capital sprite', e); } }   // столица: средневековый город из capital-art.js
+  if (!capFail) { try { if (kk >= 1) drawCapitalSprite(ctx, cam, dpr, c.x, c.y, c.color, lv); else drawCitySprite(ctx, cam, dpr, c.x, c.y, c.color, lv, kk); return; } catch (e) { capFail = true; console.error('town sprite', e); } }   // столица: средневековый город из capital-art.js
   {
     const S = castleSizePx(cam, lv, kk), k = S / SP;
     const sx = (c.x - cam.x) * cam.scale + cam.viewW / 2, sy = (c.y - cam.y) * cam.scale + cam.viewH / 2;
