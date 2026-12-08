@@ -6,16 +6,28 @@ import { MOUNT_H } from './mountains.js';
 import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
 import { drawBranch, TREE_GAP } from './roads.js';
 import { ROAD_W } from './scale.js';
-import { GATE_CLEAR } from './sprites.js';
-import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking } from './economy.js';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortgfx.js';
+const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
+import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 120, clear: 65, hp: 1200, armor: 25 };
-export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 550, w: 10, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 550, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+// 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
+export const FORT_LV = [null,
+  { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 180, iron: 120, gold: 150 } },
+  { hp: 1600, armor: 30, range: 180, dmg: 24, cost: { wood: 150, iron: 100, gold: 120 } },
+  { hp: 2100, armor: 35, range: 195, dmg: 32, cost: { wood: 220, iron: 160, gold: 180 } },
+  { hp: 2700, armor: 42, range: 215, dmg: 42, cost: { wood: 300, iron: 240, gold: 260 } },
+  { hp: 3500, armor: 50, range: 240, dmg: 55, cost: { wood: 400, iron: 350, gold: 380 } }];
+// 5 уровней стены: HP сегмента, броня, доля цены стены за улучшение; HP ворот по уровню 800–3200
+export const WALL_LV = [null, { hp: 600, armor: 20, up: 0 }, { hp: 900, armor: 26, up: 0.4 }, { hp: 1300, armor: 32, up: 0.6 }, { hp: 1800, armor: 38, up: 0.9 }, { hp: 2500, armor: 45, up: 1.3 }];
+export const GATE_HP = [0, 800, 1200, 1700, 2400, 3200];
+export const fortLv = b => FORT_LV[Math.min(5, Math.max(1, (b && b.lv) || 1))];
 
 // регистрация здания в экономике (economy.js не трогаем)
 BUILDINGS.fort = {
   name: 'Крепость', short: 'Крепость (Форт)', cost: { wood: 180, iron: 120, gold: 150 },
-  up: lv => ({ wood: 150 * lv, iron: 100 * lv, gold: 120 * lv }), prod: {}, mult: 0, hp: FORT.hp, hpLv: 300, armor: FORT.armor,
+  up: lv => ({ ...FORT_LV[Math.min(5, lv + 1)].cost }), prod: {}, mult: 0, hp: FORT.hp, hpLv: 300, armor: FORT.armor, hpAt: lv => FORT_LV[Math.min(5, lv)].hp,
 };
 if (!ORDER.includes('fort')) ORDER.push('fort');
 
@@ -59,7 +71,9 @@ export function placeFort(map, st, econs, W, owner, kind, x, y) {
 export function fortFire(f, squads, isFoe, hit, dt, shots) {
   f.cd = (f.cd || 0) - dt;
   if (f.cd > 0) return;
-  let best = null, bd = FORT.range;
+  if (f.hp <= 0) return;                                  // руины не стреляют
+  const L = fortLv(f);
+  let best = null, bd = L.range;
   for (const s of squads) {
     if (s.dead || s.hp <= 0 || !isFoe(s)) continue;
     const d = dist(f.x, f.y, s.x, s.y);
@@ -67,7 +81,7 @@ export function fortFire(f, squads, isFoe, hit, dt, shots) {
   }
   if (!best) return;
   f.cd = FORT.every;
-  hit(best, FORT.dmg);
+  hit(best, L.dmg);
   if (shots) shots.push({ x0: f.x, y0: f.y - 14, x1: best.x, y1: best.y, life: 0.35 });
 }
 
@@ -127,7 +141,7 @@ export function buildWall(map, econs, owner, a, b) {
   const econ = econs[owner];
   pay(econ, plan.cost);
   const n = Math.ceil(plan.len / WALL.seg);
-  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 2, segs: [] };
+  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 1, segs: [] };
   for (let i = 0; i < n; i++) {
     const [x0, y0, x1, y1] = [a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, a.x + (b.x - a.x) * (i + 1) / n, a.y + (b.y - a.y) * (i + 1) / n];
     const gate = false;                                      // ворота ставит игрок кнопкой «Ворота посередине»
@@ -186,7 +200,7 @@ export function attachForts(W, econs, map) {
     }
     // штурм сегмента
     const seg = w.segs[i], T = TYPES[s.type];
-    seg.hp -= T.dps * count(s) * dt * 0.5 * (1 - WALL.armor / 100) * (W.morale ? W.morale[s.owner] : 1);
+    seg.hp -= T.dps * count(s) * dt * 0.5 * (1 - WALL_LV[Math.min(5, w.level || 1)].armor / 100) * (W.morale ? W.morale[s.owner] : 1);
     if (seg.hp <= 0) seg.hp = 0;
     return true;
   };
@@ -286,9 +300,53 @@ export function openGate(map, econs, W, owner, w) {
     if (map.nav.pass[map.nav.cellOf(ex, ey)]) { E = [ex, ey]; break; }
   }
   const gi = Math.min(n - 1, Math.floor(d / L * n));
-  w.segs[gi].gate = true; w.segs[gi].max = WALL.gateHp; w.segs[gi].hp = WALL.gateHp;
+  const gh = GATE_HP[Math.min(5, w.level || 1)]; w.segs[gi].gate = true; w.segs[gi].max = gh; w.segs[gi].hp = gh;
   w.gate = { d, G, E, onRoad: !!hit };
   if (hit) return { ok: true, path: null, G, E: null };             // дорога уже проходит под аркой
   const path = (E && gateRoad(map, econs, W, E[0], E[1], [G, E])) || stubRoad(map, w, G[0], G[1], E);
   return { ok: true, path, G, E };
+}
+
+
+// ---------- прокачка и ремонт стен ----------
+export function wallStats(w) {
+  const lv = Math.min(5, w.level || 1);
+  let hp = 0, max = 0;
+  for (const g of w.segs) { hp += Math.max(0, g.hp); max += g.max; }
+  const gi = w.segs.findIndex(g => g.gate);
+  return { lv, hp, max, armor: WALL_LV[lv].armor, gate: gi >= 0 ? w.segs[gi] : null, gateMax: GATE_HP[lv] };
+}
+export function wallUpCost(w) {
+  const lv = w.level || 1;
+  if (lv >= 5) return null;
+  const k = WALL_LV[lv + 1].up, base = wallCost(w.len);
+  return { wood: ceil1(base.wood * k), iron: ceil1(base.iron * k), gold: ceil1(base.gold * k) };
+}
+export function upgradeWall(econ, w) {
+  const lv = w.level || 1;
+  if (lv >= 5) return { ok: false, reason: 'максимальный уровень' };
+  const cost = wallUpCost(w);
+  if (!canPay(econ, cost)) return { ok: false, reason: lacking(econ, cost) };
+  pay(econ, cost);
+  w.level = lv + 1;
+  for (const g of w.segs) {                                       // новый запас прочности; разрушенные сегменты остаются руинами до ремонта
+    const nm = g.gate ? GATE_HP[w.level] : WALL_LV[w.level].hp;
+    if (g.hp > 0) g.hp += nm - g.max;
+    g.max = nm;
+  }
+  return { ok: true, cost };
+}
+export function wallRepairInfo(econ, w) {
+  const st = wallStats(w), missing = Math.max(0, st.max - st.hp), need = Math.ceil(missing / REPAIR_STEP);
+  const units = Math.min(need, Math.floor(econ.res.wood), Math.floor(econ.res.gold));
+  return { missing, need, units, hp: Math.min(missing, units * REPAIR_STEP) };
+}
+export function repairWall(econ, w) {
+  const r = wallRepairInfo(econ, w);
+  if (r.missing <= 0) return { ok: false, reason: 'стена целая' };
+  if (r.units <= 0) return { ok: false, reason: 'не хватает: дерево или золото' };
+  econ.res.wood -= r.units; econ.res.gold -= r.units;
+  let left = r.hp;
+  for (const g of w.segs) { if (left <= 0) break; const add = Math.min(left, g.max - Math.max(0, g.hp)); if (add > 0) { g.hp = Math.max(0, g.hp) + add; left -= add; } }
+  return { ok: true, hp: r.hp, full: r.units >= r.need };
 }

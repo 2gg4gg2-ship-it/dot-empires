@@ -4,7 +4,9 @@
 // Плитка = текстура 1024x1024 (запечённые земля, море и деревья); 2D-холст плитки живёт только на время запекания.
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
 import { borderWidth } from './overlay.js';
-import { drawWallFace, drawTower25, drawGate25, drawFlag, WALL_H, GATE_CLEAR, GATE_SIZE, GATE_GAP, FORT_K, towerSize } from './sprites.js';
+import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortgfx.js';
+import { COLORS } from './strategy.js';
+import { maxHpOf } from './economy.js';
 import { ROAD_W } from './scale.js';
 
 export const LOD_ZOOM = 0.45;     // ниже: только общий вид, границы, столицы и подписи
@@ -521,64 +523,96 @@ function gateSpot(w) {
   const d = (gi + 0.5) / n * L;
   return { d, x: w.ax + ux * d, y: w.ay + uy * d, ux, uy };
 }
-export function drawWalls(ctx, cam, dpr, econs, t) {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const sc = cam.scale, S = (x, y) => [(x - cam.x) * sc + cam.viewW / 2, (y - cam.y) * sc + cam.viewH / 2];
-  const full = sc >= 0.35, shadows = [], spans = [], tops = [];
-  // вырезает из пролёта [a, b] разрыв под воротами [g0, g1]
+// Форты, стены, башенки и ворота строго сверху. Всё рисуется внутри одного блока трансформации камеры (мировые координаты),
+// поэтому при скролле и зуме ничего не пересчитывается и не мерцает. Стена пропускается, только если оба конца и центр дальше 700 px за краем экрана.
+const fortCache = new Map();
+function fortSprite(lv, col) {
+  const key = lv + col;
+  let cv = fortCache.get(key);
+  if (!cv) {
+    const SS = 4, half = 34;
+    cv = document.createElement('canvas'); cv.width = cv.height = half * 2 * SS;
+    const c = cv.getContext('2d'); c.scale(SS, SS); c.translate(half, half);
+    drawFortStatic(c, lv, col);
+    fortCache.set(key, cv);
+  }
+  return cv;
+}
+export function drawWalls(ctx, cam, dpr, econs, t, W) {
+  const sc = cam.scale;
+  ctx.setTransform(dpr * sc, 0, 0, dpr * sc, (cam.viewW / 2 - cam.x * sc) * dpr, (cam.viewH / 2 - cam.y * sc) * dpr);
+  const sx = x => (x - cam.x) * sc + cam.viewW / 2, sy = y => (y - cam.y) * sc + cam.viewH / 2;
+  const far = (x, y, m) => sx(x) < -m || sy(y) < -m || sx(x) > cam.viewW + m || sy(y) > cam.viewH + m;
+  const near = (x, y) => !far(x, y, 90);
   const cut = (a, b, g0, g1) => { if (b <= g0 || a >= g1) return [[a, b]]; const o = []; if (a < g0) o.push([a, g0]); if (b > g1) o.push([g1, b]); return o; };
-  for (const e of econs) for (const w of e.walls || []) {
-    const [ax, ay] = S(w.ax, w.ay), [bx, by] = S(w.bx, w.by), m = 60 * sc;
-    if (Math.max(ax, bx) < -m || Math.min(ax, bx) > cam.viewW + m || Math.max(ay, by) < -m || Math.min(ay, by) > cam.viewH + m) continue;
-    const lv = w.level || 2, H = WALL_H[lv] * sc, T = Math.max(1.6, 0.7 * ROAD_W * FORT_K * sc), L = w.len || 1;
-    const n = w.segs.length, gate = gateSpot(w), P = d => [w.ax + (w.bx - w.ax) * d / L, w.ay + (w.by - w.ay) * d / L];
-    // слой 1: только пролёты стен, с разрывом под воротами; тени на земле падают вправо-вниз
-    for (let i = 0; i < n; i++) {
-      if (w.segs[i].hp <= 0) continue;
-      const pieces = gate ? cut(i / n * L, (i + 1) / n * L, gate.d - GATE_GAP, gate.d + GATE_GAP) : [[i / n * L, (i + 1) / n * L]];
-      for (const [a, b] of pieces) {
-        if (b - a < 0.5) continue;
-        const [x0, y0] = S(...P(a)), [x1, y1] = S(...P(b));
-        shadows.push([x0, y0, x1, y1]);
-        spans.push({ y: Math.max(y0, y1), draw: () => drawWallFace(ctx, x0, y0, x1, y1, H, T, lv) });
+  const shots = (W && W.shots) || [];
+  ctx.lineCap = 'butt';
+  const tops = [], runs = [];
+  for (const e of econs) {
+    const col = 'rgb(' + COLORS[e.id % COLORS.length].join(',') + ')';
+    for (const w of e.walls || []) {
+      if (far(w.ax, w.ay, 700) && far(w.bx, w.by, 700) && far((w.ax + w.bx) / 2, (w.ay + w.by) / 2, 700)) continue;
+      const lv = w.level || 1, L = w.len || 1, n = w.segs.length, seg = L / n, gate = gateSpot(w);
+      const ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, cap = W && W.caps && W.caps[e.id];
+      const outer = cap ? (Math.sign(-uy * ((w.ax + w.bx) / 2 - cap.x) + ux * ((w.ay + w.by) / 2 - cap.y)) || 1) : 1;
+      const P = d => [w.ax + ux * d, w.ay + uy * d], list = [];
+      for (let i = 0; i < n; i++) {
+        const a = i * seg, b = (i + 1) * seg;
+        if (w.segs[i].hp <= 0) { if (sc >= 0.25) runs.push({ kind: 'rub', w, a, b, seed: w.id * 977 + i + e.id * 31, lv }); continue; }
+        for (const [p, q] of gate ? cut(a, b, gate.d - GATE_HALF, gate.d + GATE_HALF) : [[a, b]]) {
+          if (q - p < 0.4) continue;
+          const last = list[list.length - 1];
+          if (last && Math.abs(last[1] - p) < 0.01) last[1] = q; else list.push([p, q]);
+        }
+      }
+      for (const [p, q] of list) runs.push({ kind: 'run', w, a: p, b: q, lv, outer, seg, P });
+      if (sc < 0.12) continue;
+      const hpOf = i => w.segs[i].hp / (w.segs[i].max || 1);
+      for (let d = WALL_TOWER; d < L - 20; d += WALL_TOWER) {          // промежуточные башенки каждые 90 px
+        if (gate && Math.abs(d - gate.d) < GATE_HALF + 16) continue;
+        const i = Math.min(n - 1, Math.floor(d / seg));
+        if (w.segs[i].hp <= 0) continue;
+        const [x, y] = P(d);
+        if (near(x, y)) tops.push({ y, draw: () => drawWallTower(ctx, lv, x, y, col, t, hpOf(i)) });
+      }
+      if (gate && near(gate.x, gate.y)) {
+        const gi = Math.min(n - 1, Math.floor(gate.d / seg));
+        tops.push({ y: gate.y, draw: () => drawGateTop(ctx, lv, gate.x, gate.y, ux, uy, col, t, hpOf(gi)) });
       }
     }
-    if (!full) continue;
-    // слой 2: башни и надвратная башня поверх стыков; башня вынесена вперёд от плоскости стены (вниз по экрану)
-    const size = towerSize(lv) * sc, fwd = T * 0.5;
-    const tower = d => {
-      if (w.segs[Math.min(n - 1, Math.floor(d / L * n))].hp <= 0 && d > 0 && d < L) return;
-      const [px, py0] = S(...P(d)), py = py0 + fwd;
-      tops.push({ y: py, draw: () => { drawTower25(ctx, px, py, size, lv); if (lv === 3) drawFlag(ctx, px, py - size * 0.2, size, t); } });
-    };
-    if (w.segs[0].hp > 0) tower(0);
-    if (w.segs[n - 1].hp > 0) tower(L);
-    for (let d = WALL.tower; d < L - 20; d += WALL.tower) {
-      if (gate && Math.abs(d - gate.d) < GATE_CLEAR) continue;      // рядом с воротами башни не ставим
-      tower(d);
-    }
-    if (gate) {
-      const [px, py0] = S(gate.x, gate.y), py = py0 + fwd, gs = GATE_SIZE * sc;
-      tops.push({ y: py + 0.5, draw: () => drawGate25(ctx, px, py, gs, lv) });
+  }
+  // 1) тени пролётов, 2) пролёты и руины, 3) башни и ворота поверх стыков — порядок фиксирован, не зависит от камеры
+  for (const r of runs) if (r.kind === 'run') { const [x0, y0] = r.P(r.a), [x1, y1] = r.P(r.b); wallShadow(ctx, r.lv, x0, y0, x1, y1); }
+  for (const r of runs) {
+    if (r.kind === 'run') {
+      const [x0, y0] = r.P(r.a), [x1, y1] = r.P(r.b);
+      if (sc < 0.12) { ctx.lineWidth = WALL_W[r.lv]; ctx.strokeStyle = '#7a756d'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+      else drawWallRun(ctx, r.lv, x0, y0, x1, y1, r.outer, r.a, r.seg);
+    } else {
+      const w = r.w, L = w.len, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L;
+      if (near(w.ax + ux * r.a, w.ay + uy * r.a)) drawWallRubble(ctx, w.ax + ux * r.a, w.ay + uy * r.a, w.ax + ux * r.b, w.ay + uy * r.b, t, r.lv, r.seed);
     }
   }
-  ctx.save();
-  for (const [x0, y0, x1, y1] of shadows) {
-    ctx.beginPath(); ctx.moveTo(x0 + 4 * sc * FORT_K * 2, y0 + 5 * sc * FORT_K * 2); ctx.lineTo(x1 + 4 * sc * FORT_K * 2, y1 + 5 * sc * FORT_K * 2);
-    ctx.lineWidth = Math.max(2, 0.7 * ROAD_W * FORT_K * sc * 1.6); ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineCap = 'butt'; ctx.stroke();
+  tops.sort((a, b) => a.y - b.y); for (const e of tops) e.draw();
+  // главные башни (форты): кеш-спрайт основания + живой слой (флаг, баллиста, дым); при HP <= 0 — руины
+  for (const e of econs) {
+    const col = 'rgb(' + COLORS[e.id % COLORS.length].join(',') + ')';
+    for (const b of e.buildings) {
+      if (b.kind !== 'fort' || !near(b.x, b.y)) continue;
+      const lv = Math.max(1, b.lv || 1), seed = b.id * 131 + e.id;
+      ctx.save(); ctx.translate(b.x, b.y);
+      if (b.hp <= 0) drawFortRuins(ctx, t, seed);
+      else {
+        ctx.drawImage(fortSprite(lv, col), -34, -34, 68, 68);
+        const sh = shots.find(s => s.x0 === b.x && s.life > 0);
+        const aim = sh ? Math.atan2(sh.y1 - sh.y0, sh.x1 - sh.x0) : Math.sin(t * 0.5 + b.id) * 0.9;
+        drawFortLive(ctx, lv, col, t, aim, b.hp / maxHpOf('fort', lv), seed);
+      }
+      ctx.restore();
+    }
   }
-  ctx.restore();
-  spans.sort((a, b) => a.y - b.y); for (const e of spans) e.draw();   // сначала все пролёты
-  tops.sort((a, b) => a.y - b.y); for (const e of tops) e.draw();     // затем башни и ворота: они закрывают стыки
-  // руины пробитых сегментов
-  ctx.fillStyle = 'rgba(120,115,105,0.8)';
-  for (const e of econs) for (const w of e.walls || []) w.segs.forEach((g, i) => {
-    if (g.hp > 0) return;
-    const q = wseg(w, i), [x0, y0] = S(q[0], q[1]), [x1, y1] = S(q[2], q[3]);
-    for (let k = 0; k < 4; k++) { const u = (k + 0.5) / 4; ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + (k % 2 ? 1 : -1) * sc, 1.2 * sc + 0.5, 0, 6.2832); ctx.fill(); }
-  });
 }
-const WALL = { tower: 90 };
+const WALL_TOWER = 90;
 
 // предпросмотр стены: линия, цена по длине и состояние (зелёная — можно, красная — нельзя)
 export function drawWallPreview(ctx, cam, dpr, a, b, plan, label) {
