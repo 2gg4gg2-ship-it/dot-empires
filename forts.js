@@ -11,7 +11,7 @@ const GATE_CLEAR = 34;                                  // ворота не б�
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 36, clear: 16, water: 18, hp: 1200, armor: 25 };
-export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 480, autoLen: 420, autoMax: 2, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 520, autoLen: 420, autoMax: 2, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
 // 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
 export const FORT_LV = [null,
   { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 90, iron: 60, gold: 75 } },

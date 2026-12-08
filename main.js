@@ -4,7 +4,7 @@
 import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js';
 import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js';
 import {
-  createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, armyCap,
+  createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP,
 } from './economy.js';
@@ -319,7 +319,7 @@ function renderTools() {
       return c;
     });
     const wc = el('button', 'tc' + (wallMode ? ' sel' : ''), `${svg('wall')}<span>Стена</span><span class="price">${chips({ wood: WALL.rate.wood, iron: WALL.rate.iron, gold: WALL.rate.gold })}</span>`);
-    wc.onclick = () => { wallMode = !wallMode; wallA = null; placeKind = null; fortB = fortInfo = null; selW = null; renderTools(); renderCard(); toast(wallMode ? 'Стена: тапни первую башню, затем вторую (до 480 px)' : 'Режим стены выключен'); };
+    wc.onclick = () => { wallMode = !wallMode; wallA = null; placeKind = null; fortB = fortInfo = null; selW = null; renderTools(); renderCard(); toast(wallMode ? 'Стена: тапни первую башню, затем вторую (до 520 px)' : 'Режим стены выключен'); };
     cards.push(wc);
     tools.appendChild(block(placeKind === 'fort' ? 'Крепость · вторая соединится стеной сама' : placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
     if (selW) {                                                                 // выбранная стена: ворота бесплатно в середине
@@ -567,6 +567,11 @@ function onTap(sx, sy) {
     else toast(`${TYPES[foe.type].name} · ${st.countries[foe.owner].name} · ${count(foe)} точек`);
     return;
   }
+  if (wallMode || placeKind === 'fort') {                       // режим стройки: карточка прокачки закрыта, тап — магнит
+    selB = null; selW = null; renderCard();
+    buildTap(sx, sy, wx, wy);
+    return;
+  }
   if (!placeKind) {
     const b = buildingAtScreen(econs, cam, sx, sy), c = castleAtScreen(sx, sy);
     if (b && (!c || b.score < c.score)) {
@@ -582,8 +587,6 @@ function onTap(sx, sy) {
     const wl = wallAtScreen(sx, sy);
     if (wl) { selW = wl; wallTap = { x: wx, y: wy }; selB = null; tab = 'build'; renderBar(); renderTools(); renderCard(true); return; }
   }
-  if (wallMode) { wallModeTap(sx, sy); return; }
-  if (placeKind === 'fort') { fortTap(wx, wy); return; }
   if (placeKind) {
     const r = (placeKind === 'fort' ? placeFort : placeBuilding)(map, st, econs, W, 0, placeKind, wx, wy);
     if (!r.ok) { toast(r.reason, true); return; }
@@ -640,11 +643,82 @@ function fortTap(wx, wy) {
   toast(`Крепость и стена ${Math.round(r.len)} px построены`);
 }
 
+// ---------- магнит: своя башня или город в радиусе 45 px от тапа ----------
+const MAGNET_PX = 45, LINK_MAX = 520;
+let startFlash = 0;
+function ownNodes() {
+  const out = [];
+  for (const b of econs[0] ? econs[0].buildings : []) if (b.kind === 'fort' || b.kind === 'city') out.push({ x: b.x, y: b.y });
+  if (st && st.countries[0]) out.push({ x: st.countries[0].x, y: st.countries[0].y });
+  return out;
+}
+function magnetAt(sx, sy) {
+  let best = null, bd = MAGNET_PX;
+  for (const n of ownNodes()) {
+    const px = (n.x - cam.x) * cam.scale + cam.viewW / 2, py = (n.y - cam.y) * cam.scale + cam.viewH / 2;
+    const d = Math.hypot(px - sx, py - sy);
+    if (d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
+// соединяет a и b стеной; если стена уже есть — тихо ок; возвращает true, если можно продолжать от b
+function linkNodes(a, b) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  if (d > LINK_MAX) { toast(`Слишком далеко: до ${LINK_MAX} px`, true); return false; }
+  const p = wallPlan(map, econs, 0, a, b);
+  if (p.reason === 'Стена здесь уже есть') return true;
+  if (!p.ok) { toast(p.reason, true); return false; }
+  if (!canPay(econs[0], p.cost)) { toast('Не хватает на стену: ' + lacking(econs[0], p.cost).replace('не хватает: ', ''), true); return false; }
+  const r = manualWall(map, econs, W, 0, a, b);
+  if (!r.ok) { toast(r.reason, true); return false; }
+  resKey = ''; saveGame();
+  toast(`Стена ${Math.round(p.len)} px: ${costText(p.cost)}`);
+  return true;
+}
+// тап в режимах стройки: магнит к своей башне; свободное место — в режиме «Крепость» новая башня + стена к старту
+function buildTap(sx, sy, wx, wy) {
+  const near = magnetAt(sx, sy);
+  if (wallMode) {
+    if (!near) { toast('Тапни по своей башне или городу', true); return; }
+    if (!wallA) { wallA = near; startFlash = performance.now(); toast('Старт выбран: тапни следующую башню'); return; }
+    if (near.x === wallA.x && near.y === wallA.y) { toast('Выбери другую башню', true); return; }
+    if (linkNodes(wallA, near)) wallA = near;
+    renderTools();
+    return;
+  }
+  // режим «Крепость (Форт)»
+  if (near) {
+    if (!wallA) { wallA = near; startFlash = performance.now(); return; }
+    if (near.x === wallA.x && near.y === wallA.y) return;
+    if (linkNodes(wallA, near)) wallA = near;
+    return;
+  }
+  const fcost = buildCost(econs[0], 'fort');
+  let total = fcost;
+  let wp = null;
+  if (wallA) {
+    wp = wallPlan(map, econs, 0, wallA, { x: wx, y: wy });
+    if (wp.reason !== 'Стена здесь уже есть' && !wp.ok) { toast(wp.reason, true); return; }
+    if (wp.ok) total = { wood: fcost.wood + wp.cost.wood, iron: fcost.iron + wp.cost.iron, gold: fcost.gold + wp.cost.gold };
+  }
+  if (!canPay(econs[0], total)) { toast('Не хватает: ' + lacking(econs[0], total).replace('не хватает: ', ''), true); return; }
+  const r = placeFort(map, st, econs, W, 0, 'fort', wx, wy);
+  if (!r.ok) { toast(r.reason, true); return; }
+  flash = { x: wx, y: wy, t: performance.now() / 1000 };
+  if (wallA && wp && wp.ok) {
+    const w = manualWall(map, econs, W, 0, wallA, r.b);
+    if (!w.ok) toast(w.reason, true);
+  }
+  wallA = { x: r.b.x, y: r.b.y }; startFlash = performance.now();
+  resKey = ''; renderTools(); saveGame();
+  toast('Крепость построена' + (wp && wp.ok ? ' и соединена стеной' : ''));
+}
+
 // режим «Стена»: первый тап — первая своя башня/город, второй — вторая; стена строится сразу, цена в подсказке
 function wallModeTap(sx, sy) {
   const node = wallNodeAt(sx, sy);
   if (!node) { toast('Выбери свою крепость или город', true); return; }
-  if (!wallA) { wallA = node; renderTools(); toast('Теперь тапни вторую свою башню или город (до 480 px)'); return; }
+  if (!wallA) { wallA = node; renderTools(); toast('Теперь тапни вторую свою башню или город (до 520 px)'); return; }
   if (Math.hypot(node.x - wallA.x, node.y - wallA.y) < 1) { toast('Выбери другую башню', true); return; }
   const p = wallPlan(map, econs, 0, wallA, node);
   if (!p.ok) { toast(p.reason, true); return; }
@@ -786,6 +860,13 @@ function frameBody(now) {
     drawCities(fxc, cam, dpr, st, econs, t);
     if (foundMode) drawFoundZone();
     drawBuildings(fxc, cam, dpr, econs, selB && selB.kind !== 'castle' ? selB : null, t, flash);
+    if (wallA && (wallMode || placeKind === 'fort')) {                     // золотое кольцо: от какой башни пойдёт следующая стена
+      const gx = (wallA.x - cam.x) * cam.scale + cam.viewW / 2, gy = (wallA.y - cam.y) * cam.scale + cam.viewH / 2;
+      fxc.save(); fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fxc.shadowColor = '#ffd45a'; fxc.shadowBlur = 16; fxc.strokeStyle = '#ffd45a'; fxc.lineWidth = 3;
+      fxc.beginPath(); fxc.arc(gx, gy, 24 + Math.sin(t * 4) * 2, 0, Math.PI * 2); fxc.stroke();
+      fxc.restore();
+    }
     drawSquads(fxc, cam, dpr, W, sel, sprites, t);
     drawFortFx(fxc, cam, dpr, W.shots, selB && selB.kind === 'fort' ? selB : null, selB && selB.kind === 'fort' ? fortLv(selB).range : FORT.range);
     if (placeKind === 'fort' && fortB && fortInfo && fortInfo.anchor) drawWallPreview(fxc, cam, dpr, fortInfo.anchor, fortB, fortInfo.wall, fortInfo.ok ? costText(fortInfo.wall.cost) + ' · тап ещё раз' : fortInfo.reason);
