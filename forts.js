@@ -6,7 +6,7 @@ import { MOUNT_H } from './mountains.js';
 import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
 import { drawBranch, TREE_GAP } from './roads.js';
 import { ROAD_W } from './scale.js';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=24';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=25';
 const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 

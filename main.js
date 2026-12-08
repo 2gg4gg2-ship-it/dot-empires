@@ -13,8 +13,8 @@ import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './wo
 import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=24';
-import { attachForts, placeFort, wallPlan, buildWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=24';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=25';
+import { attachForts, placeFort, wallPlan, buildWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=25';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -271,7 +271,7 @@ const chips = (cost, econ) => Object.entries(cost).map(([r, v]) => `<span class=
 const me = () => econs[0];
 
 // ---------- нижняя панель: СТРОЙКА / АРМИЯ / МЕНЮ ----------
-const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['city', 'Основать город'], ['menu', 'Меню']];
+const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['city', 'Город'], ['menu', 'Меню']];
 function renderBar() {
   $('bar').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k || (k === 'city' && foundMode) ? 'on' : ''}">${svg(k)}<span>${n}</span></button>`).join('');
   $('bar').querySelectorAll('button').forEach(b => { b.onclick = () => onTab(b.dataset.tab); });

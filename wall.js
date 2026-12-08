@@ -39,8 +39,14 @@ var CONFIG = {
   smallTower: { radius: 0.25, out: 0.15, roofR: 0.14 },
 
   // стена: ширина 0.36 U, кладка в краях — ряд блоков 0.12 U, настил между ними
-  wall: { widths: { 1: 0.28, 2: 0.32, 3: 0.36 }, stoneShare: 0.4, width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.12, merlonH: 0.1, merlonGap: 0.12 },
+  wall: { widths: { 1: 0.361, 2: 0.417, 3: 0.444, 4: 0.5 }, stoneShare: 0.4, width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.12, merlonH: 0.1, merlonGap: 0.12 },
 
+  pal: {                                                         // палитры стен по уровням
+    1: { logA: '#7c4d25', logLit: '#a36a38', logLine: '#241509', plank: '#694220', hoop: '#2b2d30' },
+    2: { stone: '#8c867c', seam: '#3d3a35', moss: '#556e32', plank: '#8c643e', rail: '#5e3b1a' },
+    3: { stone: '#99938a', seam: '#3d3a35', merlon: '#b0aaa0', walk: '#6e5a40' },
+    4: { stone: '#6e6a63', seam: '#2f2d29', merlon: '#8a857c', walk: '#5a4e3c', gold: '#c9a24a', iron: '#3a3f45', spike: '#b4b8bd' }
+  },
   moss: { alpha: 0.7, alpha2: 0.4, minR: 0.05, maxR: 0.15, count: 26, endShare: 0.5, endRange: 0.15 },
   decor: { enabled: true, tufts: 70, bushes: 9, stones: 16 },
   flag: { period: 2, amp: 3, len: 0.3 },
@@ -48,7 +54,7 @@ var CONFIG = {
   build: { time: 1.5, poles: 8 },
   upgrade: { dust: 8, dustTime: 0.5, fade: 0.3, rMin: 6, rMax: 14 },
   badge: { r: 9, border: '#c9a24a', bg: '#2b1d12', text: '#f0e6c8' },
-  gameLevel: [0, 1, 2, 3, 3, 3],                  // уровни игры 1–5 → вид стены 1–3
+  gameLevel: [0, 1, 2, 3, 4, 4],                  // уровни игры 1–5 → вид стены 1–3
   // Сравнение размеров (ед. мира): здание 51, замок 90, крона дерева 60–100; башня 1 U = 48, форт 1.2 U = 58, малая башня 0.5 U = 24.
 
   // стоимости по уровням (ресурсы игры); баланс меняется здесь
@@ -72,7 +78,7 @@ function geom(x1, y1, x2, y2, scale, level) {
   var C = CONFIG, U = C.U * scale, lv = level || 3, dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
   return {
     x1: x1, y1: y1, x2: x2, y2: y2, U: U, L: L, ang: Math.atan2(dy, dx),
-    lv: lv, W: (C.wall.widths[lv] || C.wall.width) * U, edge: lv === 3 ? C.wall.rowH * U : lv === 2 ? C.wall.widths[2] * U * C.wall.stoneShare / 2 : 0,
+    lv: lv, W: (C.wall.widths[lv] || C.wall.width) * U, edge: (C.wall.widths[lv] || C.wall.width) * U * (lv === 1 ? 0.3 : lv === 2 ? 0.28 : 0.3),
     nofort: false,
     fortSide: C.fort.side * U, chamfer: C.fort.chamfer * U,
     smR: C.smallTower.radius * U, smOut: C.smallTower.out * U
@@ -130,7 +136,7 @@ function drawGroundDecor(ctx, g, seed) {
 // Слой 1: мох вдоль краёв основания, больше у башен
 function drawMoss(ctx, g, seed, hp) {
   if (g.lv === 1) return;
-  var M = CONFIG.moss, C = CONFIG.colors, r = rng(seed + 23), cnt = g.lv === 2 ? Math.round(M.count / 2) : M.count;
+  var M = CONFIG.moss, C = CONFIG.colors, r = rng(seed + 23), cnt = g.lv === 2 ? Math.round(M.count / 2) : g.lv === 4 ? Math.round(M.count * 1.6) : M.count;
   ctx.save(); ctx.globalAlpha = g.lv === 2 ? M.alpha2 : M.alpha;
   for (var i = 0; i < cnt; i++) {
     var t = r() < M.endShare ? (r() < 0.5 ? r() * M.endRange : 1 - r() * M.endRange) : r();
@@ -172,84 +178,97 @@ function drawShadow(ctx, g) {
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = sh.alpha; ctx.drawImage(shadowCanvas, 0, 0); ctx.restore();
 }
 
-// Ряд брёвен (вид сверху: круги) вдоль стены; разброс размера и оттенка ±5%
+// Ряд торцов брёвен (вид сверху: круги): блик, тёмный контур, разброс размера и оттенка
 function drawLogs(c, g, yc, d, seed) {
-  var C = CONFIG.colors, r = rng(seed + yc * 3 + 7), cols = [C.log, C.logLit, C.logDark];
+  var P = CONFIG.pal[1], r = rng(seed + Math.round(yc * 3) + 7);
   for (var x = d / 2; x < g.L; x += d) {
     var rad = d / 2 * (0.95 + r() * 0.1);
-    c.beginPath(); c.arc(x, yc, rad, 0, TAU); c.fillStyle = cols[r() < 0.7 ? 0 : 1 + (r() < 0.5 ? 0 : 1)]; c.globalAlpha = 0.95 + r() * 0.05; c.fill(); c.globalAlpha = 1;
-    c.lineWidth = 1; c.strokeStyle = C.logGap; c.stroke();
-    if (r() < 0.25) { c.beginPath(); c.moveTo(x - rad * 0.4, yc - rad * 0.3); c.lineTo(x + rad * 0.2, yc - rad * 0.5); c.strokeStyle = C.logLit; c.stroke(); }   // светлая царапина
+    c.beginPath(); c.arc(x, yc, rad, 0, TAU); c.fillStyle = P.logA; c.fill();
+    c.beginPath(); c.arc(x - rad * 0.25, yc - rad * 0.25, rad * 0.5, 0, TAU); c.fillStyle = P.logLit; c.globalAlpha = 0.7; c.fill(); c.globalAlpha = 1;
+    c.beginPath(); c.arc(x, yc, rad, 0, TAU); c.lineWidth = 0.9; c.strokeStyle = P.logLine; c.stroke();
   }
 }
-// Кладка блоками 0.25 × 0.12 U с чередованием, полоса y0..y1
-function drawStonework(c, g, y0, y1, fill, odd) {
-  var C = CONFIG.colors, bw = CONFIG.wall.blockW * g.U;
+// Кладка блоками 0.25 × 0.12 U с чередованием в полосе y0..y1: шов, лёгкий разброс оттенка, свет сверху
+function drawStonework(c, g, y0, y1, fill, odd, seam) {
+  var bw = CONFIG.wall.blockW * g.U, r = rng(Math.round(y0 * 7 + 3)), x, k = 0;
   c.fillStyle = fill; c.fillRect(0, y0, g.L, y1 - y0);
-  c.strokeStyle = C.seam; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(0, odd ? y0 : y1); c.lineTo(g.L, odd ? y0 : y1); c.stroke();
-  for (var x = (odd ? bw / 2 : 0); x < g.L; x += bw) { c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y1); c.stroke(); }
+  for (x = (odd ? bw / 2 : 0); x < g.L; x += bw, k++) { c.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.07)'; c.fillRect(x, y0, bw, y1 - y0); }
+  c.strokeStyle = seam || CONFIG.colors.seam; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(0, (y0 + y1) / 2); c.lineTo(g.L, (y0 + y1) / 2); c.stroke();
+  for (x = (odd ? bw / 2 : 0); x < g.L; x += bw) { c.beginPath(); c.moveTo(x, y0); c.lineTo(x, (y0 + y1) / 2); c.stroke(); }
+  for (x = (odd ? 0 : bw / 2); x < g.L; x += bw) { c.beginPath(); c.moveTo(x, (y0 + y1) / 2); c.lineTo(x, y1); c.stroke(); }
+  c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(0, y0, g.L, 1);
 }
 function drawWallBody(ctx, g, seed) {
-  var C = CONFIG.colors, W = g.W, E = g.edge, d = 0.08 * g.U;
+  var C = CONFIG.colors, W = g.W, E = g.edge, d = 0.08 * g.U, P = CONFIG.pal[g.lv], x, y, r = rng(seed + 9);
   local(ctx, g, function (c) {
-    c.fillStyle = g.lv === 1 ? '#5e3b1a' : CONFIG.colors.baseStone; c.fillRect(0, -W / 2, g.L, W);      // непрозрачная подложка: трава карты не просвечивает
-    if (g.lv === 1) {                                         // частокол: ряды брёвен + две перекладины на 30% и 70% ширины
-      c.fillStyle = C.logGap; c.fillRect(0, -W / 2, g.L, W);
-      for (var y = -W / 2 + d / 2; y < W / 2; y += d) drawLogs(c, g, y, d, seed);
-      c.strokeStyle = C.logDark; c.lineWidth = 2;
-      [0.3, 0.7].forEach(function (k) { c.beginPath(); c.moveTo(0, -W / 2 + W * k); c.lineTo(g.L, -W / 2 + W * k); c.stroke(); });
+    c.fillStyle = g.lv === 1 ? '#5e3b1a' : C.baseStone; c.fillRect(0, -W / 2, g.L, W);      // непрозрачная подложка: трава карты не просвечивает
+    if (g.lv === 1) {                                         // частокол: торцы брёвен по краям, дощатый настил в центре, два железных обруча
+      c.fillStyle = P.plank; c.fillRect(0, -W / 2 + E, g.L, W - 2 * E);
+      c.strokeStyle = 'rgba(38,24,12,0.75)'; c.lineWidth = 1;
+      for (x = d * 1.3; x < g.L; x += d * 1.3) { c.beginPath(); c.moveTo(x, -W / 2 + E); c.lineTo(x, W / 2 - E); c.stroke(); }
+      c.fillStyle = '#b8bcc2'; for (x = d * 0.65; x < g.L; x += d * 2.6) { c.fillRect(x, -W / 2 + E + 1, 1, 1); c.fillRect(x, W / 2 - E - 2, 1, 1); }   // гвозди
+      for (y = -W / 2 + d / 2; y < -W / 2 + E; y += d) drawLogs(c, g, y, d, seed);
+      for (y = W / 2 - d / 2; y > W / 2 - E; y -= d) drawLogs(c, g, y, d, seed + 5);
+      c.strokeStyle = P.hoop; c.lineWidth = 1.6;
+      [-1, 1].forEach(function (sg) { c.beginPath(); c.moveTo(0, sg * (W / 2 - E * 0.5)); c.lineTo(g.L, sg * (W / 2 - E * 0.5)); c.stroke(); });
       return;
     }
-    if (g.lv === 2) {                                         // камень по краям (40% ширины), в центре дерево
-      c.fillStyle = C.plankB; c.fillRect(0, -W / 2, g.L, W);
-      drawStonework(c, g, -W / 2, -W / 2 + E, C.stone2, 0); drawStonework(c, g, W / 2 - E, W / 2, C.stone2, 1);
-      drawLogs(c, g, -W / 2 + E + d / 2, d, seed); drawLogs(c, g, W / 2 - E - d / 2, d, seed + 1);
+    if (g.lv === 2) {                                         // бутовый камень по бортам, светлый деревянный настил
+      c.fillStyle = P.plank; c.fillRect(0, -W / 2, g.L, W);
+      drawStonework(c, g, -W / 2, -W / 2 + E, P.stone, 0, P.seam); drawStonework(c, g, W / 2 - E, W / 2, P.stone, 1, P.seam);
+      c.strokeStyle = 'rgba(60,38,16,0.55)'; c.lineWidth = 1;
+      for (x = d * 1.4; x < g.L; x += d * 1.4) { c.beginPath(); c.moveTo(x, -W / 2 + E); c.lineTo(x, W / 2 - E); c.stroke(); }
+      c.fillStyle = P.moss; for (var m = 0; m < g.L / 24; m++) { c.globalAlpha = 0.8; c.beginPath(); c.arc(r() * g.L, (r() < 0.5 ? W / 2 - 1 : -W / 2 + 1), 1.2 + r() * 1.4, 0, TAU); c.fill(); } c.globalAlpha = 1;
       return;
     }
-    c.fillStyle = C.stoneMid; c.fillRect(0, -W / 2, g.L, W);
-    c.globalAlpha = 0.5; c.fillStyle = C.stoneLit; c.fillRect(0, -W / 2, g.L, g.U * 0.03); c.globalAlpha = 1;
-    c.fillStyle = C.stoneDark; c.fillRect(0, W / 2 - g.U * 0.04, g.L, g.U * 0.04);
-    drawStonework(c, g, -W / 2, -W / 2 + E, C.stoneMid, 0); drawStonework(c, g, W / 2 - E, W / 2, C.stoneMid, 1);
+    // уровни 3–4: шахматная кладка бортов + дорожка дозорных
+    drawStonework(c, g, -W / 2, -W / 2 + E / 2, P.stone, 0, P.seam); drawStonework(c, g, -W / 2 + E / 2, -W / 2 + E, P.stone, 1, P.seam);
+    drawStonework(c, g, W / 2 - E, W / 2 - E / 2, P.stone, 1, P.seam); drawStonework(c, g, W / 2 - E / 2, W / 2, P.stone, 0, P.seam);
+    c.fillStyle = P.walk; c.fillRect(0, -W / 2 + E, g.L, W - 2 * E);
+    c.strokeStyle = 'rgba(25,18,10,0.5)'; c.lineWidth = 1;
+    for (x = d * 1.5; x < g.L; x += d * 1.5) { c.beginPath(); c.moveTo(x, -W / 2 + E); c.lineTo(x, W / 2 - E); c.stroke(); }
+    c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(0, W / 2 - E - 1.4, g.L, 1.4);
+    if (g.lv === 4) {                                         // гранит: контрфорсы каждые 30 px, золотые и железные стяжки
+      for (x = 15; x < g.L; x += 30) { c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, W / 2, 5, 3.2); c.lineWidth = 1; c.strokeStyle = C.outline; c.strokeRect(x - 2.5, W / 2, 5, 3.2); c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); c.strokeRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); }
+      for (x = 30, y = 0; x < g.L; x += 30, y++) { c.fillStyle = y % 2 ? P.gold : P.iron; c.fillRect(x - 1, -W / 2, 2, W); }
+    }
   });
 }
 
-// Слой 4: деревянный настил между краями — доски через одну, поперечные швы каждые 0.1 U (уровень 1: настил из брёвен, не рисуется отдельно)
-function drawWalkway(ctx, g) {
-  if (g.lv === 1) return;
-  var C = CONFIG.colors, E = g.edge + (g.lv === 2 ? 0.08 * g.U : 0), y0 = -g.W / 2 + E, h = g.W - 2 * E, n = g.lv === 2 ? 2 : 3, bh = h / n;
-  local(ctx, g, function (c) {
-    for (var i = 0; i < n; i++) { c.fillStyle = i % 2 ? C.plankB : C.plankA; c.fillRect(0, y0 + i * bh, g.L, bh); }
-    c.strokeStyle = C.plankSeam; c.globalAlpha = 0.7; c.lineWidth = 1;
-    var step = CONFIG.wall.plankW * g.U;
-    for (var x = step; x < g.L; x += step) { c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y0 + h); c.stroke(); }
-    c.globalAlpha = 1;
-  });
-}
+// Слой 4: настил рисуется в drawWallBody (у каждого уровня свой); функция оставлена для структуры слоёв
+function drawWalkway(ctx, g) { return; }
 
 // Слой 5: зубцы по обеим кромкам; при hp < 0.25 часть зубцов обрушена (детерминированно)
 function drawBattlements(ctx, g, seed, hp) {
+  var C = CONFIG.colors, P = CONFIG.pal[g.lv], d1 = 0.08 * g.U, r = rng(seed + 37);
   if (g.lv === 1) {                                       // заострённые брёвна по кромке
-    var C1 = CONFIG.colors, d1 = 0.08 * g.U;
-    local(ctx, g, function (c) { [-1, 1].forEach(function (sg) { for (var x = d1; x < g.L; x += d1 * 2) { c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.5, 0, TAU); c.fillStyle = C1.logLit; c.fill(); c.strokeStyle = C1.logGap; c.lineWidth = 1; c.stroke(); c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.18, 0, TAU); c.fillStyle = C1.log; c.fill(); } }); });
+    local(ctx, g, function (c) { [-1, 1].forEach(function (sg) { for (var x = d1; x < g.L; x += d1 * 2) { c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.5, 0, TAU); c.fillStyle = P.logLit; c.fill(); c.strokeStyle = P.logLine; c.lineWidth = 1; c.stroke(); c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.18, 0, TAU); c.fillStyle = P.logA; c.fill(); } }); });
     return;
   }
-  if (g.lv === 2) {                                       // деревянные ограждения
-    var C2 = CONFIG.colors;
-    local(ctx, g, function (c) { [-1, 1].forEach(function (sg) { c.strokeStyle = C2.logDark; c.lineWidth = 2; c.beginPath(); c.moveTo(0, sg * g.W / 2); c.lineTo(g.L, sg * g.W / 2); c.stroke(); c.fillStyle = C2.log; for (var x = 0; x <= g.L; x += g.U * 0.25) c.fillRect(x - 1.5, sg * g.W / 2 - 1.5, 3, 3); }); });
+  if (g.lv === 2) {                                       // перила-бойницы: поручень, столбы, прорези
+    local(ctx, g, function (c) { [-1, 1].forEach(function (sg) {
+      c.strokeStyle = P.rail; c.lineWidth = 2; c.beginPath(); c.moveTo(0, sg * (g.W / 2 - g.edge)); c.lineTo(g.L, sg * (g.W / 2 - g.edge)); c.stroke();
+      for (var x = 0; x <= g.L; x += g.U * 0.25) { c.fillStyle = P.rail; c.fillRect(x - 1.5, sg * (g.W / 2 - g.edge) - 1.5, 3, 3); c.strokeStyle = C.outline; c.lineWidth = 0.8; c.strokeRect(x - 1.5, sg * (g.W / 2 - g.edge) - 1.5, 3, 3); }
+    }); });
     return;
   }
-  var C = CONFIG.colors, Wc = CONFIG.wall, mL = Wc.merlonLen * g.U, mH = Wc.merlonH * g.U, step = (Wc.merlonLen + Wc.merlonGap) * g.U;
-  var r = rng(seed + 37), broken = hp < CONFIG.damage.collapseBelow;
+  var Wc = CONFIG.wall, mL = Wc.merlonLen * g.U, mH = Wc.merlonH * g.U * (g.lv === 4 ? 1.2 : 1), step = (Wc.merlonLen + Wc.merlonGap) * g.U, broken = hp < CONFIG.damage.collapseBelow;
   local(ctx, g, function (c) {
-    [-g.W / 2, g.W / 2].forEach(function (edgeY) {
-      for (var x = 0, i = 0; x + mL <= g.L; x += step, i++) {
-        var skip = r() < CONFIG.damage.collapseFrac && broken;
-        if (skip) continue;
-        var y0 = edgeY - mH / 2;
-        c.fillStyle = C.stoneLit; c.fillRect(x, y0, mL, mH);
-        c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(x, y0 + mH * 0.5, mL, mH * 0.5);   // нижняя половина темнее
+    [-1, 1].forEach(function (sg) {
+      for (var x = 0; x + mL <= g.L; x += step) {
+        if (broken && r() < CONFIG.damage.collapseFrac) continue;
+        var y0 = sg * g.W / 2 - mH / 2 - sg * mH * 0.15;
+        c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(x + 1.6, y0 + 1.8 * (sg > 0 ? 1 : 1), mL, mH);            // падающая тень на настил (вправо-вниз)
+        c.fillStyle = P.merlon; c.fillRect(x, y0, mL, mH);
+        c.fillStyle = 'rgba(255,255,255,0.3)'; c.fillRect(x, y0, mL, 1.4); c.fillRect(x, y0, 1.4, mH);        // светлая фаска сверху-слева
+        c.fillStyle = 'rgba(0,0,0,0.2)'; c.fillRect(x + mL - 1.4, y0, 1.4, mH);
         c.lineWidth = 1; c.strokeStyle = C.outline; c.strokeRect(x, y0, mL, mH);
+        c.fillStyle = C.loophole; c.fillRect(x + mL + (step - mL) / 2 - 0.6, sg * g.W / 2 - 2, 1.2, 4);        // бойница между зубцами
+      }
+      if (g.lv === 4 && sg > 0) for (var q = 6; q < g.L; q += 9) {                                            // противопехотные колья наружу
+        c.beginPath(); c.moveTo(q - 1.6, g.W / 2 + 2); c.lineTo(q, g.W / 2 + 8); c.lineTo(q + 1.6, g.W / 2 + 2); c.closePath(); c.fillStyle = '#6a4a28'; c.fill(); c.lineWidth = 0.8; c.strokeStyle = C.outline; c.stroke();
+        c.beginPath(); c.moveTo(q - 0.9, g.W / 2 + 6); c.lineTo(q, g.W / 2 + 9); c.lineTo(q + 0.9, g.W / 2 + 6); c.closePath(); c.fillStyle = P.spike; c.fill();
       }
     });
   });
@@ -268,7 +287,7 @@ function drawSmallTower(ctx, g) {
     return;
   }
   ctx.beginPath(); ctx.arc(p[0] + 2, p[1] + 2, g.smR, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
-  ctx.beginPath(); ctx.arc(p[0], p[1], g.smR, 0, TAU); outlined(ctx, g.lv === 2 ? C.stone2 : C.stoneMid, 1.6);
+  ctx.beginPath(); ctx.arc(p[0], p[1], g.smR, 0, TAU); outlined(ctx, g.lv === 2 ? C.stone2 : g.lv === 4 ? CONFIG.pal[4].stone : C.stoneMid, 1.6);
   if (g.lv === 2) { ctx.beginPath(); ctx.arc(p[0], p[1], g.smR * 0.6, 0, TAU); outlined(ctx, C.plankA, 1.2); }
   else { ctx.beginPath(); ctx.arc(p[0], p[1], g.smR * 0.8, 0, TAU); ctx.strokeStyle = C.cornice; ctx.lineWidth = 2; ctx.stroke(); }
   ctx.beginPath(); ctx.arc(p[0], p[1], CONFIG.smallTower.roofR * g.U * (g.lv === 2 ? 0.8 : 1), 0, TAU); outlined(ctx, g.lv === 2 ? C.roof2 : C.roofMid, 1.2);
@@ -378,36 +397,69 @@ function drawHover(ctx, g) {
   });
 }
 
-// Укреплённые ворота: проём 28 px, два каменных пилона r = 11 с зубцами и факелами, две деревянные створки с железными полосами.
-// (x, y) — центр ворот на оси стены, ang — направление стены, k — масштаб (1 = мировые px игры), time — секунды.
-CONFIG.gate = { opening: 28, pylonR: 11, merlons: 8, door: '#5e3b1a', iron: '#3b3e42', depth: 13 };
-function drawGate(ctx, x, y, ang, k, time) {
-  var G = CONFIG.gate, C = CONFIG.colors, hw = G.opening / 2 * k, R = G.pylonR * k, dp = G.depth * k, i, s;
-  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+// Укреплённые ворота (барбакан): проём 32 px, два пилона r 12, надвратная перемычка 7 px, двустворчатые ворота с 4 полосами и герсой.
+// Ур. 1 — ворота из брёвен с двумя сторожевыми срубами. (x, y) — центр на оси стены, ang — направление стены, k — масштаб, time — секунды.
+CONFIG.gate = { opening: 32, pylonR: 12, merlons: 9, bridge: 7, depth: 16, wood: '#4a321c', woodSeam: '#26180c', iron: '#3a3f45', rivet: '#8c949e', stone: '#8c867c', arch: '#7a756d' };
+function brazier(ctx, bx, by, k, time, ph) {
+  var fl = 0.82 + 0.18 * Math.sin(time * 9 + ph) + 0.08 * Math.sin(time * 15 + ph * 2);
+  ctx.beginPath(); ctx.arc(bx, by, 5.5 * k * fl, 0, TAU); ctx.fillStyle = 'rgba(255,150,40,0.35)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(bx, by, 2.8 * k, 0, TAU); ctx.fillStyle = '#2b2d30'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = CONFIG.colors.outline; ctx.stroke();
+  ctx.beginPath(); ctx.arc(bx, by, 1.9 * k * fl, 0, TAU); ctx.fillStyle = '#ffae34'; ctx.fill();
+  ctx.beginPath(); ctx.arc(bx - 0.3 * k, by - 0.4 * k, 0.9 * k * fl, 0, TAU); ctx.fillStyle = '#fff0b0'; ctx.fill();
+}
+function drawGate(ctx, x, y, ang, k, time, level) {
+  var G = CONFIG.gate, C = CONFIG.colors, hw = G.opening / 2 * k, R = G.pylonR * k, dp = G.depth * k, i, s, O = C.outline, wood = level === 1;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); time = time || 0;
   ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-hw - R * 2 + 3, -dp / 2 + 3, hw * 2 + R * 4, dp);
-  ctx.fillStyle = C.baseStone; ctx.fillRect(-hw - R, -dp / 2, hw * 2 + R * 2, dp);
+  ctx.fillStyle = wood ? '#5e3b1a' : C.baseStone; ctx.fillRect(-hw - R, -dp / 2, hw * 2 + R * 2, dp);
+  // створки
   for (s = -1; s <= 1; s += 2) {
-    var x0 = s < 0 ? -hw : 0;
-    ctx.fillStyle = G.door; ctx.fillRect(x0, -dp / 2, hw, dp);
-    ctx.fillStyle = G.iron; ctx.fillRect(x0, -dp / 2 + dp * 0.18, hw, dp * 0.14); ctx.fillRect(x0, dp / 2 - dp * 0.32, hw, dp * 0.14);
-    ctx.lineWidth = 1.2; ctx.strokeStyle = C.outline; ctx.strokeRect(x0, -dp / 2, hw, dp);
-    ctx.fillStyle = C.outline; ctx.beginPath(); ctx.arc(s * hw * 0.18, 0, 1.4 * k, 0, TAU); ctx.fill();
+    var x0 = s < 0 ? -hw : 0, i2;
+    ctx.fillStyle = wood ? '#6e4522' : G.wood; ctx.fillRect(x0, -dp / 2, hw, dp);
+    ctx.strokeStyle = wood ? '#241509' : G.woodSeam; ctx.lineWidth = 0.9;
+    if (wood) { for (i2 = 1; i2 < 5; i2++) { var yy = -dp / 2 + dp * i2 / 5; ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x0 + hw, yy); ctx.stroke(); } }   // толстые тёсаные брёвна
+    else for (i2 = 1; i2 < 6; i2++) { var xx = x0 + hw * i2 / 6; ctx.beginPath(); ctx.moveTo(xx, -dp / 2); ctx.lineTo(xx, dp / 2); ctx.stroke(); }                 // вертикальные доски
+    for (i2 = 0; i2 < 4; i2++) {                                                                                                                              // 4 кованые полосы
+      var by = -dp / 2 + dp * (0.1 + i2 * 0.25), bh = dp * 0.1;
+      ctx.fillStyle = G.iron; ctx.fillRect(x0, by, hw, bh);
+      ctx.fillStyle = G.rivet; ctx.fillRect(x0 + hw * 0.18, by + bh * 0.35, 0.9 * k, 0.9 * k); ctx.fillRect(x0 + hw * 0.55, by + bh * 0.35, 0.9 * k, 0.9 * k); ctx.fillRect(x0 + hw * 0.88, by + bh * 0.35, 0.9 * k, 0.9 * k);
+    }
+    if (wood) { ctx.fillStyle = G.iron; ctx.fillRect(s < 0 ? -hw : hw - 3 * k, -dp / 2, 3 * k, dp); }                                                        // петли
+    ctx.lineWidth = 1.2; ctx.strokeStyle = O; ctx.strokeRect(x0, -dp / 2, hw, dp);
   }
-  ctx.beginPath(); ctx.moveTo(0, -dp / 2); ctx.lineTo(0, dp / 2); ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -dp / 2); ctx.lineTo(0, dp / 2); ctx.lineWidth = 1.8; ctx.strokeStyle = O; ctx.stroke();                                   // центральная щель
+  ctx.fillStyle = G.iron; for (i = -hw + 2 * k; i < hw; i += 3.4 * k) ctx.fillRect(i, dp / 2 - 1, 1.6 * k, 3.2 * k);                                       // зубья герсы снизу
+  if (!wood) {                                                                                                                                             // надвратная перемычка с зубцами
+    var bh2 = G.bridge * k, byy = -dp / 2 - 1 * k;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(-hw + 1.5, byy + 1.8, hw * 2, bh2);
+    ctx.fillStyle = G.arch; ctx.fillRect(-hw - 1, byy, hw * 2 + 2, bh2); ctx.lineWidth = 1.2; ctx.strokeStyle = O; ctx.strokeRect(-hw - 1, byy, hw * 2 + 2, bh2);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(-hw - 1, byy, hw * 2 + 2, 1.2);
+    for (i = -hw + 1.5 * k; i < hw - 2 * k; i += 4.4 * k) { ctx.fillStyle = '#9a948a'; ctx.fillRect(i, byy - 1.8 * k, 2.6 * k, 2.2 * k); ctx.lineWidth = 0.8; ctx.strokeRect(i, byy - 1.8 * k, 2.6 * k, 2.2 * k); }
+  }
+  // пилоны / сторожевые срубы
   for (s = -1; s <= 1; s += 2) {
     var px = s * (hw + R);
-    ctx.beginPath(); ctx.arc(px + 1.5, 1.5, R, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(px, 0, R, 0, TAU); outlined(ctx, C.stoneMid, 1.6);
-    ctx.beginPath(); ctx.arc(px, 0, R * 0.62, 0, TAU); outlined(ctx, C.stoneLit, 1);
-    for (i = 0; i < G.merlons; i++) {
-      var a = i / G.merlons * TAU; ctx.save(); ctx.translate(px + Math.cos(a) * R, Math.sin(a) * R); ctx.rotate(a);
-      ctx.fillStyle = C.stoneLit; ctx.fillRect(-1.6 * k, -1.8 * k, 3.2 * k, 3.6 * k); ctx.lineWidth = 1; ctx.strokeStyle = C.outline; ctx.strokeRect(-1.6 * k, -1.8 * k, 3.2 * k, 3.6 * k); ctx.restore();
+    if (wood) {                                                                   // деревянная сторожевая башенка с факелом
+      var q = R * 1.7;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(px - q / 2 + 2, -q / 2 + 2, q, q);
+      ctx.fillStyle = '#6e4522'; ctx.fillRect(px - q / 2, -q / 2, q, q); ctx.lineWidth = 1.4; ctx.strokeStyle = '#241509'; ctx.strokeRect(px - q / 2, -q / 2, q, q);
+      for (i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(px - q / 2, -q / 2 + q * i / 4); ctx.lineTo(px + q / 2, -q / 2 + q * i / 4); ctx.lineWidth = 0.8; ctx.stroke(); }
+      ctx.fillStyle = '#4a2e14'; ctx.fillRect(px - q * 0.32, -q * 0.32, q * 0.64, q * 0.64); ctx.fillStyle = '#5e3b1a'; ctx.fillRect(px - q * 0.32, -q * 0.32, q * 0.64, q * 0.2);
+      brazier(ctx, px, q / 2 + 1 * k, k * 0.8, time, s);
+      continue;
     }
-    var fl = 0.8 + 0.2 * Math.sin(time * 9 + s * 2) + 0.1 * Math.sin(time * 14);
-    ctx.fillStyle = C.door; ctx.fillRect(px - 0.8 * k, -2 * k, 1.6 * k, 4 * k);
-    ctx.beginPath(); ctx.arc(px, -2.6 * k, 3 * k * fl, 0, TAU); ctx.fillStyle = 'rgba(255,170,50,0.35)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(px, -2.6 * k, 1.7 * k * fl, 0, TAU); ctx.fillStyle = '#ffb347'; ctx.fill();
-    ctx.beginPath(); ctx.arc(px, -2.9 * k, 0.8 * k * fl, 0, TAU); ctx.fillStyle = '#fff0b0'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px + 2, 2, R, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fill();
+    var gr = ctx.createRadialGradient ? ctx.createRadialGradient(px - R * 0.35, -R * 0.35, 1, px, 0, R) : null;
+    ctx.beginPath(); ctx.arc(px, 0, R, 0, TAU);
+    if (gr && gr.addColorStop) { gr.addColorStop(0, '#a7a196'); gr.addColorStop(1, '#6f6a60'); outlined(ctx, gr, 1.6); } else outlined(ctx, G.stone, 1.6);
+    ctx.strokeStyle = '#3d3a35'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(px, 0, R * 0.82, 0, TAU); ctx.stroke();
+    for (i = 0; i < 16; i++) { var a2 = i / 16 * TAU; ctx.beginPath(); ctx.moveTo(px + Math.cos(a2) * R * 0.82, Math.sin(a2) * R * 0.82); ctx.lineTo(px + Math.cos(a2) * R, Math.sin(a2) * R); ctx.stroke(); }
+    for (i = 0; i < G.merlons; i++) {
+      var a = i / G.merlons * TAU; ctx.save(); ctx.translate(px + Math.cos(a) * R * 0.86, Math.sin(a) * R * 0.86); ctx.rotate(a);
+      ctx.fillStyle = '#a9a398'; ctx.fillRect(-1.7 * k, -2 * k, 3.4 * k, 4 * k); ctx.lineWidth = 1; ctx.strokeStyle = O; ctx.strokeRect(-1.7 * k, -2 * k, 3.4 * k, 4 * k); ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(px, 0, R * 0.46, 0, TAU); ctx.fillStyle = '#26231f'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = O; ctx.stroke();     // тёмный колодец крыши
+    brazier(ctx, px - R * 0.45, R * 0.95, k, time, s); brazier(ctx, px + R * 0.45, R * 0.95, k, time, s + 2);                                       // две жаровни на переднем крае
   }
   ctx.restore();
 }
@@ -445,7 +497,7 @@ function bodyLayers(ctx, g, seed, hp, bp) {
 // state: { hp 0..1, buildProgress 0..1, time (с), hover, seed, noForts (форты рисует игра), noDecor, prevLevel + fade 0..1 (плавная смена), dust (с с начала улучшения), badge (1/масштаб камеры) }
 function drawWall(ctx, x1, y1, x2, y2, level, scale, state) {
   state = state || {};
-  level = level === 1 || level === 2 ? level : 3;
+  level = level >= 1 && level <= 4 ? level : 3;
   var hp = clamp(state.hp == null ? 1 : state.hp, 0, 1);
   var bp = clamp(state.buildProgress == null ? 1 : state.buildProgress, 0, 1);
   var sc = scale == null ? 1 : scale;
