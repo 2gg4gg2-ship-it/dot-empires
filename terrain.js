@@ -168,9 +168,23 @@ export function makeTerrain(W, rand) {
     if (hh < 0.52 || hh >= LV.MOUNT) return 0;
     return smooth(0.52, 0.56, hh) * (1 - smooth(0.69, 0.72, hh)) * smooth(0.44, 0.62, moistAt(x, y));
   };
+  // Высота, расстояние до берега, влажность и плотность леса за ОДИН проход: индексы и веса высоты и берега общие
+  // (сетки h и sdf одинаковы), поэтому цвет земли и расстановка деревьев берут 4 величины вместо 7–8 отдельных выборок.
+  // Результаты совпадают с heightAt/dist/moistAt/forestAt до последнего бита. Объект o переиспользуется (без аллокаций).
+  const fieldsAt = (x, y, o) => {
+    const fx = clamp(x / step, 0, N - 1.001), fy = clamp(y / step, 0, N - 1.001);
+    const i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, q = j * N + i, u1 = 1 - u, v1 = 1 - v;
+    const hh = (h[q] * u1 + h[q + 1] * u) * v1 + (h[q + N] * u1 + h[q + N + 1] * u) * v;
+    o.h = hh;
+    o.d = (x < 0 || y < 0 || x > W || y > W) ? 200 : (sdf[q] * u1 + sdf[q + 1] * u) * v1 + (sdf[q + N] * u1 + sdf[q + N + 1] * u) * v;
+    const m = moistAt(x, y);
+    o.m = m;
+    o.f = (hh < 0.52 || hh >= LV.MOUNT) ? 0 : smooth(0.52, 0.56, hh) * (1 - smooth(0.69, 0.72, hh)) * smooth(0.44, 0.62, m);
+    return o;
+  };
   const buildable = (x, y) => { const hh = heightAt(x, y); return hh >= LV.PLAIN_MIN && hh < LV.PLAIN_MAX && dist(x, y) < -6; };
   return {
-    W, N, step, h, sdf, cs, ridge: { f: ridgeF, n: CN, step: W / (CN - 1) }, heightAt, moistAt, dist, forestAt, buildable,
+    W, N, step, h, sdf, cs, ridge: { f: ridgeF, n: CN, step: W / (CN - 1) }, heightAt, moistAt, dist, forestAt, fieldsAt, buildable,
     settleOk: (x, y) => buildable(x, y) && dist(x, y) <= -60,
     walkable: (x, y) => heightAt(x, y) < LV.MOUNT,
     treeOk: (x, y, r) => { const hh = heightAt(x, y); return hh >= LV.PLAIN_MIN && hh < LV.MOUNT && dist(x, y) < -(r + 6); },

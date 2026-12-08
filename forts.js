@@ -5,13 +5,14 @@ import { WORLD_W, WORLD_H } from './map.js';
 import { MOUNT_H } from './mountains.js';
 import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
 import { drawBranch, TREE_GAP } from './roads.js';
+import { M } from './proportions.js';
 import { ROAD_W } from './scale.js';
 export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=25';
 const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 36, clear: 16, water: 18, hp: 1200, armor: 25 };
-export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 520, autoLen: 420, autoMax: 2, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
 // 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
 export const FORT_LV = [null,
   { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 90, iron: 60, gold: 75 } },
@@ -138,10 +139,14 @@ export function roadAlong(map, a, b) {
   return false;
 }
 
+// столица и город — не башни: к ним стена не привязывается
+const isTown = n => !!n && (n.kind === 'capital' || n.kind === 'city' || n.kind === 'castle' || n.isCapital === true || n.isCity === true);
+
 // Можно ли соединить a и b ({x, y}) стеной: до 480 px, без моря и гор, хватает ресурсов
 export function wallPlan(map, econs, owner, a, b) {
   const len = dist(a.x, a.y, b.x, b.y), econ = econs[owner];
   const out = { ok: false, len, cost: wallCost(len), reason: '' };
+  if (isTown(a) || isTown(b)) { out.reason = 'Стена соединяет только башни: столицу и города не трогаем'; return out; }
   if (len < 40) { out.reason = 'Выбери другую крепость или город'; return out; }
   if (len > WALL.maxLen) { out.reason = `Слишком далеко: до ${WALL.maxLen} px (сейчас ${Math.round(len)})`; return out; }
   const nav = map.nav;
@@ -277,6 +282,15 @@ export function placeFortWall(map, st, econs, W, owner, x, y) {
   return { ok: true, b: r.b, wall: first, len: first ? first.len : 0, links: p.links.length };
 }
 // Каскад: удаляет все стены (вместе с сегментами и воротами), привязанные к башне fid владельца owner
+// Снос одной стены вместе с её воротами (ворота — часть стены: сегмент с gate)
+export function removeWall(econs, owner, wid) {
+  const e = econs[owner];
+  if (!e || !e.walls) return false;
+  const i = e.walls.findIndex(w => w.id === wid);
+  if (i < 0) return false;
+  e.walls.splice(i, 1);
+  return true;
+}
 export function removeFortCascade(econs, owner, fid) {
   const e = econs[owner];
   if (!e || !e.walls) return 0;
@@ -301,7 +315,7 @@ function stubRoad(map, w, gx, gy, E = null) {
     if (!map.nav.pass[map.nav.cellOf(ex, ey)]) continue;
     const pts = E ? [[gx, gy], E, [ex, ey]] : [[gx, gy], [ex, ey]];
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    const path = { pts, at: [gx, gy], w: ROAD_W * 0.62, bridges: [], bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+    const path = { pts, at: [gx, gy], w: M.ROAD_VILLAGE, bridges: [], bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
     map.terrain.paths.push(path);
     map.cutAlong(path.pts, TREE_GAP);
     map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));

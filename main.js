@@ -14,10 +14,11 @@ import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=27';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=27';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=27';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
+import { createFpsMeter } from './fps.js';
 import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js';
 import { createDipView } from './dipview.js';
 
@@ -57,6 +58,7 @@ let econs = [];            // экономика каждой страны: ин
 let botRand = Math.random;
 let overlay = null, overlayKey = '';
 let waterFx = null;
+const fpsMeter = createFpsMeter();          // счётчик FPS: кнопка в меню или клавиша F
 let screen = 'menu';       // menu | newgame | pick | play
 let tab = null;            // null | build | army — нижняя панель поверх карты
 let placeKind = null;      // выбранное для постройки здание
@@ -120,6 +122,8 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- меню и новый мир ----------
+$('btnFps').onclick = () => fpsMeter.toggle();
+addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && !e.target.matches('input, textarea')) fpsMeter.toggle(); });
 $('btnNew').onclick = () => { $('seed').value = randomSeed(); showScreen('newgame'); };
 $('btnContinue').onclick = () => {
   if (st) { showScreen(st.phase === 'pick' ? 'pick' : 'play'); return; }
@@ -397,11 +401,16 @@ function renderWallCard() {
     `<div class="ln st"><span>${svg('shield')}Броня</span><b>${s.armor}</b></div><div class="ln st"><span>${svg('sword')}Урон</span><b>—</b></div>` +
     `<div class="act"><div class="chips">${up ? chips(up) : ''}</div><div class="btns">` +
     `<button class="rp" ${rp.units > 0 ? '' : 'disabled'}>Починить</button>` +
+    `<button class="rm" style="color:#ffb4a8">Снести стену</button>` +
     `<button class="go" ${up && can ? '' : 'disabled'}>${up ? 'Улучшить до Ур. ' + (s.lv + 1) : 'Максимум'}</button></div></div>` +
     (up && !can ? `<div class="why">Не хватает ресурсов для улучшения</div>` : '') + (!gate ? `<div class="why" style="color:#c9c3ac">Ворота на дороге — кнопка в меню «Стройка»</div>` : '');
   box.classList.add('show'); cardKey = '';
   box.querySelector('.x').onclick = () => { selW = null; renderTools(); renderCard(); };
   box.querySelector('.go').onclick = () => { const r = upgradeWall(econ, w); if (!r.ok) { toast(cap1(r.reason), true); return; } toast('Стена: уровень ' + w.level); resKey = ''; renderWallCard(); saveGame(); };
+  box.querySelector('.rm').onclick = () => {                                     // снос: стена и её ворота уходят вместе
+    if (!removeWall(econs, 0, w.id)) { toast('Стена уже снесена', true); selW = null; renderTools(); renderCard(); return; }
+    toast('Стена снесена'); selW = null; wallTap = null; resKey = ''; renderTools(); renderCard(); saveGame();
+  };
   box.querySelector('.rp').onclick = () => { const r = repairWall(econ, w); if (!r.ok) { toast(cap1(r.reason), true); return; } toast(r.full ? 'Отремонтировано' : `Отремонтировано частично: +${Math.round(r.hp)} HP`); resKey = ''; renderWallCard(); saveGame(); };
 }
 let cardKey = '';
@@ -611,11 +620,9 @@ function onTap(sx, sy) {
 
 // ---------- стены: тап по первой крепости/городу, тап по второй (предпросмотр с ценой), повторный тап — подтверждение ----------
 function wallNodeAt(sx, sy) {
-  const b = buildingAtScreen(econs, cam, sx, sy), c = castleAtScreen(sx, sy);
-  const fb = b && b.b.owner === 0 && b.b.kind === 'fort' && b.b.hp > 0 ? { x: b.b.x, y: b.b.y, id: b.b.id, score: b.score } : null;
-  let cn = null;
-  if (c && c.owner === 0) { const p = c.kind === 'city' ? c.city : st.countries[0]; cn = { x: p.x, y: p.y, id: c.kind === 'city' ? p.id : 0, score: c.score }; }
-  return fb && (!cn || fb.score < cn.score) ? fb : cn;
+  // стена соединяет только свои башни (форты); столица и города не участвуют
+  const b = buildingAtScreen(econs, cam, sx, sy);
+  return b && b.b.owner === 0 && b.b.kind === 'fort' && b.b.hp > 0 ? { x: b.b.x, y: b.b.y, id: b.b.id, kind: 'fort' } : null;
 }
 const costText = c => `${num(c.wood)} дерева · ${num(c.iron)} железа · ${num(c.gold)} золота`;
 // Вторая крепость: первый тап — линия, расстояние и цена; второй тап в ту же точку — строим крепость и стену
@@ -661,8 +668,7 @@ function purgeRuins() {
 }
 function ownNodes() {
   const out = [];
-  for (const b of econs[0] ? econs[0].buildings : []) if ((b.kind === 'fort' && b.hp > 0) || b.kind === 'city') out.push({ x: b.x, y: b.y, id: b.id });
-  if (st && st.countries[0]) out.push({ x: st.countries[0].x, y: st.countries[0].y, id: 0 });
+  for (const b of econs[0] ? econs[0].buildings : []) if (b.kind === 'fort' && b.hp > 0) out.push({ x: b.x, y: b.y, id: b.id, kind: 'fort' });
   return out;
 }
 function magnetAt(sx, sy) {
@@ -830,7 +836,9 @@ function reportErr(err) {
 window.addEventListener('error', e => reportErr(e.error || new Error(e.message)));
 window.addEventListener('unhandledrejection', e => reportErr(e.reason || new Error('promise')));
 function frame(now) {
+  fpsMeter.begin(now);
   try { frameBody(now); } catch (err) { reportErr(err); }
+  fpsMeter.end();
   requestAnimationFrame(frame);
 }
 function frameBody(now) {

@@ -4,7 +4,8 @@ import { WORLD_W, WORLD_H, addCityRoad } from './map.js';
 import { claimAround } from './strategy.js';
 import { MOUNT_H } from './mountains.js';
 import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
-import { planSpur } from './spur.js';
+import { planSpurs } from './spur.js';
+import { CITY_RATIO } from './proportions.js';
 import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js';
 import { dropBank } from './water.js';
 import {
@@ -20,7 +21,7 @@ export const ROAD_CLEAR = 26; // тракт не заходит в круг по
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
-export const CITY_K = 0.75;                // малый замок города: 0.75 размера столицы
+export const CITY_K = CITY_RATIO;                 // малый замок города: 62 м при столице 84 м (0.74)
 export const CITY_RING = [300, 650];       // новый город: от 300 до 650 px от своих городов
 export const CITY_FOE_GAP = 300;           // и не ближе 300 px к чужим
 export const CITY_WATER = 90;              // отступ от воды
@@ -126,8 +127,8 @@ export function siteBuilding(map, econs, W, b) {
   if (b.kind === 'fort') return;                                       // крепость без дороги: её соединяет стена
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
   const hubs = W.caps.map(c => [c.x, c.y]).concat(econs.flatMap(e => e.cities.map(c => [c.x, c.y])));
-  const path = planSpur(map, x, y, others);
-  if (path) {
+  // до двух тропинок: к дороге/соседу (до 260 px) и, если рядом есть объект под углом >70°, сквозной проезд с другой стороны
+  for (const path of planSpurs(map, x, y, others)) {
     map.terrain.paths.push(path);
     map.cutAlong(path.pts, TREE_GAP);                                                  // тропинка не прячется под кронами
     W.treeBoxes.push([path.bb[0] - 20, path.bb[1] - 20, path.bb[2] + 20, path.bb[3] + 20]);
