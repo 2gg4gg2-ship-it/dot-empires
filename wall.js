@@ -528,6 +528,63 @@ function drawWall(ctx, x1, y1, x2, y2, level, scale, state) {
   ctx.restore();
 }
 
+// ---------- барбакан ворот (вид сверху, мировые единицы: 1 = 1 м) ----------
+// Проём 32 м, два каменных пилона радиусом 11 м с зубцами по кругу, две жаровни на переднем крае,
+// надвратный переход 7 м с зубцами, двустворчатые дубовые ворота с досками, 4 коваными полосами и решёткой.
+const BAR = { open: 32, pylonR: 11, pylonX: 27, archW: 7, depth: 12, oak: '#4a321c', oakDark: '#2a1a0c', oakLight: '#6a4a2a', iron: '#3a3d42', ironHi: '#6b6f78', stone: '#7a756d', stoneHi: '#969188', line: '#1c1d1f' };
+export function drawBarbican(ctx, x, y, ang, k = 1, time = 0) {
+  const hw = BAR.open / 2 * k, dp = BAR.depth * k, px = BAR.pylonX * k, pr = BAR.pylonR * k;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  // тень барбакана
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-px - pr + 2 * k, -dp / 2 + 2 * k, (px + pr) * 2, dp);
+  // надвратный переход (под зубцами, над створками)
+  ctx.fillStyle = BAR.stone; ctx.fillRect(-px - pr, -dp / 2 - BAR.archW * k / 2, (px + pr) * 2, BAR.archW * k);
+  ctx.fillStyle = BAR.stoneHi; ctx.fillRect(-px - pr, -dp / 2 - BAR.archW * k / 2, (px + pr) * 2, 1.2 * k);
+  for (let i = -px - pr + 2 * k; i < px + pr - 2 * k; i += 4 * k) { ctx.fillStyle = BAR.stoneHi; ctx.fillRect(i, -dp / 2 - BAR.archW * k / 2 - 1.8 * k, 2.4 * k, 1.8 * k); }
+  // створки: двустворчатые дубовые ворота
+  for (const sg of [-1, 1]) {
+    const x0 = sg < 0 ? -hw : 0;
+    ctx.fillStyle = BAR.oak; ctx.fillRect(x0, -dp / 2, hw, dp);
+    ctx.strokeStyle = BAR.oakDark; ctx.lineWidth = 0.7 * k;
+    for (let i = 1; i < 6; i++) { const xx = x0 + hw * i / 6; ctx.beginPath(); ctx.moveTo(xx, -dp / 2); ctx.lineTo(xx, dp / 2); ctx.stroke(); }   // доски
+    ctx.fillStyle = BAR.oakLight; ctx.fillRect(x0 + hw * 0.1, -dp / 2 + 1 * k, hw * 0.8, 1 * k);
+    for (let i = 0; i < 4; i++) {                                                                                                            // 4 кованые полосы с заклёпками
+      const yy = -dp / 2 + dp * (0.12 + i * 0.25), bh = 1.5 * k;
+      ctx.fillStyle = BAR.iron; ctx.fillRect(x0, yy, hw, bh);
+      ctx.fillStyle = BAR.ironHi; ctx.fillRect(x0, yy, hw, 0.5 * k);
+      for (const f of [0.15, 0.5, 0.85]) { ctx.fillStyle = BAR.ironHi; ctx.beginPath(); ctx.arc(x0 + hw * f, yy + bh / 2, 0.7 * k, 0, TAU); ctx.fill(); }
+    }
+    ctx.strokeStyle = BAR.line; ctx.lineWidth = 1 * k; ctx.strokeRect(x0, -dp / 2, hw, dp);
+  }
+  // центральная щель и зубья железной решётки снизу
+  ctx.strokeStyle = BAR.line; ctx.lineWidth = 1.6 * k; ctx.beginPath(); ctx.moveTo(0, -dp / 2); ctx.lineTo(0, dp / 2); ctx.stroke();
+  ctx.fillStyle = BAR.iron;
+  for (let i = -hw + 1.5 * k; i < hw - 1 * k; i += 3.2 * k) { ctx.beginPath(); ctx.moveTo(i, dp / 2); ctx.lineTo(i + 1.4 * k, dp / 2); ctx.lineTo(i + 0.7 * k, dp / 2 + 3 * k); ctx.fill(); }
+  // пилоны: круглая кладка, зубцы по кругу, тень
+  for (const sg of [-1, 1]) {
+    const cx = sg * px;
+    ctx.beginPath(); ctx.arc(cx + 1.5 * k, 1.5 * k, pr, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, 0, pr, 0, TAU); ctx.fillStyle = BAR.stone; ctx.fill(); ctx.lineWidth = 1.2 * k; ctx.strokeStyle = BAR.line; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx - pr * 0.3, -pr * 0.3, pr * 0.55, 0, TAU); ctx.fillStyle = BAR.stoneHi; ctx.fill();
+    ctx.fillStyle = BAR.stone; ctx.strokeStyle = BAR.line; ctx.lineWidth = 0.8 * k;
+    for (let i = 0; i < 8; i++) {                                                                                                               // зубцы
+      const a = i / 8 * TAU, mx = cx + Math.cos(a) * (pr + 1.4 * k), my = Math.sin(a) * (pr + 1.4 * k);
+      ctx.save(); ctx.translate(mx, my); ctx.rotate(a); ctx.fillRect(-1.6 * k, -1.2 * k, 3.2 * k, 2.4 * k); ctx.strokeRect(-1.6 * k, -1.2 * k, 3.2 * k, 2.4 * k); ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(cx, 0, pr * 0.42, 0, TAU); ctx.fillStyle = '#5b5750'; ctx.fill();                                                 // верх башенки
+  }
+  // жаровни на переднем крае (+y): мерцающее пламя с оранжевым свечением
+  const flick = 0.5 + 0.5 * Math.sin((time || 0) * 9);
+  for (const sg of [-1, 1]) {
+    const bx = sg * (BAR.open / 2 + 2) * k, by = dp / 2 + 5 * k;
+    ctx.beginPath(); ctx.arc(bx, by, 6 * k, 0, TAU); ctx.fillStyle = `rgba(255,150,40,${(0.18 + 0.12 * flick).toFixed(3)})`; ctx.fill();
+    ctx.beginPath(); ctx.arc(bx, by, 2.4 * k, 0, TAU); ctx.fillStyle = '#2b2d30'; ctx.fill();
+    ctx.beginPath(); ctx.arc(bx, by - 0.5 * k, (1.6 + 0.6 * flick) * k, 0, TAU); ctx.fillStyle = '#ffae34'; ctx.fill();
+    ctx.beginPath(); ctx.arc(bx - 0.3 * k, by - 0.8 * k, 0.7 * k, 0, TAU); ctx.fillStyle = '#fff0b0'; ctx.fill();
+  }
+  ctx.restore();
+}
+
 /* ============================== экспорт ============================== */
 export { drawGate, drawWall, CONFIG, drawTower, drawFort, drawShadow, drawWallBody, drawWalkway, drawBattlements, drawStonework, drawLogs, drawMoss, drawFlag, drawCracks, drawSmallTower, drawGroundDecor };
 export const api = { drawWall, CONFIG };

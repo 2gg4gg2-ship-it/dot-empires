@@ -590,7 +590,7 @@ function fortSprite(lv, col) {
   }
   return cv;
 }
-import { drawWall as drawWallArt, drawGate as drawGateArt, CONFIG as WALL_ART } from './wall.js?v=25';
+import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=25';
 const WALL_SCALE = 0.75, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 0.75 = 36 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;
@@ -635,7 +635,7 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
       }
       if (gate && near(gate.x, gate.y)) {
         const gi = Math.min(n - 1, Math.floor(gate.d / seg));
-        tops.push({ y: gate.y, draw: () => { if (whole) { try { drawGateArt(ctx, gate.x, gate.y, Math.atan2(uy, ux), 1, t, WALL_ART.gameLevel[Math.min(5, Math.max(1, lv))] === 1 ? 1 : 2); } catch (err) { console.error('gate draw', err); } } else drawGateTop(ctx, lv, gate.x, gate.y, ux, uy, col, t, hpOf(gi)); } });
+        tops.push({ y: gate.y, draw: () => { if (whole) { try { drawBarbican(ctx, gate.x, gate.y, Math.atan2(uy, ux), 1, t); } catch (err) { console.error('gate draw', err); } } else drawGateTop(ctx, lv, gate.x, gate.y, ux, uy, col, t, hpOf(gi)); } });
       }
     }
   }
