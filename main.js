@@ -13,8 +13,8 @@ import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './wo
 import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=23';
-import { attachForts, placeFort, wallPlan, buildWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=23';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=24';
+import { attachForts, placeFort, wallPlan, buildWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=24';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -313,7 +313,7 @@ function renderTools() {
   if (tab === 'build') {
     const cards = ORDER.map(k => {
       const c = el('button', 'tc' + (placeKind === k ? ' sel' : ''), `${svg(KIND_ICON[k])}<span>${BUILDINGS[k].short}</span><span class="price">${chips(buildCost(me(), k))}</span>`);
-      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; fortB = fortInfo = null; selW = null; renderTools(); renderCard(); if (placeKind) toast(k === 'fort' ? 'Тапни по своей земле: от городов и фортов 120 px, от воды и гор 65 px' : 'Тапни по своей земле: здание встанет сразу'); };
+      c.onclick = () => { placeKind = placeKind === k ? null : k; selB = null; fortB = fortInfo = null; selW = null; renderTools(); renderCard(); if (placeKind) toast(k === 'fort' ? 'Тапни по своей земле: от построек 36 px, от воды 18 px, от гор 16 px' : 'Тапни по своей земле: здание встанет сразу'); };
       towerBtns.push(['b', k, c]);
       return c;
     });

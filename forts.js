@@ -6,19 +6,19 @@ import { MOUNT_H } from './mountains.js';
 import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
 import { drawBranch, TREE_GAP } from './roads.js';
 import { ROAD_W } from './scale.js';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=23';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=24';
 const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
-export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 120, clear: 65, hp: 1200, armor: 25 };
+export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 36, clear: 16, water: 18, hp: 1200, armor: 25 };
 export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 550, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
 // 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
 export const FORT_LV = [null,
-  { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 180, iron: 120, gold: 150 } },
-  { hp: 1600, armor: 30, range: 180, dmg: 24, cost: { wood: 150, iron: 100, gold: 120 } },
-  { hp: 2100, armor: 35, range: 195, dmg: 32, cost: { wood: 220, iron: 160, gold: 180 } },
-  { hp: 2700, armor: 42, range: 215, dmg: 42, cost: { wood: 300, iron: 240, gold: 260 } },
-  { hp: 3500, armor: 50, range: 240, dmg: 55, cost: { wood: 400, iron: 350, gold: 380 } }];
+  { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 90, iron: 60, gold: 75 } },
+  { hp: 1600, armor: 30, range: 180, dmg: 24, cost: { wood: 75, iron: 50, gold: 60 } },
+  { hp: 2100, armor: 35, range: 195, dmg: 32, cost: { wood: 110, iron: 80, gold: 90 } },
+  { hp: 2700, armor: 42, range: 215, dmg: 42, cost: { wood: 150, iron: 120, gold: 130 } },
+  { hp: 3500, armor: 50, range: 240, dmg: 55, cost: { wood: 200, iron: 175, gold: 190 } }];
 // 5 уровней стены: HP сегмента, броня, доля цены стены за улучшение; HP ворот по уровню 800–3200
 export const WALL_LV = [null, { hp: 600, armor: 20, up: 0 }, { hp: 900, armor: 26, up: 0.4 }, { hp: 1300, armor: 32, up: 0.6 }, { hp: 1800, armor: 38, up: 0.9 }, { hp: 2500, armor: 45, up: 1.3 }];
 export const GATE_HP = [0, 800, 1200, 1700, 2400, 3200];
@@ -26,7 +26,7 @@ export const fortLv = b => FORT_LV[Math.min(5, Math.max(1, (b && b.lv) || 1))];
 
 // регистрация здания в экономике (economy.js не трогаем)
 BUILDINGS.fort = {
-  name: 'Крепость', short: 'Крепость (Форт)', cost: { wood: 180, iron: 120, gold: 150 },
+  name: 'Крепость', short: 'Крепость (Форт)', cost: { wood: 90, iron: 60, gold: 75 },
   up: lv => ({ ...FORT_LV[Math.min(5, lv + 1)].cost }), prod: {}, mult: 0, hp: FORT.hp, hpLv: 300, armor: FORT.armor, hpAt: lv => FORT_LV[Math.min(5, lv)].hp,
 };
 if (!ORDER.includes('fort')) ORDER.push('fort');
@@ -45,13 +45,14 @@ function rockNear(map, x, y, r) {
 }
 
 export function fortCheck(map, st, econs, W, owner, x, y) {
-  const chk = placeCheck(map, st, econs, W, owner, x, y);   // своя земля, равнина, не на дороге
-  if (!chk.ok) return chk;
-  for (const c of W.caps) if (dist(c.x, c.y, x, y) < FORT.gap) return { ok: false, reason: 'Слишком близко к городу (нужно от 120 px)' };
-  for (const e of econs) for (const c of e.cities) if (dist(c.x, c.y, x, y) < FORT.gap) return { ok: false, reason: 'Слишком близко к городу (нужно от 120 px)' };
-  for (const f of fortsOf(econs)) if (dist(f.x, f.y, x, y) < FORT.gap) return { ok: false, reason: 'Слишком близко к другой крепости (нужно от 120 px)' };
-  if (map.geo.water.nearWater(x, y, FORT.clear)) return { ok: false, reason: 'Рядом вода: нужно 65 px' };
-  if (rockNear(map, x, y, FORT.clear)) return { ok: false, reason: 'Рядом горы: нужно 65 px' };
+  if (x < 24 || y < 24 || x > WORLD_W - 24 || y > WORLD_H - 24) return { ok: false, reason: 'За краем карты' };
+  const nav = map.nav, cell = nav.cellOf(x, y);
+  if (!nav.inMain(x, y) || !nav.pass[cell]) return { ok: false, reason: 'Здесь вода' };
+  if (st.owner[map.provinceAt(x, y)] !== owner) return { ok: false, reason: 'Строить можно только на своей земле' };
+  if (map.geo.water.nearWater(x, y, FORT.water)) return { ok: false, reason: `Рядом вода: нужно ${FORT.water} px` };
+  if (rockNear(map, x, y, FORT.clear)) return { ok: false, reason: `Рядом горы: нужно ${FORT.clear} px` };
+  const g = FORT.gap, bad = (ax, ay) => dist(ax, ay, x, y) < g;
+  if (W.caps.some(c => bad(c.x, c.y)) || econs.some(e => e.cities.some(c => bad(c.x, c.y)) || e.buildings.some(b => bad(b.x, b.y)))) return { ok: false, reason: `Слишком близко к постройке (нужно от ${g} px)` };
   return { ok: true };
 }
 
@@ -116,7 +117,7 @@ function roadCrosses(map, x0, y0, x1, y1) {
 
 // Дорога не должна идти вдоль стены: если дорога ближе ROAD_GAP px к линии стены на участке дольше ROAD_RUN px
 // (и почти параллельна ей), стену строить нельзя. Пересечение под углом (ворота) разрешено.
-export const WALL_ROAD = { gap: 30, run: 40, maxAngle: 35 * Math.PI / 180, step: 5, block: false };   // block: true — запрещать стену вдоль дороги; по умолчанию стена может лечь на дорогу, и там появляются ворота
+export const WALL_ROAD = { gap: 30, run: 40, maxAngle: 20 * Math.PI / 180, step: 5, block: true };   // block: true — запрещать стену вдоль дороги; по умолчанию стена может лечь на дорогу, и там появляются ворота
 export function roadAlong(map, a, b) {
   const len = dist(a.x, a.y, b.x, b.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, G = WALL_ROAD;
   const lx = Math.min(a.x, b.x) - G.gap, hx = Math.max(a.x, b.x) + G.gap, ly = Math.min(a.y, b.y) - G.gap, hy = Math.max(a.y, b.y) + G.gap;
@@ -144,11 +145,12 @@ export function wallPlan(map, econs, owner, a, b) {
   if (len < 40) { out.reason = 'Выбери другую крепость или город'; return out; }
   if (len > WALL.maxLen) { out.reason = `Слишком далеко: до ${WALL.maxLen} px (сейчас ${Math.round(len)})`; return out; }
   const nav = map.nav;
+  let badRun = 0;                                            // стена вплотную к воде и горам разрешена; запрет — если линия глубоко в воде (от 20 px подряд) или в центре массива
   for (let d = 0; d <= len; d += 10) {
     const x = a.x + (b.x - a.x) * d / len, y = a.y + (b.y - a.y) * d / len;
-    if (x < 0 || y < 0 || x > WORLD_W || y > WORLD_H || !nav.inMain(x, y) || !nav.pass[nav.cellOf(x, y)] || map.T.heightAt(x, y) >= MOUNT_H) {
-      out.reason = 'Стена не может пересекать море или горы'; return out;
-    }
+    const bad = x < 0 || y < 0 || x > WORLD_W || y > WORLD_H || !nav.inMain(x, y) || !nav.pass[nav.cellOf(x, y)] || map.T.heightAt(x, y) >= MOUNT_H + 0.06;
+    badRun = bad ? badRun + 1 : 0;
+    if (badRun >= 2) { out.reason = 'Стена не может идти по глубокой воде или через центр гор'; return out; }
   }
   if (WALL_ROAD.block && roadAlong(map, a, b)) { out.reason = 'Стена не может идти вдоль дороги (ближе 30 px)'; return out; }
   if (wallsOf(econ).some(w => (dist(w.ax, w.ay, a.x, a.y) < 2 && dist(w.bx, w.by, b.x, b.y) < 2) || (dist(w.ax, w.ay, b.x, b.y) < 2 && dist(w.bx, w.by, a.x, a.y) < 2))) {

@@ -193,6 +193,7 @@ function drawStonework(c, g, y0, y1, fill, odd) {
 function drawWallBody(ctx, g, seed) {
   var C = CONFIG.colors, W = g.W, E = g.edge, d = 0.08 * g.U;
   local(ctx, g, function (c) {
+    c.fillStyle = g.lv === 1 ? '#5e3b1a' : CONFIG.colors.baseStone; c.fillRect(0, -W / 2, g.L, W);      // непрозрачная подложка: трава карты не просвечивает
     if (g.lv === 1) {                                         // частокол: ряды брёвен + две перекладины на 30% и 70% ширины
       c.fillStyle = C.logGap; c.fillRect(0, -W / 2, g.L, W);
       for (var y = -W / 2 + d / 2; y < W / 2; y += d) drawLogs(c, g, y, d, seed);
@@ -377,6 +378,40 @@ function drawHover(ctx, g) {
   });
 }
 
+// Укреплённые ворота: проём 28 px, два каменных пилона r = 11 с зубцами и факелами, две деревянные створки с железными полосами.
+// (x, y) — центр ворот на оси стены, ang — направление стены, k — масштаб (1 = мировые px игры), time — секунды.
+CONFIG.gate = { opening: 28, pylonR: 11, merlons: 8, door: '#5e3b1a', iron: '#3b3e42', depth: 13 };
+function drawGate(ctx, x, y, ang, k, time) {
+  var G = CONFIG.gate, C = CONFIG.colors, hw = G.opening / 2 * k, R = G.pylonR * k, dp = G.depth * k, i, s;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-hw - R * 2 + 3, -dp / 2 + 3, hw * 2 + R * 4, dp);
+  ctx.fillStyle = C.baseStone; ctx.fillRect(-hw - R, -dp / 2, hw * 2 + R * 2, dp);
+  for (s = -1; s <= 1; s += 2) {
+    var x0 = s < 0 ? -hw : 0;
+    ctx.fillStyle = G.door; ctx.fillRect(x0, -dp / 2, hw, dp);
+    ctx.fillStyle = G.iron; ctx.fillRect(x0, -dp / 2 + dp * 0.18, hw, dp * 0.14); ctx.fillRect(x0, dp / 2 - dp * 0.32, hw, dp * 0.14);
+    ctx.lineWidth = 1.2; ctx.strokeStyle = C.outline; ctx.strokeRect(x0, -dp / 2, hw, dp);
+    ctx.fillStyle = C.outline; ctx.beginPath(); ctx.arc(s * hw * 0.18, 0, 1.4 * k, 0, TAU); ctx.fill();
+  }
+  ctx.beginPath(); ctx.moveTo(0, -dp / 2); ctx.lineTo(0, dp / 2); ctx.lineWidth = 1.6; ctx.stroke();
+  for (s = -1; s <= 1; s += 2) {
+    var px = s * (hw + R);
+    ctx.beginPath(); ctx.arc(px + 1.5, 1.5, R, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, 0, R, 0, TAU); outlined(ctx, C.stoneMid, 1.6);
+    ctx.beginPath(); ctx.arc(px, 0, R * 0.62, 0, TAU); outlined(ctx, C.stoneLit, 1);
+    for (i = 0; i < G.merlons; i++) {
+      var a = i / G.merlons * TAU; ctx.save(); ctx.translate(px + Math.cos(a) * R, Math.sin(a) * R); ctx.rotate(a);
+      ctx.fillStyle = C.stoneLit; ctx.fillRect(-1.6 * k, -1.8 * k, 3.2 * k, 3.6 * k); ctx.lineWidth = 1; ctx.strokeStyle = C.outline; ctx.strokeRect(-1.6 * k, -1.8 * k, 3.2 * k, 3.6 * k); ctx.restore();
+    }
+    var fl = 0.8 + 0.2 * Math.sin(time * 9 + s * 2) + 0.1 * Math.sin(time * 14);
+    ctx.fillStyle = C.door; ctx.fillRect(px - 0.8 * k, -2 * k, 1.6 * k, 4 * k);
+    ctx.beginPath(); ctx.arc(px, -2.6 * k, 3 * k * fl, 0, TAU); ctx.fillStyle = 'rgba(255,170,50,0.35)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, -2.6 * k, 1.7 * k * fl, 0, TAU); ctx.fillStyle = '#ffb347'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, -2.9 * k, 0.8 * k * fl, 0, TAU); ctx.fillStyle = '#fff0b0'; ctx.fill();
+  }
+  ctx.restore();
+}
+
 // Пыль при улучшении: 8 серых кругов r 6–14 px, затухание 0.5 с
 function drawDust(ctx, g, seed, el) {
   var U = CONFIG.upgrade; if (el == null || el >= U.dustTime) return;
@@ -440,6 +475,6 @@ function drawWall(ctx, x1, y1, x2, y2, level, scale, state) {
 }
 
 /* ============================== экспорт ============================== */
-export { drawWall, CONFIG, drawTower, drawFort, drawShadow, drawWallBody, drawWalkway, drawBattlements, drawStonework, drawLogs, drawMoss, drawFlag, drawCracks, drawSmallTower, drawGroundDecor };
+export { drawGate, drawWall, CONFIG, drawTower, drawFort, drawShadow, drawWallBody, drawWalkway, drawBattlements, drawStonework, drawLogs, drawMoss, drawFlag, drawCracks, drawSmallTower, drawGroundDecor };
 export const api = { drawWall, CONFIG };
 if (typeof window !== 'undefined') window.WallDraw = api;
