@@ -157,9 +157,10 @@ function build(color) {
 
 // Столица на экране: один drawImage из кэша. Вызывается вместо спрайта замка для capital.
 export function drawCapitalSprite(ctx, cam, dpr, x, y, color) {
-  const key = color;
-  let cv = cache.get(key);
-  if (!cv) { cv = build(color); cache.set(key, cv); }
+  // цвет страны приходит массивом RGB [r, g, b]; в CSS и в ключ кэша — строкой
+  const css = typeof color === 'string' ? color : 'rgb(' + color.join(',') + ')';
+  let cv = cache.get(css);
+  if (!cv) { cv = build(css); cache.set(css, cv); }
   const s = cam.scale, size = D * s;
   const sx = (x - cam.x) * s + cam.viewW / 2, sy = (y - cam.y) * s + cam.viewH / 2;
   if (sx < -size || sy < -size || sx > cam.viewW + size || sy > cam.viewH + size) return;
