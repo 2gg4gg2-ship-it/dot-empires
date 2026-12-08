@@ -4,7 +4,7 @@ export const BUILDING_SCALE = 0.6;
 export const CASTLE_W = 150 * BUILDING_SCALE;   // ширина замка, ед. мира (90)
 export const BUILD_W = 85 * BUILDING_SCALE;     // сторона спрайта здания, ед. мира (51)
 export const K3 = BUILDING_SCALE / 0.2;         // множитель относительно прежнего масштаба (3)
-export const ROAD_W = 2.4 * 2.5 * 1.3;            // ширина тракта: прежняя 6, теперь +30% = 7.8
+export const ROAD_W = 2.4 * 2.5;                // ширина тракта (lineWidth): прежняя ×2.5 = 6
 
 // Расстояния, пересчитанные под увеличенные постройки (px = единицы мира)
 export const CASTLE_WATER = 125;        // отступ центра замка от рек и берега моря: 115–130

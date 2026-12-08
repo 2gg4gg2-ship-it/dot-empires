@@ -421,5 +421,9 @@ export const KINDS = {
   forge: wrap(forge, forgeAnim),
   market: wrap(market, marketAnim),
   barracks: wrap(barracks, barracksAnim),
-  fort: { R: 100, draw: () => {}, anim: () => {} },   // форт рисует render.js строго сверху (fortgfx.js)
+  fort: {
+    R: 100,
+    draw: (c, lv) => { c.translate(0, SHIFT); fort(c, Math.max(1, lv)); },
+    anim: (c, lv, t, col) => { c.translate(0, SHIFT); fortAnim(c, Math.max(1, lv), t, col); },
+  },
 };
