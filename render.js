@@ -668,3 +668,21 @@ export function drawFortFx(ctx, cam, dpr, shots, fort, range) {
     ctx.beginPath(); ctx.arc(x1, y1, 6 * (1 - k) + 2, 0, 6.2832); ctx.fillStyle = `rgba(255,120,40,${k})`; ctx.fill();
   }
 }
+
+// Круг досягаемости стены (520 px) вокруг стартовой башни; кольца: зелёное — в досягаемости, красное — дальше
+export function drawWallReach(ctx, cam, dpr, start, nodes, t) {
+  const R = 520, sx = (start.x - cam.x) * cam.scale + cam.viewW / 2, sy = (start.y - cam.y) * cam.scale + cam.viewH / 2;
+  ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.beginPath(); ctx.arc(sx, sy, R * cam.scale, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(120, 220, 100, 0.06)'; ctx.fill();
+  ctx.setLineDash([10, 8]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(120, 220, 100, 0.55)'; ctx.stroke(); ctx.setLineDash([]);
+  for (const n of nodes) {
+    if (n.x === start.x && n.y === start.y) continue;
+    const px = (n.x - cam.x) * cam.scale + cam.viewW / 2, py = (n.y - cam.y) * cam.scale + cam.viewH / 2;
+    const d = Math.hypot(n.x - start.x, n.y - start.y), pulse = 20 + Math.sin(t * 5) * 3;
+    ctx.beginPath(); ctx.arc(px, py, pulse, 0, Math.PI * 2); ctx.lineWidth = 3;
+    ctx.strokeStyle = d <= R ? `rgba(120, 255, 90, ${0.6 + 0.4 * Math.sin(t * 5)})` : 'rgba(230, 70, 60, 0.85)';
+    ctx.stroke();
+  }
+  ctx.restore();
+}

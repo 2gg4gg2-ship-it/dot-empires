@@ -167,7 +167,7 @@ export function buildWall(map, econs, owner, a, b) {
   const econ = econs[owner];
   pay(econ, plan.cost);
   const n = Math.ceil(plan.len / WALL.seg);
-  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 1, born: Date.now(), segs: [] };
+  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 1, born: Date.now(), segs: [], fortAId: a.id ?? null, fortBId: b.id ?? null };
   for (let i = 0; i < n; i++) {
     const [x0, y0, x1, y1] = [a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, a.x + (b.x - a.x) * (i + 1) / n, a.y + (b.y - a.y) * (i + 1) / n];
     const gate = false;                                      // ворота ставит игрок кнопкой «Ворота посередине»
@@ -275,6 +275,14 @@ export function placeFortWall(map, st, econs, W, owner, x, y) {
     try { if (roadCrossing(map, w.w, () => true)) openGate(map, econs, W, owner, w.w); } catch (e) { console.error('gate', e); }
   }
   return { ok: true, b: r.b, wall: first, len: first ? first.len : 0, links: p.links.length };
+}
+// Каскад: удаляет все стены (вместе с сегментами и воротами), привязанные к башне fid владельца owner
+export function removeFortCascade(econs, owner, fid) {
+  const e = econs[owner];
+  if (!e || !e.walls) return 0;
+  const before = e.walls.length;
+  e.walls = e.walls.filter(w => w.fortAId !== fid && w.fortBId !== fid);
+  return before - e.walls.length;
 }
 // Ручная стена между двумя своими башнями (режим «Стена» в «Стройке»); ворота — автоматически на дороге
 export function manualWall(map, econs, W, owner, a, b) {

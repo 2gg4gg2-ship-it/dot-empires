@@ -4,6 +4,7 @@ import { WORLD_W, WORLD_H, addCityRoad } from './map.js';
 import { claimAround } from './strategy.js';
 import { MOUNT_H } from './mountains.js';
 import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js';
+import { planSpur } from './spur.js';
 import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js';
 import { dropBank } from './water.js';
 import {
@@ -125,7 +126,7 @@ export function siteBuilding(map, econs, W, b) {
   if (b.kind === 'fort') return;                                       // крепость без дороги: её соединяет стена
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
   const hubs = W.caps.map(c => [c.x, c.y]).concat(econs.flatMap(e => e.cities.map(c => [c.x, c.y])));
-  const path = planBranch(map.terrain, [x, y], hubs, others, map.geo);
+  const path = planSpur(map, x, y, others);
   if (path) {
     map.terrain.paths.push(path);
     map.cutAlong(path.pts, TREE_GAP);                                                  // тропинка не прячется под кронами

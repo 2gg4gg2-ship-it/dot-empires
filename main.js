@@ -13,8 +13,8 @@ import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './wo
 import { drawCastles, drawCities, castleSizePx } from './city.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx } from './render.js?v=26';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=26';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=27';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=27';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -453,6 +453,7 @@ function renderCard(force) {
   const rm = box.querySelector('.rm');
   if (rm) rm.onclick = () => {
     const back = demolish(econ, b);
+    if (b.kind === 'fort') { removeFortCascade(econs, 0, b.id); if (wallA && wallA.id === b.id) wallA = null; }
     selB = null; renderCard();
     toast('Снесено' + (back ? `: возвращено ${Object.entries(back).filter(([, v]) => v).map(([r, v]) => `${v} ${RES_GEN[r].toLowerCase()}`).join(', ')}` : ''));
     resKey = ''; renderTools(); saveGame();
@@ -611,9 +612,9 @@ function onTap(sx, sy) {
 // ---------- стены: тап по первой крепости/городу, тап по второй (предпросмотр с ценой), повторный тап — подтверждение ----------
 function wallNodeAt(sx, sy) {
   const b = buildingAtScreen(econs, cam, sx, sy), c = castleAtScreen(sx, sy);
-  const fb = b && b.b.owner === 0 && b.b.kind === 'fort' ? { x: b.b.x, y: b.b.y, score: b.score } : null;
+  const fb = b && b.b.owner === 0 && b.b.kind === 'fort' && b.b.hp > 0 ? { x: b.b.x, y: b.b.y, id: b.b.id, score: b.score } : null;
   let cn = null;
-  if (c && c.owner === 0) { const p = c.kind === 'city' ? c.city : st.countries[0]; cn = { x: p.x, y: p.y, score: c.score }; }
+  if (c && c.owner === 0) { const p = c.kind === 'city' ? c.city : st.countries[0]; cn = { x: p.x, y: p.y, id: c.kind === 'city' ? p.id : 0, score: c.score }; }
   return fb && (!cn || fb.score < cn.score) ? fb : cn;
 }
 const costText = c => `${num(c.wood)} дерева · ${num(c.iron)} железа · ${num(c.gold)} золота`;
@@ -645,11 +646,23 @@ function fortTap(wx, wy) {
 
 // ---------- магнит: своя башня или город в радиусе 45 px от тапа ----------
 const MAGNET_PX = 45, LINK_MAX = 520;
-let startFlash = 0;
+let startFlash = 0, purgeT = 0;
+// разрушенная башня (HP <= 0): каскадно убираем её стены и ворота; сбрасываем старт, если он на ней
+function purgeRuins() {
+  if (!econs[0]) return;
+  let dirty = false;
+  for (const b of econs[0].buildings) {
+    if (b.kind !== 'fort' || !(b.hp <= 0) || b.cascaded) continue;
+    removeFortCascade(econs, 0, b.id);
+    b.cascaded = true; dirty = true;
+    if (wallA && wallA.id === b.id) wallA = null;
+  }
+  if (dirty) { resKey = ''; saveGame(); }
+}
 function ownNodes() {
   const out = [];
-  for (const b of econs[0] ? econs[0].buildings : []) if (b.kind === 'fort' || b.kind === 'city') out.push({ x: b.x, y: b.y });
-  if (st && st.countries[0]) out.push({ x: st.countries[0].x, y: st.countries[0].y });
+  for (const b of econs[0] ? econs[0].buildings : []) if ((b.kind === 'fort' && b.hp > 0) || b.kind === 'city') out.push({ x: b.x, y: b.y, id: b.id });
+  if (st && st.countries[0]) out.push({ x: st.countries[0].x, y: st.countries[0].y, id: 0 });
   return out;
 }
 function magnetAt(sx, sy) {
@@ -709,7 +722,7 @@ function buildTap(sx, sy, wx, wy) {
     const w = manualWall(map, econs, W, 0, wallA, r.b);
     if (!w.ok) toast(w.reason, true);
   }
-  wallA = { x: r.b.x, y: r.b.y }; startFlash = performance.now();
+  wallA = { x: r.b.x, y: r.b.y, id: r.b.id }; startFlash = performance.now();
   resKey = ''; renderTools(); saveGame();
   toast('Крепость построена' + (wp && wp.ok ? ' и соединена стеной' : ''));
 }
@@ -846,6 +859,7 @@ function frameBody(now) {
     }
     if (guard <= 0) acc = 0;
   }
+  if (W && now - purgeT > 400) { purgeT = now; purgeRuins(); }
   if (W) W.treeBoxes = [];                                // вырубки уже пометили плитки грязными (map.cutTrees)
   if (map && renderer && (screen === 'pick' || screen === 'play')) streamTiles(now);
   if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
@@ -871,6 +885,7 @@ function frameBody(now) {
     drawFortFx(fxc, cam, dpr, W.shots, selB && selB.kind === 'fort' ? selB : null, selB && selB.kind === 'fort' ? fortLv(selB).range : FORT.range);
     if (placeKind === 'fort' && fortB && fortInfo && fortInfo.anchor) drawWallPreview(fxc, cam, dpr, fortInfo.anchor, fortB, fortInfo.wall, fortInfo.ok ? costText(fortInfo.wall.cost) + ' · тап ещё раз' : fortInfo.reason);
     drawLabels(fxc, cam, dpr, st, econs.map(e => e.castle));
+    if (wallA && (wallMode || placeKind === 'fort')) drawWallReach(fxc, cam, dpr, wallA, ownNodes(), t);
     if (box) {
       fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
       fxc.fillStyle = 'rgba(74,168,255,.16)'; fxc.strokeStyle = '#4aa8ff'; fxc.lineWidth = 2; fxc.setLineDash([7, 5]);
