@@ -56,7 +56,7 @@ export function createEconomy(id, name) {
 // ---------- уровни, HP, множители ----------
 export const levelCap = () => MAX_LV;
 export const incomeMult = (kind, lv) => 1 + (Math.max(1, lv) - 1) * specOf(kind).mult;
-export const maxHpOf = (kind, lv) => { const s = specOf(kind); return s.hp + s.hpLv * (Math.max(1, lv) - 1); };
+export const maxHpOf = (kind, lv) => { const s = specOf(kind); return s.hpAt ? s.hpAt(Math.max(1, lv)) : s.hp + s.hpLv * (Math.max(1, lv) - 1); };
 export const levelOf = (econ, b) => (b.kind === 'castle' ? econ.castle : b.lv);
 export const hpOf = (econ, b) => (b.kind === 'castle' ? econ.capHp : b.hp);
 export const maxHpFor = (econ, b) => maxHpOf(b.kind, levelOf(econ, b));
@@ -98,7 +98,7 @@ export function upgrade(econ, b) {
   const chk = canUpgrade(econ, b);
   if (!chk.ok) return chk;
   pay(econ, chk.cost);
-  const add = specOf(b.kind).hpLv;
+  const sp = specOf(b.kind), lv0 = levelOf(econ, b), add = sp.hpAt ? sp.hpAt(lv0 + 1) - sp.hpAt(lv0) : sp.hpLv;
   if (b.kind === 'castle') { econ.castle++; econ.capHp += add; }
   else { b.lv++; b.hp += add; for (const [r, v] of Object.entries(chk.cost)) b.spent[r] = (b.spent[r] || 0) + v; }
   return chk;

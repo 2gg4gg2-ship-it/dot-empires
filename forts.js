@@ -3,16 +3,31 @@
 // Стена — econ.walls[]: отрезок между двумя центрами (крепость/город), поделённый на сегменты по 30 px.
 import { WORLD_W, WORLD_H } from './map.js';
 import { MOUNT_H } from './mountains.js';
-import { placeCheck, siteBuilding, TYPES, count } from './world.js';
-import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking } from './economy.js';
+import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
+import { drawBranch, TREE_GAP } from './roads.js';
+import { ROAD_W } from './scale.js';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortgfx.js';
+const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
+import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 120, clear: 65, hp: 1200, armor: 25 };
-export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 550, w: 10, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+export const WALL = { seg: 30, hp: 600, armor: 20, gateHp: 800, maxLen: 550, w: 9, tower: 90, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+// 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
+export const FORT_LV = [null,
+  { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 180, iron: 120, gold: 150 } },
+  { hp: 1600, armor: 30, range: 180, dmg: 24, cost: { wood: 150, iron: 100, gold: 120 } },
+  { hp: 2100, armor: 35, range: 195, dmg: 32, cost: { wood: 220, iron: 160, gold: 180 } },
+  { hp: 2700, armor: 42, range: 215, dmg: 42, cost: { wood: 300, iron: 240, gold: 260 } },
+  { hp: 3500, armor: 50, range: 240, dmg: 55, cost: { wood: 400, iron: 350, gold: 380 } }];
+// 5 уровней стены: HP сегмента, броня, доля цены стены за улучшение; HP ворот по уровню 800–3200
+export const WALL_LV = [null, { hp: 600, armor: 20, up: 0 }, { hp: 900, armor: 26, up: 0.4 }, { hp: 1300, armor: 32, up: 0.6 }, { hp: 1800, armor: 38, up: 0.9 }, { hp: 2500, armor: 45, up: 1.3 }];
+export const GATE_HP = [0, 800, 1200, 1700, 2400, 3200];
+export const fortLv = b => FORT_LV[Math.min(5, Math.max(1, (b && b.lv) || 1))];
 
 // регистрация здания в экономике (economy.js не трогаем)
 BUILDINGS.fort = {
   name: 'Крепость', short: 'Крепость (Форт)', cost: { wood: 180, iron: 120, gold: 150 },
-  up: lv => ({ wood: 150 * lv, iron: 100 * lv, gold: 120 * lv }), prod: {}, mult: 0, hp: FORT.hp, hpLv: 300, armor: FORT.armor,
+  up: lv => ({ ...FORT_LV[Math.min(5, lv + 1)].cost }), prod: {}, mult: 0, hp: FORT.hp, hpLv: 300, armor: FORT.armor, hpAt: lv => FORT_LV[Math.min(5, lv)].hp,
 };
 if (!ORDER.includes('fort')) ORDER.push('fort');
 
@@ -56,7 +71,9 @@ export function placeFort(map, st, econs, W, owner, kind, x, y) {
 export function fortFire(f, squads, isFoe, hit, dt, shots) {
   f.cd = (f.cd || 0) - dt;
   if (f.cd > 0) return;
-  let best = null, bd = FORT.range;
+  if (f.hp <= 0) return;                                  // руины не стреляют
+  const L = fortLv(f);
+  let best = null, bd = L.range;
   for (const s of squads) {
     if (s.dead || s.hp <= 0 || !isFoe(s)) continue;
     const d = dist(f.x, f.y, s.x, s.y);
@@ -64,7 +81,7 @@ export function fortFire(f, squads, isFoe, hit, dt, shots) {
   }
   if (!best) return;
   f.cd = FORT.every;
-  hit(best, FORT.dmg);
+  hit(best, L.dmg);
   if (shots) shots.push({ x0: f.x, y0: f.y - 14, x1: best.x, y1: best.y, life: 0.35 });
 }
 
@@ -124,10 +141,10 @@ export function buildWall(map, econs, owner, a, b) {
   const econ = econs[owner];
   pay(econ, plan.cost);
   const n = Math.ceil(plan.len / WALL.seg);
-  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, segs: [] };
+  const w = { id: (econ.wallId = (econ.wallId || 0) + 1), owner, ax: a.x, ay: a.y, bx: b.x, by: b.y, len: plan.len, level: 1, segs: [] };
   for (let i = 0; i < n; i++) {
     const [x0, y0, x1, y1] = [a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, a.x + (b.x - a.x) * (i + 1) / n, a.y + (b.y - a.y) * (i + 1) / n];
-    const gate = roadCrosses(map, x0, y0, x1, y1);          // дорога пересекает сегмент → укреплённые ворота
+    const gate = false;                                      // ворота ставит игрок кнопкой «Ворота посередине»
     const hp = gate ? WALL.gateHp : WALL.hp;
     w.segs.push({ hp, max: hp, gate });
   }
@@ -183,8 +200,153 @@ export function attachForts(W, econs, map) {
     }
     // штурм сегмента
     const seg = w.segs[i], T = TYPES[s.type];
-    seg.hp -= T.dps * count(s) * dt * 0.5 * (1 - WALL.armor / 100) * (W.morale ? W.morale[s.owner] : 1);
+    seg.hp -= T.dps * count(s) * dt * 0.5 * (1 - WALL_LV[Math.min(5, w.level || 1)].armor / 100) * (W.morale ? W.morale[s.owner] : 1);
     if (seg.hp <= 0) seg.hp = 0;
     return true;
   };
+}
+
+// ---------- автостена между двумя крепостями и ворота ----------
+export const gateIndex = w => Math.floor(w.segs.length / 2);
+export function nearestFort(econs, owner, x, y) {
+  let best = null, bd = Infinity;
+  for (const b of econs[owner].buildings) if (b.kind === 'fort') { const d = dist(b.x, b.y, x, y); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+// Предпросмотр второй крепости: линия к ближайшей своей крепости, расстояние, цена стены и крепости
+export function fortPlan(map, st, econs, W, owner, x, y) {
+  const econ = econs[owner], fcost = buildCost(econ, 'fort');
+  const chk = fortCheck(map, st, econs, W, owner, x, y);
+  const anchor = nearestFort(econs, owner, x, y);
+  if (!anchor) {
+    if (!chk.ok) return { ok: false, reason: chk.reason, anchor: null, wall: null, cost: fcost };
+    if (!canPay(econ, fcost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, fcost).replace('не хватает: ', ''), anchor: null, wall: null, cost: fcost };
+    return { ok: true, reason: '', anchor: null, wall: null, cost: fcost };
+  }
+  const wp = wallPlan(map, econs, owner, anchor, { x, y });
+  const cost = { wood: fcost.wood + wp.cost.wood, iron: fcost.iron + wp.cost.iron, gold: fcost.gold + wp.cost.gold };
+  const reason = !chk.ok ? chk.reason : !wp.ok ? wp.reason
+    : canPay(econ, cost) ? '' : 'Не хватает на крепость и стену: ' + lacking(econ, cost).replace('не хватает: ', '');
+  return { ok: !reason, reason, anchor, wall: { ...wp, ok: !reason, reason: reason || wp.reason }, cost };
+}
+// Ставит крепость и, если есть соседняя своя крепость, автоматически стену между ними
+export function placeFortWall(map, st, econs, W, owner, x, y) {
+  const p = fortPlan(map, st, econs, W, owner, x, y);
+  if (!p.ok) return p;
+  const r = placeFort(map, st, econs, W, owner, 'fort', x, y);
+  if (!r.ok) return r;
+  if (!p.anchor) return r;
+  const w = buildWall(map, econs, owner, p.anchor, r.b);
+  if (!w.ok) return w;
+  return { ok: true, b: r.b, wall: w.w, len: w.len };
+}
+// Ворота ставятся бесплатно в середину стены; дорога ведёт к ближайшей сети дорог
+function stubRoad(map, w, gx, gy, E = null) {
+  const len = Math.hypot(w.bx - w.ax, w.by - w.ay) || 1, ux = (w.bx - w.ax) / len, uy = (w.by - w.ay) / len, L = 70;
+  const nx = -uy, ny = ux;
+  const sides = E ? [Math.sign((E[0] - gx) * nx + (E[1] - gy) * ny) || 1] : [1, -1];   // та же сторона, что у выхода
+  for (const s of sides) {
+    const ex = gx + nx * s * L, ey = gy + ny * s * L;
+    if (!map.nav.pass[map.nav.cellOf(ex, ey)]) continue;
+    const pts = E ? [[gx, gy], E, [ex, ey]] : [[gx, gy], [ex, ey]];
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const path = { pts, at: [gx, gy], w: ROAD_W * 0.62, bridges: [], bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+    map.terrain.paths.push(path);
+    map.cutAlong(path.pts, TREE_GAP);
+    map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
+    return path;
+  }
+  return null;
+}
+// Точка пересечения оси стены с дорогой: ворота ставятся строго там, чтобы дорога шла под центральной аркой
+function roadCrossing(map, w, clear) {
+  const L = w.len, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L, wx0 = Math.min(w.ax, w.bx) - 20, wx1 = Math.max(w.ax, w.bx) + 20, wy0 = Math.min(w.ay, w.by) - 20, wy1 = Math.max(w.ay, w.by) + 20;
+  let best = null;
+  for (const r of [...(map.terrain.roads || []), ...(map.terrain.paths || [])]) {
+    const p = r.pts, bb = r.bb;
+    if (!p || (bb && (bb[2] < wx0 || bb[0] > wx1 || bb[3] < wy0 || bb[1] > wy1))) continue;
+    for (let i = 0; i + 1 < p.length; i++) {
+      const ax = p[i][0], ay = p[i][1], d1x = p[i + 1][0] - ax, d1y = p[i + 1][1] - ay, d2x = w.bx - w.ax, d2y = w.by - w.ay;
+      const den = d1x * d2y - d1y * d2x;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = w.ax - ax, qy = w.ay - ay, t = (qx * d2y - qy * d2x) / den, u = (qx * d1y - qy * d1x) / den;
+      if (t < 0 || t > 1 || u <= 0 || u >= 1) continue;
+      const d = u * L;
+      if (!clear(d)) continue;
+      const score = Math.abs(d - L / 2);
+      if (!best || score < best.score) best = { d, score, G: [ax + d1x * t, ay + d1y * t], dir: [d1x, d1y] };
+    }
+  }
+  return best;
+}
+export function openGate(map, econs, W, owner, w) {
+  if (w.owner !== owner) return { ok: false, reason: 'Это не ваша стена' };
+  if (w.gate || w.segs.some(g => g.gate)) return { ok: false, reason: 'Ворота уже есть' };
+  const L = w.len, n = w.segs.length, ux = (w.bx - w.ax) / L, uy = (w.by - w.ay) / L;
+  // башни на концах и каждые 90 px: ворота не ближе GATE_CLEAR к ним
+  const towers = [0, L];
+  for (let t = WALL.tower; t < L - 20; t += WALL.tower) towers.push(t);
+  const clear = t => towers.every(q => Math.abs(q - t) >= GATE_CLEAR);
+  const hit = roadCrossing(map, w, clear);                         // 1) строго в точке пересечения стены с дорогой
+  let d = hit ? hit.d : null;
+  for (let off = 0; off <= L / 2 && d === null; off += 2) {         // 2) иначе ближайшее к середине свободное место
+    for (const sg of [1, -1]) { const c = L / 2 + sg * off; if (c > 0 && c < L && clear(c)) { d = c; break; } }
+  }
+  if (d === null) return { ok: false, reason: 'Здесь не поставить ворота: башни слишком близко' };
+  const G = hit ? hit.G : [w.ax + ux * d, w.ay + uy * d], nx = -uy, ny = ux, EXT = 1.05 * ROAD_W + 4;
+  let E = null;
+  if (!hit) for (const sg of [1, -1]) {                             // выход строго перпендикулярно стене, в проходимую сторону
+    const ex = G[0] + nx * sg * EXT, ey = G[1] + ny * sg * EXT;
+    if (map.nav.pass[map.nav.cellOf(ex, ey)]) { E = [ex, ey]; break; }
+  }
+  const gi = Math.min(n - 1, Math.floor(d / L * n));
+  const gh = GATE_HP[Math.min(5, w.level || 1)]; w.segs[gi].gate = true; w.segs[gi].max = gh; w.segs[gi].hp = gh;
+  w.gate = { d, G, E, onRoad: !!hit };
+  if (hit) return { ok: true, path: null, G, E: null };             // дорога уже проходит под аркой
+  const path = (E && gateRoad(map, econs, W, E[0], E[1], [G, E])) || stubRoad(map, w, G[0], G[1], E);
+  return { ok: true, path, G, E };
+}
+
+
+// ---------- прокачка и ремонт стен ----------
+export function wallStats(w) {
+  const lv = Math.min(5, w.level || 1);
+  let hp = 0, max = 0;
+  for (const g of w.segs) { hp += Math.max(0, g.hp); max += g.max; }
+  const gi = w.segs.findIndex(g => g.gate);
+  return { lv, hp, max, armor: WALL_LV[lv].armor, gate: gi >= 0 ? w.segs[gi] : null, gateMax: GATE_HP[lv] };
+}
+export function wallUpCost(w) {
+  const lv = w.level || 1;
+  if (lv >= 5) return null;
+  const k = WALL_LV[lv + 1].up, base = wallCost(w.len);
+  return { wood: ceil1(base.wood * k), iron: ceil1(base.iron * k), gold: ceil1(base.gold * k) };
+}
+export function upgradeWall(econ, w) {
+  const lv = w.level || 1;
+  if (lv >= 5) return { ok: false, reason: 'максимальный уровень' };
+  const cost = wallUpCost(w);
+  if (!canPay(econ, cost)) return { ok: false, reason: lacking(econ, cost) };
+  pay(econ, cost);
+  w.level = lv + 1;
+  for (const g of w.segs) {                                       // новый запас прочности; разрушенные сегменты остаются руинами до ремонта
+    const nm = g.gate ? GATE_HP[w.level] : WALL_LV[w.level].hp;
+    if (g.hp > 0) g.hp += nm - g.max;
+    g.max = nm;
+  }
+  return { ok: true, cost };
+}
+export function wallRepairInfo(econ, w) {
+  const st = wallStats(w), missing = Math.max(0, st.max - st.hp), need = Math.ceil(missing / REPAIR_STEP);
+  const units = Math.min(need, Math.floor(econ.res.wood), Math.floor(econ.res.gold));
+  return { missing, need, units, hp: Math.min(missing, units * REPAIR_STEP) };
+}
+export function repairWall(econ, w) {
+  const r = wallRepairInfo(econ, w);
+  if (r.missing <= 0) return { ok: false, reason: 'стена целая' };
+  if (r.units <= 0) return { ok: false, reason: 'не хватает: дерево или золото' };
+  econ.res.wood -= r.units; econ.res.gold -= r.units;
+  let left = r.hp;
+  for (const g of w.segs) { if (left <= 0) break; const add = Math.min(left, g.max - Math.max(0, g.hp)); if (add > 0) { g.hp = Math.max(0, g.hp) + add; left -= add; } }
+  return { ok: true, hp: r.hp, full: r.units >= r.need };
 }
