@@ -270,9 +270,10 @@ function sawAnim(c, lv, t) {
 
 // ---------- кузница и рудник ----------
 const FORGE_CH = [[-60, -34], [-12, -34], [-40, -66]];
-function forgeStatic(c, lv) {
+function forgeStatic(c, lv, onlyForge = false) {
   const rnd = rng(31);
   if (lv < 1) return plot(c, 280, 230, 'Кузница');
+  if (!onlyForge) {                                       // рудник — только в полной сцене города
   // рудник: скала с входом
   const rx = -105, ry = -90;
   shade(c, rx, ry + 10, 60, 40, .3);
@@ -286,6 +287,7 @@ function forgeStatic(c, lv) {
   // вагонетка с рудой
   const vx = rx + 2, vy = ry + 92; box(c, vx - 20, vy - 12, 40, 24, '#6c6f78', 2.6, 4); for (let i = 0; i < 7; i++) circ(c, vx - 12 + (i % 4) * 8, vy - 6 + Math.floor(i / 4) * 8, 4.2, ['#d98a3a', '#8e8b84', '#b8643a'][i % 3], 1.4);
   circ(c, vx - 14, vy + 13, 4, '#2a2a2a', 0); circ(c, vx + 14, vy + 13, 4, '#2a2a2a', 0);
+  }
   // кирпичная кузница
   const bx = -70, by = -20, bw = 130, bh = 76;
   shade(c, bx + bw / 2, by + bh / 2, bw / 2 + 6, bh / 2, .3);
@@ -313,6 +315,9 @@ function smoke(c, x, y, t, k) {
     circ(c, x + Math.sin(u * 5 + i) * 6 + u * 22, y - u * 70, 5 + u * 13, `rgba(${70 + u * 90},${70 + u * 90},${75 + u * 90},${(1 - u) * .62})`, 0);
   }
 }
+// кузница без рудника: для столицы (вызывается из capital-town.js)
+export function drawForgeOnly(c, lv = 3) { forgeStatic(c, lv, true); }
+
 function forgeAnim(c, lv, t) {
   if (lv < 1) return;
   const bx = -70, by = -20, bw = 130, bh = 76, fl = 0.8 + Math.sin(t * 17) * .12 + Math.sin(t * 7.3) * .1;

@@ -4,6 +4,8 @@
 // Уровни: 1 — частокол, две башни; 2 — каменные ворота, четыре башни; 3 — каменная стена с зубцами, 8 башен, рынок;
 // 4 — барбакан, богатые дома, фонтан, стяги на башнях; 5 — башня-цитадель с золотым шпилем, бастионы, фонари, мозаика.
 // Город (kk = 0.75): тот же стиль, меньше домов и производственных построек.
+import { drawForgeOnly } from './town.js';
+
 const U = 3;                       // пикселей холста на 1 м
 const WALL_R = 96;                 // радиус стены в метрах модели
 const K = 135 / WALL_R;            // масштаб мира: радиус стены 135 px (диаметр 270 px)
@@ -635,7 +637,12 @@ function storehouse(c, r) {
   for (let i = 0; i < 3; i++) { circ(c, x + 10 + i * 2.6, y + h + 5, 1.15, '#7a4c26', 0.3); c.beginPath(); c.arc(x + 10 + i * 2.6, y + h + 5, 0.7, 0, Math.PI * 2); c.strokeStyle = '#2a1c10'; c.lineWidth = 0.16; c.stroke(); }
 }
 
-function productionBuildings(c, r) { forge(c, r); farm(c, r); sawmill(c, r); storehouse(c, r); }
+function forgeTown(c) {                                   // настоящая кузница из town.js, вписана в квартал 26×22 м
+  c.save(); c.translate(-44, -44); c.scale(0.2, 0.2); c.translate(5, -18);
+  drawForgeOnly(c, 3);
+  c.restore();
+}
+function productionBuildings(c, r) { forgeTown(c); farm(c, r); sawmill(c, r); storehouse(c, r); }
 
 // фонтан: восьмиугольная каменная чаша, вода, центральная колонна и струи (Ур. 4+)
 function fountain(c, x, y) {

@@ -32,18 +32,18 @@ var CONFIG = {
   tower: { radius: 0.5, baseRing: 0.58, cornice: 0.54, gallery: 0.38, roofR: 0.28, merlons: 10, merlonLen: 0.12, merlonH: 0.08, roofFacets: 12 },
 
   // форт на концах стены: квадратный бастион со скошенными углами, плоская каменная крыша, без синего конуса
-  fort: { side: 1.2, chamfer: 0.14, merlonsPerSide: 4, merlonLen: 0.12, merlonH: 0.1, courtyard: 0.4,
+  fort: { side: 0.625, chamfer: 0.14, merlonsPerSide: 4, merlonLen: 0.12, merlonH: 0.1, courtyard: 0.6,   // форт 30 px (радиус 15)
           gateW: 0.24, gateH: 0.3, poleH: 0.55 },
 
   // малая башня посередине стены, выступает наружу (нижне-левая сторона)
   smallTower: { radius: 0.25, out: 0.15, roofR: 0.14 },
 
   // стена: ширина 0.36 U, кладка в краях — ряд блоков 0.12 U, настил между ними
-  wall: { widths: { 1: 0.361, 2: 0.417, 3: 0.444, 4: 0.5 }, stoneShare: 0.4, width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.104, merlonH: 0.073, merlonGap: 0.063 },   // зубцы 5×3.5 px с шагом 8 px
+  wall: { widths: { 1: 0.271, 2: 0.271, 3: 0.271, 4: 0.271 }, stoneShare: 0.4, width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.104, merlonH: 0.073, merlonGap: 0.063 },   // зубцы 5×3.5 px с шагом 8 px
 
   pal: {                                                         // палитры стен по уровням
     1: { logA: '#7c4d25', logLit: '#a36a38', logLine: '#241509', plank: '#694220', hoop: '#2b2d30' },
-    2: { stone: '#8c867c', seam: '#3d3a35', moss: '#556e32', plank: '#8c643e', rail: '#5e3b1a' },
+    2: { stone: '#8c867c', seam: '#736e65', moss: '#556e32', plank: '#6b4b2e', rail: '#5e3b1a', walk: '#6b4b2e', merlon: '#8c867c' },
     3: { stone: '#99938a', seam: '#3d3a35', merlon: '#b0aaa0', walk: '#6e5a40' },
     4: { stone: '#6e6a63', seam: '#2f2d29', merlon: '#8a857c', walk: '#5a4e3c', gold: '#c9a24a', iron: '#3a3f45', spike: '#b4b8bd' }
   },
@@ -214,15 +214,7 @@ function drawWallBody(ctx, g, seed) {
       [-1, 1].forEach(function (sg) { c.beginPath(); c.moveTo(0, sg * (W / 2 - E * 0.5)); c.lineTo(g.L, sg * (W / 2 - E * 0.5)); c.stroke(); });
       return;
     }
-    if (g.lv === 2) {                                         // бутовый камень по бортам, светлый деревянный настил
-      c.fillStyle = P.plank; c.fillRect(0, -W / 2, g.L, W);
-      drawStonework(c, g, -W / 2, -W / 2 + E, P.stone, 0, P.seam); drawStonework(c, g, W / 2 - E, W / 2, P.stone, 1, P.seam);
-      c.strokeStyle = 'rgba(60,38,16,0.55)'; c.lineWidth = 1;
-      for (x = d * 1.4; x < g.L; x += d * 1.4) { c.beginPath(); c.moveTo(x, -W / 2 + E); c.lineTo(x, W / 2 - E); c.stroke(); }
-      c.fillStyle = P.moss; for (var m = 0; m < g.L / 24; m++) { c.globalAlpha = 0.8; c.beginPath(); c.arc(r() * g.L, (r() < 0.5 ? W / 2 - 1 : -W / 2 + 1), 1.2 + r() * 1.4, 0, TAU); c.fill(); } c.globalAlpha = 1;
-      return;
-    }
-    // уровни 3–4: шахматная кладка бортов + дорожка дозорных
+    // уровни 2–4: монолитная кладка бортов + деревянный настил бортов + дорожка дозорных
     drawStonework(c, g, -W / 2, -W / 2 + E / 2, P.stone, 0, P.seam); drawStonework(c, g, -W / 2 + E / 2, -W / 2 + E, P.stone, 1, P.seam);
     drawStonework(c, g, W / 2 - E, W / 2 - E / 2, P.stone, 1, P.seam); drawStonework(c, g, W / 2 - E / 2, W / 2, P.stone, 0, P.seam);
     c.fillStyle = P.walk; c.fillRect(0, -W / 2 + E, g.L, W - 2 * E);
@@ -231,8 +223,8 @@ function drawWallBody(ctx, g, seed) {
     c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(0, W / 2 - E - 1.4, g.L, 1.4);
     c.strokeStyle = '#1a1817'; c.lineWidth = 1.3;                // тёмная обводка обоих краёв монолитного тела
     c.beginPath(); c.moveTo(0, -W / 2); c.lineTo(g.L, -W / 2); c.moveTo(0, W / 2); c.lineTo(g.L, W / 2); c.stroke();
-    if (g.lv === 4) {                                         // гранит: контрфорсы каждые 44 px, золотые и железные стяжки
       for (x = 22; x < g.L; x += 44) { c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, W / 2, 5, 3.2); c.lineWidth = 1; c.strokeStyle = C.outline; c.strokeRect(x - 2.5, W / 2, 5, 3.2); c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); c.strokeRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); }
+    if (g.lv === 4) {
       for (x = 44, y = 0; x < g.L; x += 44, y++) { c.fillStyle = y % 2 ? P.gold : P.iron; c.fillRect(x - 1, -W / 2, 2, W); }
     }
   });
@@ -246,13 +238,6 @@ function drawBattlements(ctx, g, seed, hp) {
   var C = CONFIG.colors, P = CONFIG.pal[g.lv], d1 = 0.08 * g.U, r = rng(seed + 37);
   if (g.lv === 1) {                                       // заострённые брёвна по кромке
     local(ctx, g, function (c) { [-1, 1].forEach(function (sg) { for (var x = d1; x < g.L; x += d1 * 2) { c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.5, 0, TAU); c.fillStyle = P.logLit; c.fill(); c.strokeStyle = P.logLine; c.lineWidth = 1; c.stroke(); c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.18, 0, TAU); c.fillStyle = P.logA; c.fill(); } }); });
-    return;
-  }
-  if (g.lv === 2) {                                       // перила-бойницы: поручень, столбы, прорези
-    local(ctx, g, function (c) { [-1, 1].forEach(function (sg) {
-      c.strokeStyle = P.rail; c.lineWidth = 2; c.beginPath(); c.moveTo(0, sg * (g.W / 2 - g.edge)); c.lineTo(g.L, sg * (g.W / 2 - g.edge)); c.stroke();
-      for (var x = 0; x <= g.L; x += g.U * 0.25) { c.fillStyle = P.rail; c.fillRect(x - 1.5, sg * (g.W / 2 - g.edge) - 1.5, 3, 3); c.strokeStyle = C.outline; c.lineWidth = 0.8; c.strokeRect(x - 1.5, sg * (g.W / 2 - g.edge) - 1.5, 3, 3); }
-    }); });
     return;
   }
   var Wc = CONFIG.wall, mL = Wc.merlonLen * g.U, mH = Wc.merlonH * g.U * (g.lv === 4 ? 1.2 : 1), step = (Wc.merlonLen + Wc.merlonGap) * g.U, broken = hp < CONFIG.damage.collapseBelow;
@@ -319,6 +304,7 @@ function drawFort(ctx, g, lx) {
   var mL = F.merlonLen * g.U, mH = F.merlonH * g.U;
   local(ctx, g, function (c) {
     // основание и зубцы (зубцы стоят на кромке, поэтому рисуем их до внутренней части)
+    octagon(c, lx + 4, 4, side, g.chamfer); c.fillStyle = 'rgba(0,0,0,0.42)'; c.fill();   // падающая тень вправо-вниз
     octagon(c, lx, 0, side, g.chamfer); outlined(c, C.stoneMid, 1.6);
     var n = F.merlonsPerSide, sides = [[-h, 0], [h, 0], [0, -h], [0, h]];
     sides.forEach(function (s, si) {
@@ -331,8 +317,8 @@ function drawFort(ctx, g, lx) {
     });
     // плоская каменная крыша и двор
     octagon(c, lx, 0, side * 0.84, g.chamfer * 0.84); outlined(c, C.stoneLit, 1.2);
-    c.fillStyle = C.courtyard; c.fillRect(lx - side * F.courtyard / 2, -side * F.courtyard / 2, side * F.courtyard, side * F.courtyard);
-    c.strokeStyle = C.seam; c.lineWidth = 1;
+    c.fillStyle = '#6b4b2e'; c.fillRect(lx - side * F.courtyard / 2, -side * F.courtyard / 2, side * F.courtyard, side * F.courtyard);
+    c.strokeStyle = '#3d291a'; c.lineWidth = 1;
     for (var q = -1; q <= 1; q += 2) { c.beginPath(); c.moveTo(lx - side * 0.36, q * side * 0.18); c.lineTo(lx + side * 0.36, q * side * 0.18); c.stroke(); }
     // ворота с аркой на наружной стороне (+y)
     var gw = F.gateW * g.U, gh = F.gateH * g.U;
