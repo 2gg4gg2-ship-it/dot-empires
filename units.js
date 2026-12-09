@@ -364,7 +364,8 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       }
       ctx.save(); ctx.translate(px, py);
       if (mirror) ctx.scale(-1, 1);
-      ctx.drawImage(sp, -size / 2, -size * 0.74, size, size);
+      const sz = size * 0.85;                                   // отряд на 15% компактнее
+      ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
       ctx.restore();
       if (kind === 'standard_bearer') banner(ctx, px, py, k, s.owner, t, f.i);
       if (fighting && !far && !ranged && f.i % 2 === 0) {                          // дуга удара и искры

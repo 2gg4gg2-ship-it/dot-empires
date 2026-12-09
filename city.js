@@ -1,4 +1,4 @@
-import { drawCapitalSprite, drawCitySprite, CAPITAL_D } from './capital-town.js?v=32';
+import { drawCapitalSprite, drawCitySprite, CAPITAL_D } from './capital-town.js?v=33';
 // Замок столицы в стиле сурового средневековья: 2.5D-спрайт на OffscreenCanvas (координаты 256x256, буфер x2, кэш по цвету страны).
 // Ров с тёмной водой и подъёмным мостом, частокол на земляном валу, каменная кладка с зубцами и деревянными галереями,
 // 4 башни с черепичными крышами цвета страны, герса, двор с фахверковыми домиками, донжон с контрфорсами и дымящей трубой.
@@ -407,7 +407,7 @@ export function drawCities(ctx, cam, dpr, st, econs, t, kk = 0.75) {
     const col = st.countries[e.id].color;
     e.cities.forEach((city, i) => {
       drawOne(ctx, cam, dpr, { x: city.x, y: city.y, color: col, id: e.id + i + 1 }, city.lv, t, kk);
-      const S = CAPITAL_D * cam.scale * kk, sx = (city.x - cam.x) * cam.scale + cam.viewW / 2, sy = (city.y - cam.y) * cam.scale + cam.viewH / 2;
+      const S = 120 * cam.scale, sx = (city.x - cam.x) * cam.scale + cam.viewW / 2, sy = (city.y - cam.y) * cam.scale + cam.viewH / 2;
       if (S < 20 || sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) return;
       const f = Math.max(9, Math.min(13, S / 8)), top = sy - S * CASTLE_TOP - Math.max(3, S * 0.03);
       ctx.font = `700 ${f}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

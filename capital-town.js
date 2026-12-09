@@ -5,9 +5,10 @@
 // 4 — барбакан, богатые дома, фонтан, стяги на башнях; 5 — башня-цитадель с золотым шпилем, бастионы, фонари, мозаика.
 // Город (kk = 0.75): тот же стиль, меньше домов и производственных построек.
 const U = 3;                       // пикселей холста на 1 м
-const WALL_R = 96;                 // радиус стены, м (диаметр 192 м)
+const WALL_R = 96;                 // радиус стены в метрах модели
+const K = 135 / WALL_R;            // масштаб мира: радиус стены 135 px (диаметр 270 px)
 const R = WALL_R + 6;              // радиус холста, м
-export const CAPITAL_D = R * 2;    // диаметр холста, м (размер спрайта на карте = CAPITAL_D * масштаб)
+export const CAPITAL_D = R * 2 * K; // диаметр спрайта, px мира (на карте = CAPITAL_D * масштаб)
 const WALL_T = 8;
 const TOW = 11;                    // радиус башен, м
 const APO = WALL_R * Math.cos(Math.PI / 8);      // апофема восьмиугольника
@@ -727,6 +728,8 @@ function dormer(c, x, y) {
 // центральный замок 38×32 м: объёмная кладка со светотенью, зубцы, бойницы, арочные ворота,
 // многоскатная сланцевая крыша со слуховыми окнами, знамёна, угловые башни; на Ур. 5 — башня-цитадель
 function keep(c, color, r, F) {
+  const KK = 84 / (38 * K);                                  // донжон 84×84 px
+  c.save(); c.scale(KK, KK);
   for (const [d, a] of [[5.5, 0.14], [4, 0.17], [2.6, 0.2]]) shadowRect(c, -19, -16, 38, 32, d, d, a);
   masonry(c, -19, -16, 38, 32, r);
   const lg = c.createLinearGradient(-19, -16, 19, 16);
@@ -765,10 +768,12 @@ function keep(c, color, r, F) {
   c.fillStyle = OAK; c.fillRect(-3, 12.6, 2.8, 3.4); c.fillRect(0.2, 12.6, 2.8, 3.4);
   c.strokeStyle = WOOD_RIB; c.lineWidth = 0.2; c.beginPath(); c.moveTo(0, 12.6); c.lineTo(0, 16); c.stroke();
   if (F.banners) { banner(c, -7.6, 9, 9); banner(c, 6.2, 9, 9); }
+  if (F.citadel) citadel(c, color);
+  c.restore();
+  const TR = 16 / K;                                          // угловые башни радиусом 16 px
   const corners = [[-19, -16], [19, -16], [-19, 16], [19, 16]];
   const pick = F.keepTowers === 2 ? [corners[0], corners[3]] : corners;
-  for (const [tx, ty] of pick) { tower(c, tx, ty, TOW, KEEP, true); if (F.flags) pennant(c, tx, ty, TOW, color, 5); }
-  if (F.citadel) citadel(c, color);
+  for (const [tx, ty] of pick) { tower(c, tx * KK, ty * KK, TR, KEEP, true); if (F.flags) pennant(c, tx * KK, ty * KK, TR, color, 5 / K); }
 }
 
 // крепостная башня стены: камень или дерево; на Ур. 4+ стяг страны, на Ур. 5 золотой шпиль
@@ -858,7 +863,7 @@ function build(css, lv, city) {
   const F = feats(lv, city);
   const cv = mkCanvas(CAPITAL_D * U);
   const c = cv.getContext('2d');
-  c.scale(U, U); c.translate(R, R);
+  c.scale(U * K, U * K); c.translate(R, R);
   const r = rnd(hashStr(css));                                    // один seed на страну: дома не переставляются при росте
   const busy = reserved(F);
   if (F.wall) groundOutside(c, r);
@@ -902,7 +907,7 @@ export function drawCapitalSprite(ctx, cam, dpr, x, y, color, lv = 1) {
 }
 // город: та же стилистика, уменьшение kk
 export function drawCitySprite(ctx, cam, dpr, x, y, color, lv = 1, kk = 0.75) {
-  drawAt(ctx, cam, x, y, spriteFor(color, lv, true), kk);
+  drawAt(ctx, cam, x, y, spriteFor(color, lv, true), 120 / CAPITAL_D);   // город: диаметр 120 px
 }
-export const CAPITAL_RADIUS = R;
+export const CAPITAL_RADIUS = R * K;
 
