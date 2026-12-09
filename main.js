@@ -11,11 +11,11 @@ import {
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
 import { drawBuildings, buildingAtScreen } from './worldview.js';
 import { drawSquads, squadAtScreen } from './units.js';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=130';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=135';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=130';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=130';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=135';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=135';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -879,7 +879,8 @@ function frameBody(now) {
     drawCastles(fxc, cam, dpr, st, econs.map(e => e.castle), t);
     drawCities(fxc, cam, dpr, st, econs, t);
     if (foundMode) drawFoundZone();
-    drawBuildings(fxc, cam, dpr, econs, selB && selB.kind !== 'castle' ? selB : null, t, flash);
+    // форты рисует render.js (drawWalls) сам; здесь их тень легла бы поверх корпуса башни, поэтому отдаём без фортов
+    drawBuildings(fxc, cam, dpr, econs.map(e => ({ ...e, buildings: e.buildings.filter(b => b.kind !== 'fort') })), selB && selB.kind !== 'castle' && selB.kind !== 'fort' ? selB : null, t, flash);
     if (wallA && (wallMode || placeKind === 'fort')) {                     // золотое кольцо: от какой башни пойдёт следующая стена
       const gx = (wallA.x - cam.x) * cam.scale + cam.viewW / 2, gy = (wallA.y - cam.y) * cam.scale + cam.viewH / 2;
       fxc.save(); fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
