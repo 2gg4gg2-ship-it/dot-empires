@@ -43,63 +43,48 @@ function merlonRing(c, R, n, mw, md, fill) {
 }
 
 // ---------- главная башня (форт): статика, кешируется в спрайт ----------
+// Цилиндр радиусом 15 px: основание с тенью, тело (камень или сруб), 8 зубцов по кромке, внутренний дощатый помост.
+// Контур #1a1817. Флаг в цвет страны рисует drawFortLive. Если что-то из отрисовки падает, остаётся простой круг,
+// а не одна тень.
+const FT = { R: 15, OUTLINE: '#1a1817', DECK: '#6b4b2e', DECK_LINE: '#3d291a', STONE: '#8c867c', STONE_LIT: '#a39d91', WOOD: '#6e4a2a' };
 export function drawFortStatic(c, lv, col) {
-  const g = c.createRadialGradient(0, 0, 18, 0, 0, PAD_R);                         // утрамбованная площадка с мягким краем
-  g.addColorStop(0, 'rgba(110,99,79,0.97)'); g.addColorStop(0.72, 'rgba(110,99,79,0.82)'); g.addColorStop(1, 'rgba(110,99,79,0)');
-  c.fillStyle = g; c.beginPath(); c.arc(0, 0, PAD_R, 0, TAU); c.fill();
-  c.fillStyle = 'rgba(8,10,6,0.36)'; c.beginPath(); c.ellipse(8, 9, 26, 25, 0, 0, TAU); c.fill();   // тень вправо-вниз
-  const R = FORT_R, wood = lv === 1;
-  c.beginPath(); c.arc(0, 0, R + 2, 0, TAU); c.fillStyle = wood ? '#5e3b1a' : '#7d7a6c'; c.fill();   // сплошное основание: трава не просвечивает
-  if (wood) {                                                                      // Ур. 1: круглый сруб, брёвна по периметру, настил с люком
-    const n = 18;
-    for (let i = 0; i < n; i++) {
-      const a = i / n * TAU, x = Math.cos(a) * (R - 3.4), y = Math.sin(a) * (R - 3.4);
-      c.beginPath(); c.arc(x, y, 3.9, 0, TAU); c.fillStyle = i % 2 ? '#6e4522' : '#7c4d25'; c.fill(); line(c, 0.9);
-      c.beginPath(); c.arc(x - 0.9, y - 1, 1.3, 0, TAU); c.fillStyle = 'rgba(190,130,70,0.55)'; c.fill();     // блик торца
-    }
-    const fr = R - 7.2;
-    c.save(); c.beginPath(); c.arc(0, 0, fr, 0, TAU); c.clip();
-    c.fillStyle = '#6e5036'; c.fillRect(-fr, -fr, fr * 2, fr * 2);
-    c.strokeStyle = 'rgba(40,26,14,0.6)'; c.lineWidth = 0.9;
-    for (let x = -fr; x < fr; x += 3.6) { c.beginPath(); c.moveTo(x, -fr); c.lineTo(x, fr); c.stroke(); }
+  try { fortTowerBody(c, lv); }
+  catch (err) {
+    console.error('fort tower draw', err);
+    c.beginPath(); c.arc(0, 0, FT.R, 0, TAU); c.fillStyle = FT.STONE; c.fill(); c.lineWidth = 1.4; c.strokeStyle = FT.OUTLINE; c.stroke();
+  }
+}
+function fortTowerBody(c, lv) {
+  const R = FT.R, wood = lv === 1, edge = FT.OUTLINE;
+  // 1) тень вправо-вниз и тёмное основание
+  c.beginPath(); c.arc(3.2, 4, R + 2.2, 0, TAU); c.fillStyle = 'rgba(8,10,6,0.4)'; c.fill();
+  c.beginPath(); c.arc(0, 0, R + 1.6, 0, TAU); c.fillStyle = '#4a4640'; c.fill(); c.lineWidth = 1.2; c.strokeStyle = edge; c.stroke();
+  // 2) 8 зубцов по кромке, стоят снаружи цилиндра
+  const mn = 8, mFill = wood ? FT.WOOD : FT.STONE_LIT;
+  for (let i = 0; i < mn; i++) {
+    c.save(); c.rotate(i / mn * TAU);
+    c.beginPath(); c.rect(R - 1.4, -2.3, 5.2, 4.6); c.fillStyle = mFill; c.fill(); c.lineWidth = 1.1; c.strokeStyle = edge; c.stroke();
     c.restore();
-    c.beginPath(); c.arc(0, 0, fr, 0, TAU); line(c, 1);
-    c.fillStyle = '#4a321c'; c.fillRect(-4, -4, 8, 8); c.lineWidth = 1; c.strokeStyle = OUT; c.strokeRect(-4, -4, 8, 8);          // люк
-    c.beginPath(); c.arc(0, 0, 1.2, 0, TAU); c.fillStyle = '#3a3f45'; c.fill();
-    return;
   }
-  const stone = '#8c867c', rg = c.createRadialGradient(-8, -8, 3, 0, 0, R);        // каменное кольцо с объёмом сверху-слева
-  rg.addColorStop(0, mixc(stone, 0.16)); rg.addColorStop(1, mixc(stone, -0.2));
-  c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fillStyle = rg; c.fill();
-  c.strokeStyle = '#3d3a35'; c.lineWidth = 0.8;                                    // кладка: кольцевые и радиальные швы
-  const rings = lv >= 3 ? [R * 0.9, R * 0.78, R * 0.66] : [R * 0.88, R * 0.72];
-  for (const r of rings) { c.beginPath(); c.arc(0, 0, r, 0, TAU); c.stroke(); }
-  rings.forEach((r, k) => { const m = 18 + k * 2; for (let i = 0; i < m; i++) { const a = (i + (k % 2) * 0.5) / m * TAU, r0 = k ? rings[k - 1] : R, r1 = r; c.beginPath(); c.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); c.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); c.stroke(); } });
-  const mn = lv === 2 ? 12 : lv === 3 ? 10 : 12;
-  merlonRing(c, R, mn, lv === 3 ? 8 : 7, lv === 3 ? 7 : 6, mixc('#8c867c', lv >= 3 ? 0.12 : 0.04));
-  for (let i = 0; i < mn; i++) { const a = i / mn * TAU; c.save(); c.rotate(a); c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(R - (lv === 3 ? 5.6 : 4.8), -(lv === 3 ? 4 : 3.5), 1.6, lv === 3 ? 8 : 7); c.restore(); }   // фаска сверху
-  c.beginPath(); c.arc(0, 0, R, 0, TAU); line(c, 1.5);
-  const fr = R - 7;                                                                // площадка внутри
-  c.save(); c.beginPath(); c.arc(0, 0, fr, 0, TAU); c.clip();
-  c.fillStyle = lv === 2 ? '#7a5c3a' : '#6e6a63'; c.fillRect(-fr, -fr, fr * 2, fr * 2);   // Ур. 2: деревянный настил
-  c.strokeStyle = 'rgba(30,22,12,0.5)'; c.lineWidth = 0.8;
-  for (let x = -fr; x < fr; x += 3.8) { c.beginPath(); c.moveTo(x, -fr); c.lineTo(x, fr); c.stroke(); }
+  // 3) тело цилиндра: объём света сверху-слева
+  const g = c.createRadialGradient(-4, -4, 2, 0, 0, R);
+  if (wood) { g.addColorStop(0, '#8a5d33'); g.addColorStop(1, '#4a2f16'); }
+  else { g.addColorStop(0, mixc(FT.STONE, 0.2)); g.addColorStop(1, mixc(FT.STONE, -0.22)); }
+  c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fillStyle = g; c.fill(); c.lineWidth = 1.4; c.strokeStyle = edge; c.stroke();
+  if (!wood) {                                                                    // кладка: кольцевой шов
+    c.beginPath(); c.arc(0, 0, R * 0.72, 0, TAU); c.strokeStyle = 'rgba(40,36,30,0.55)'; c.lineWidth = 0.8; c.stroke();
+  }
+  // 4) внутренний дощатый помост
+  const pr = R - 4;
+  c.save(); c.beginPath(); c.arc(0, 0, pr, 0, TAU); c.clip();
+  c.fillStyle = FT.DECK; c.fillRect(-pr, -pr, pr * 2, pr * 2);
+  c.strokeStyle = FT.DECK_LINE; c.lineWidth = 0.8;
+  for (let y = -pr + 2.2; y < pr; y += 2.6) { c.beginPath(); c.moveTo(-pr, y); c.lineTo(pr, y); c.stroke(); }
   c.restore();
-  c.beginPath(); c.arc(0, 0, fr, 0, TAU); line(c, 1);
-  if (lv >= 4) {                                                                   // 4 угловые малые башенки r 6 с мини-крышами в цвет страны
-    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const x = sx * R * 0.72, y = sy * R * 0.72;
-      c.fillStyle = 'rgba(8,10,6,0.3)'; c.beginPath(); c.arc(x + 2.4, y + 3, 6.6, 0, TAU); c.fill();
-      c.save(); c.translate(x, y);
-      c.beginPath(); c.arc(0, 0, 6, 0, TAU); c.fillStyle = '#8a8478'; c.fill(); line(c, 1.2);
-      merlonRing(c, 6, 7, 3, 2.6, '#9a948a');
-      cone(c, 0, 0, 4.2, col, false);
-      c.restore();
-    }
-  }
-  const cr = lv === 2 ? 10 : lv === 3 ? 12 : 14;                                   // шатровая крыша в цвет страны
-  cone(c, 0, 0, cr, col, lv >= 3);
-  if (lv >= 3) { c.beginPath(); c.arc(0, 0, cr, 0, TAU); c.strokeStyle = '#e0b84a'; c.lineWidth = 1.6; c.stroke(); line(c, 0.6); }   // золотой обод
+  c.beginPath(); c.arc(0, 0, pr, 0, TAU); c.lineWidth = 1; c.strokeStyle = edge; c.stroke();
+  // 5) люк в центре и золотой обод на высоких уровнях
+  c.fillStyle = '#3a2716'; c.fillRect(-2, -2, 4, 4); c.lineWidth = 0.8; c.strokeStyle = edge; c.strokeRect(-2, -2, 4, 4);
+  if (lv >= 3) { c.beginPath(); c.arc(0, 0, R - 0.6, 0, TAU); c.strokeStyle = '#d4af37'; c.lineWidth = 1; c.stroke(); }
 }
 
 // ---------- живые детали: флаг, баллиста, дым ----------

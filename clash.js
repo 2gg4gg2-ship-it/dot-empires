@@ -6,6 +6,9 @@ export const TOWER_R = 10.5;           // радиус башни (34 м)
 export const CITY_R = 35;                  // радиус города
 export const CAP_R = 50;                   // радиус столицы
 export const WALL_HALF = M.WALL_W / 2;     // полуширина стены
+export const ROAD_HALF = M.ROAD_MAIN / 2;     // полуширина главного тракта: 6 px
+export const PATH_HALF = M.ROAD_VILLAGE / 2;  // полуширина тропинки и деревенской улочки: 3 px
+export const ROAD_GAP = 4;                  // зазор между зданием и дорогой
 export const CLEAR = 2;                    // зазор до стены и башни
 
 // расстояние от точки до отрезка
@@ -57,4 +60,18 @@ export function wallBuildingClash(econs, caps, a, b) {
     }
   }
   return null;
+}
+
+// Здание радиуса r (центр x,y) не должно стоять на дороге: расстояние до отрезка меньше r + полуширина дороги + ROAD_GAP.
+// list — массив дорог (pts, bb); half — полуширина этих дорог. Возвращает true, если место занято дорогой.
+export function onRoad(list, x, y, r, half) {
+  for (const rd of list || []) {
+    const b = rd.bb, m = r + half + ROAD_GAP;
+    if (!b || x < b[0] - m || y < b[1] - m || x > b[2] + m || y > b[3] + m) continue;
+    for (let i = 0; i + 1 < rd.pts.length; i++) {
+      const p = rd.pts[i], q = rd.pts[i + 1];
+      if (segDist(x, y, p[0], p[1], q[0], q[1]) < m) return true;
+    }
+  }
+  return false;
 }
