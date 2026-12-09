@@ -230,6 +230,11 @@ function drawIcon(type, team) {
   return cv;
 }
 
+// значки новых типов: палитра и эмблема берутся у ближайшего старого рода войск
+for (const [t, from] of [['shieldbearer', 'infantry'], ['spearman', 'infantry'], ['scout', 'cavalry'], ['archer', 'sniper'], ['crossbowman', 'sniper'], ['battering_ram', 'tank']]) {
+  PAL[t] = PAL[from]; EMBLEM[t] = EMBLEM[from];
+}
+
 export function makeSprites() {
   const coins = {}, icons = {};
   for (const type of Object.keys(PAL)) {

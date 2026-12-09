@@ -38,6 +38,13 @@ export const TYPES = {
   cavalry:   { name: 'Конница',    n: 8,  hp: 14,  dps: 3.2, range: 36,  speed: 105, armor: 0,  dot: 8 },
   artillery: { name: 'Артиллерия', n: 3,  hp: 30,  dps: 9,   range: 260, speed: 22, armor: 0.1, dot: 10 },
   tank:      { name: 'Танк',       n: 2,  hp: 120, dps: 10,  range: 110, speed: 38, armor: 0.5, dot: 13 },
+  // новые типы: параметры пехоты (временно)
+  shieldbearer:  { name: 'Щитоносцы',     n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
+  archer:        { name: 'Лучники',       n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
+  crossbowman:   { name: 'Арбалетчики',   n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
+  spearman:      { name: 'Копейщики',     n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
+  scout:         { name: 'Разведчики',    n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
+  battering_ram: { name: 'Осадный таран', n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
 };
 export const count = s => (s.hp > 0 ? Math.max(1, Math.ceil(s.hp / TYPES[s.type].hp)) : 0);
 const SPEED_K = 1.5;   // карта большая: отряды идут быстрее, чем в тестовом бою

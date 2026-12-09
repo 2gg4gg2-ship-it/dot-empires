@@ -9,7 +9,8 @@ import {
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP,
 } from './economy.js';
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
-import { drawBuildings, drawSquads, squadAtScreen, buildingAtScreen } from './worldview.js';
+import { drawBuildings, buildingAtScreen } from './worldview.js';
+import { drawSquads, squadAtScreen } from './units.js';
 import { drawCastles, drawCities, castleSizePx } from './city.js?v=30';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
@@ -246,6 +247,12 @@ const ICONS = {
   sniper: '<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
   cavalry: '<path d="M8 21c0-5 2-8 0-11l3-6 1 3c3 0 7 3 7 8l-3 1c0-2-1-3-3-3l-1 8z" fill="currentColor"/>',
   artillery: '<circle cx="12" cy="7" r="4" fill="currentColor"/><circle cx="7" cy="16" r="4" fill="currentColor"/><circle cx="17" cy="16" r="4" fill="currentColor"/>',
+  shieldbearer: '<path d="M12 3l7 3v6c0 5-4 8-7 9-3-1-7-4-7-9V6z" fill="currentColor"/>',
+  archer: '<path d="M7 3c8 3 8 15 0 18M7 3v18M7 12h12M16 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  crossbowman: '<path d="M3 12h17M8 6c4 2 4 10 0 12M20 12l-3-2.5M20 12l-3 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  spearman: '<path d="M4 21L17 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M15 3l6 3-3 6-3-9z" fill="currentColor"/>',
+  scout: '<path d="M5 19l8-8M19 19l-8-8M13 11l1.5-5.5M11 11L9.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  battering_ram: '<rect x="3" y="10" width="14" height="5" rx="2" fill="currentColor"/><path d="M17 9l4.5 3.5-4.5 3.5z" fill="currentColor"/><circle cx="8" cy="18.5" r="2.4" fill="currentColor"/><circle cx="14" cy="18.5" r="2.4" fill="currentColor"/>',
   tank: '<rect x="2.5" y="13" width="19" height="6" rx="3" fill="currentColor"/><rect x="6" y="8.5" width="9" height="5" rx="1.5" fill="currentColor"/><path d="M14 11h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   dip: '<path d="M3 12l4-4 4 2 4-2 6 4M3 12l5 6 3-2M21 12l-5 6-3-2M8 18l2 2M16 18l-2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',

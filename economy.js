@@ -46,8 +46,15 @@ export const TROOPS = {
   cavalry:   { name: 'Конница',    need: 3, cost: { food: 40, gold: 55, wood: 20 } },
   artillery: { name: 'Артиллерия', need: 4, cost: { wood: 60, gold: 80, iron: 20 } },
   tank:      { name: 'Танк',       need: 5, cost: { gold: 160, iron: 80 } },
+  // новые типы: пока цена и требования как у пехоты
+  shieldbearer:  { name: 'Щитоносцы',    need: 1, cost: { food: 30, gold: 20 } },
+  archer:        { name: 'Лучники',      need: 1, cost: { food: 30, gold: 20 } },
+  crossbowman:   { name: 'Арбалетчики',  need: 1, cost: { food: 30, gold: 20 } },
+  spearman:      { name: 'Копейщики',    need: 1, cost: { food: 30, gold: 20 } },
+  scout:         { name: 'Разведчики',   need: 1, cost: { food: 30, gold: 20 } },
+  battering_ram: { name: 'Осадный таран', need: 1, cost: { food: 30, gold: 20 } },
 };
-export const TROOP_ORDER = ['infantry', 'sniper', 'cavalry', 'artillery', 'tank'];
+export const TROOP_ORDER = ['infantry', 'shieldbearer', 'archer', 'crossbowman', 'spearman', 'cavalry', 'scout', 'battering_ram'];
 
 export function createEconomy(id, name) {
   return { id, name, res: { ...START_RES }, castle: 1, capHp: CASTLE.hp, buildings: [], cities: [], nextId: 1, age: 1, morale: 100 };
