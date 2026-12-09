@@ -63,13 +63,17 @@ export function wallBuildingClash(econs, caps, a, b) {
 }
 
 // Здание радиуса r (центр x,y) не должно стоять на дороге: расстояние до отрезка меньше r + полуширина дороги + ROAD_GAP.
-// list — массив дорог (pts, bb); half — полуширина этих дорог. Возвращает true, если место занято дорогой.
+// list — дороги (pts, w — ширина полотна, bb — рамка); half — полуширина по умолчанию, если у дороги нет w.
 export function onRoad(list, x, y, r, half) {
   for (const rd of list || []) {
-    const b = rd.bb, m = r + half + ROAD_GAP;
-    if (!b || x < b[0] - m || y < b[1] - m || x > b[2] + m || y > b[3] + m) continue;
-    for (let i = 0; i + 1 < rd.pts.length; i++) {
-      const p = rd.pts[i], q = rd.pts[i + 1];
+    const pts = rd.pts;
+    if (!pts || pts.length < 2) continue;
+    const hw = rd.w ? rd.w / 2 : half, m = r + hw + ROAD_GAP;
+    let b = rd.bb;
+    if (!b) { b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of pts) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); } rd.bb = b; }
+    if (x < b[0] - m || y < b[1] - m || x > b[2] + m || y > b[3] + m) continue;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const p = pts[i], q = pts[i + 1];
       if (segDist(x, y, p[0], p[1], q[0], q[1]) < m) return true;
     }
   }

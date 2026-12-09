@@ -5,7 +5,7 @@
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
 import { borderWidth } from './overlay.js';
 import { SpatialGrid } from './spatial.js';
-import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=115';
+import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=120';
 import { COLORS } from './strategy.js';
 import { maxHpOf } from './economy.js';
 import { ROAD_W } from './scale.js';
@@ -578,6 +578,12 @@ function gateSpot(w) {
 // Форты, стены, башенки и ворота строго сверху. Всё рисуется внутри одного блока трансформации камеры (мировые координаты),
 // поэтому при скролле и зуме ничего не пересчитывается и не мерцает. Стена пропускается, только если оба конца и центр дальше 700 px за краем экрана.
 const fortCache = new Map();
+// есть ли в центре спрайта хоть какой-то непрозрачный пиксель (проверяется один раз на каждый вид башни)
+function hasInk(c, centre, SS) {
+  const d = c.getImageData(Math.round(centre) - 8, Math.round(centre) - 8, 16, 16).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
+  return false;
+}
 function fortSprite(lv, col) {
   const key = lv + col;
   let cv = fortCache.get(key);
@@ -586,11 +592,15 @@ function fortSprite(lv, col) {
     cv = document.createElement('canvas'); cv.width = cv.height = half * 2 * SS;
     const c = cv.getContext('2d'); c.scale(SS, SS); c.translate(half, half);
     drawFortStatic(c, lv, col);
+    if (!hasInk(c, half * SS, SS)) {                  // пустой спрайт (сбой отрисовки): рисуем запасной круг, а не одну тень
+      c.setTransform(SS, 0, 0, SS, half * SS, half * SS);
+      c.beginPath(); c.arc(0, 0, 15, 0, Math.PI * 2); c.fillStyle = '#8c867c'; c.fill(); c.lineWidth = 1.4; c.strokeStyle = '#1a1817'; c.stroke();
+    }
     fortCache.set(key, cv);
   }
   return cv;
 }
-import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=115';
+import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=120';
 const WALL_SCALE = 0.75, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 0.75 = 36 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;
@@ -672,6 +682,7 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
       ctx.save(); ctx.translate(b.x, b.y);
       if (b.hp <= 0) drawFortRuins(ctx, t, seed);
       else {
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0; ctx.setLineDash([]);   // башня не наследует состояние холста от стен
         ctx.drawImage(fortSprite(lv, col), -34, -34, 68, 68);
         const sh = shots.find(s => s.x0 === b.x && s.life > 0);
         const aim = sh ? Math.atan2(sh.y1 - sh.y0, sh.x1 - sh.x0) : Math.sin(t * 0.5 + b.id) * 0.9;
