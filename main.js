@@ -11,11 +11,11 @@ import {
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
 import { drawBuildings, buildingAtScreen } from './worldview.js';
 import { drawSquads, squadAtScreen } from './units.js';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=30';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=105';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=27';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=27';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=105';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=105';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';

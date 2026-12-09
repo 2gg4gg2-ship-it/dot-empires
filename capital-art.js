@@ -101,9 +101,6 @@ function build(color) {
   for (const b of houses) house(c, b.x, b.y, b.w, b.h, ROOFS[Math.floor(r() * ROOFS.length)], r);
 
   // четыре производственные постройки в кварталах
-  // 1) кузница: каменная печь с трубой и красным отблеском горна, наковальня
-  { const x = -40 - 6, y = -40 - 5; shadowRect(c, x, y, 12, 10); rect(c, x, y, 12, 10, STONE, 0.8);
-    rect(c, x + 8.5, y - 4, 2.4, 5, '#4b4a48', 0.5); circ(c, x + 3, y + 5, 1.6, '#d9542b', 0.4); rect(c, x + 6, y + 6, 3, 2, '#2b2d30', 0.4); }
   // 2) ферма: амбар с соломенной крышей и грядки
   { const x = 40 - 7, y = -40 - 5; shadowRect(c, x, y, 14, 10); rect(c, x, y, 14, 10, '#c9a84a', 0.8);
     c.beginPath(); c.moveTo(x + 1, y + 5); c.lineTo(x + 13, y + 5); c.lineWidth = 0.5; c.strokeStyle = 'rgba(80,60,20,0.6)'; c.stroke();
