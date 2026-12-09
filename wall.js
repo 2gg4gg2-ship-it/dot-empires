@@ -39,7 +39,7 @@ var CONFIG = {
   smallTower: { radius: 0.25, out: 0.15, roofR: 0.14 },
 
   // стена: ширина 0.36 U, кладка в краях — ряд блоков 0.12 U, настил между ними
-  wall: { widths: { 1: 0.361, 2: 0.417, 3: 0.444, 4: 0.5 }, stoneShare: 0.4, width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.12, merlonH: 0.1, merlonGap: 0.12 },
+  wall: { widths: { 1: 0.361, 2: 0.417, 3: 0.444, 4: 0.5 }, stoneShare: 0.4, width: 0.36, rowH: 0.12, blockW: 0.25, plankW: 0.1, merlonLen: 0.104, merlonH: 0.073, merlonGap: 0.063 },   // зубцы 5×3.5 px с шагом 8 px
 
   pal: {                                                         // палитры стен по уровням
     1: { logA: '#7c4d25', logLit: '#a36a38', logLine: '#241509', plank: '#694220', hoop: '#2b2d30' },
@@ -229,9 +229,11 @@ function drawWallBody(ctx, g, seed) {
     c.strokeStyle = 'rgba(25,18,10,0.5)'; c.lineWidth = 1;
     for (x = d * 1.5; x < g.L; x += d * 1.5) { c.beginPath(); c.moveTo(x, -W / 2 + E); c.lineTo(x, W / 2 - E); c.stroke(); }
     c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(0, W / 2 - E - 1.4, g.L, 1.4);
-    if (g.lv === 4) {                                         // гранит: контрфорсы каждые 30 px, золотые и железные стяжки
-      for (x = 15; x < g.L; x += 30) { c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, W / 2, 5, 3.2); c.lineWidth = 1; c.strokeStyle = C.outline; c.strokeRect(x - 2.5, W / 2, 5, 3.2); c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); c.strokeRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); }
-      for (x = 30, y = 0; x < g.L; x += 30, y++) { c.fillStyle = y % 2 ? P.gold : P.iron; c.fillRect(x - 1, -W / 2, 2, W); }
+    c.strokeStyle = '#1a1817'; c.lineWidth = 1.3;                // тёмная обводка обоих краёв монолитного тела
+    c.beginPath(); c.moveTo(0, -W / 2); c.lineTo(g.L, -W / 2); c.moveTo(0, W / 2); c.lineTo(g.L, W / 2); c.stroke();
+    if (g.lv === 4) {                                         // гранит: контрфорсы каждые 44 px, золотые и железные стяжки
+      for (x = 22; x < g.L; x += 44) { c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, W / 2, 5, 3.2); c.lineWidth = 1; c.strokeStyle = C.outline; c.strokeRect(x - 2.5, W / 2, 5, 3.2); c.fillStyle = '#5c5851'; c.fillRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); c.strokeRect(x - 2.5, -W / 2 - 3.2, 5, 3.2); }
+      for (x = 44, y = 0; x < g.L; x += 44, y++) { c.fillStyle = y % 2 ? P.gold : P.iron; c.fillRect(x - 1, -W / 2, 2, W); }
     }
   });
 }

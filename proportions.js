@@ -16,4 +16,7 @@ export const M = {
   // постройки (ширина × высота, м)
   FARM: [38, 32], BARRACKS: [42, 30], FORGE: [26, 22], MARKET: [34, 28], SAWMILL: [30, 24],
 };
+// множитель внешних зданий: 1.55 / 0.99 к прежнему размеру (BUILDING_SCALE в scale.js = 1.55)
+const BF = 1.55 / 0.99;
+for (const k of ['FARM', 'BARRACKS', 'FORGE', 'MARKET', 'SAWMILL']) M[k] = M[k].map(v => Math.round(v * BF));
 export const CITY_RATIO = M.TOWN / M.CAPITAL;      // 0.738
