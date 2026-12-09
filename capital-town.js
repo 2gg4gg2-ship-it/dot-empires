@@ -637,10 +637,55 @@ function storehouse(c, r) {
   for (let i = 0; i < 3; i++) { circ(c, x + 10 + i * 2.6, y + h + 5, 1.15, '#7a4c26', 0.3); c.beginPath(); c.arc(x + 10 + i * 2.6, y + h + 5, 0.7, 0, Math.PI * 2); c.strokeStyle = '#2a1c10'; c.lineWidth = 0.16; c.stroke(); }
 }
 
-function forgeTown(c) {                                   // настоящая кузница из town.js, вписана в квартал 26×22 м
-  c.save(); c.translate(-44, -44); c.scale(0.2, 0.2); c.translate(5, -18);
-  drawForgeOnly(c, 3);
-  c.restore();
+function forgeTown(c) {                                   // детальная кузница 34×26 м, вид сверху; центр (-44, -44)
+  const x0 = -61, y0 = -57, T = Math.PI * 2;
+  // навес: двускатная кровля на 4 столбах (справа), тень +3,+3
+  const ax = x0 + 15, ay = y0 + 1, aw = 18, ah = 14;
+  c.fillStyle = 'rgba(0,0,0,0.38)'; c.fillRect(ax + 3, ay + 3, aw, ah);
+  // земля под навесом и тёплый отблеск перед топкой
+  const fx = x0 + 9, fy = y0 + 13;
+  const glow = c.createRadialGradient(fx, fy + 6, 0, fx, fy + 6, 12); glow.addColorStop(0, 'rgba(255,120,40,0.55)'); glow.addColorStop(1, 'rgba(255,120,40,0)');
+  c.fillStyle = glow; c.beginPath(); c.arc(fx, fy + 6, 12, 0, T); c.fill();
+  // каменная печь: восьмиугольник #6b665e, отдельные камни и швы #24221f
+  c.fillStyle = 'rgba(0,0,0,0.38)'; c.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; c.lineTo(fx + 3 + Math.cos(a) * 9, fy + 3 + Math.sin(a) * 9); } c.closePath(); c.fill();
+  c.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; c.lineTo(fx + Math.cos(a) * 9, fy + Math.sin(a) * 9); } c.closePath(); c.fillStyle = '#6b665e'; c.fill(); ol(c, 0.9);
+  c.strokeStyle = '#24221f'; c.lineWidth = 0.35;
+  for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; c.beginPath(); c.moveTo(fx + Math.cos(a) * 5.5, fy + Math.sin(a) * 5.5); c.lineTo(fx + Math.cos(a) * 9, fy + Math.sin(a) * 9); c.stroke(); }
+  for (const rr of [5.5, 7.3]) { c.beginPath(); c.arc(fx, fy, rr, 0, T); c.stroke(); }
+  // кирпичная дымовая труба
+  c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(fx - 3 + 2, fy - 8 + 2, 6, 6);
+  rect(c, fx - 3, fy - 8, 6, 6, '#8a4a34', 0.8);
+  c.strokeStyle = '#4a2418'; c.lineWidth = 0.3; for (let q = 1; q < 6; q += 1.5) { c.beginPath(); c.moveTo(fx - 3, fy - 8 + q); c.lineTo(fx + 3, fy - 8 + q); c.stroke(); }
+  rect(c, fx - 1.6, fy - 6.6, 3.2, 3.2, '#241b18', 0.5);
+  // открытая топка с огнём #ff5e1a -> #ffbe3b
+  const fg = c.createRadialGradient(fx, fy + 1.5, 0, fx, fy + 1.5, 4); fg.addColorStop(0, '#ffbe3b'); fg.addColorStop(1, '#ff5e1a');
+  c.fillStyle = '#1a1210'; c.beginPath(); c.arc(fx, fy + 1.5, 4.2, 0, T); c.fill();
+  c.fillStyle = fg; c.beginPath(); c.moveTo(fx - 3, fy + 3.5); c.quadraticCurveTo(fx - 3, fy, fx - 0.6, fy - 1.8); c.quadraticCurveTo(fx, fy + 0.4, fx + 1.4, fy - 0.8); c.quadraticCurveTo(fx + 3.2, fy + 0.6, fx + 3, fy + 3.5); c.closePath(); c.fill();
+  // навес: доски, рёбра балок, столбы
+  rect(c, ax, ay, aw, ah, '#69472b', 0.8);
+  c.fillStyle = '#7b5636'; c.fillRect(ax, ay, aw, ah / 2);
+  c.strokeStyle = '#3d291a'; c.lineWidth = 0.3; for (let q = 1.5; q < aw; q += 1.8) { c.beginPath(); c.moveTo(ax + q, ay); c.lineTo(ax + q, ay + ah); c.stroke(); }
+  c.lineWidth = 0.9; c.beginPath(); c.moveTo(ax, ay + ah / 2); c.lineTo(ax + aw, ay + ah / 2); c.stroke();
+  for (const [px, py] of [[ax + 0.6, ay + 0.6], [ax + aw - 0.6, ay + 0.6], [ax + 0.6, ay + ah - 0.6], [ax + aw - 0.6, ay + ah - 0.6]]) circ(c, px, py, 0.8, '#4a321c', 0.3);
+  // колода + двурогая наковальня #4a5059, блик #b8c2cf
+  const nx = x0 + 17, ny = y0 + 19;
+  c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.arc(nx + 2, ny + 2, 3.6, 0, T); c.fill();
+  circ(c, nx, ny, 3.6, '#5e3e24', 0.7); c.strokeStyle = '#3d291a'; c.lineWidth = 0.25; c.beginPath(); c.arc(nx, ny, 2.2, 0, T); c.stroke();
+  c.beginPath(); c.moveTo(nx - 4.4, ny - 0.4); c.lineTo(nx - 2.2, ny - 1.6); c.lineTo(nx + 1.8, ny - 1.6); c.lineTo(nx + 4.4, ny - 0.2); c.lineTo(nx + 1.8, ny + 0.4); c.lineTo(nx + 1.4, ny + 1.6); c.lineTo(nx - 1.8, ny + 1.6); c.lineTo(nx - 2.2, ny + 0.4); c.closePath(); c.fillStyle = '#4a5059'; c.fill(); ol(c, 0.5);
+  c.strokeStyle = '#b8c2cf'; c.lineWidth = 0.5; c.beginPath(); c.moveTo(nx - 2, ny - 1); c.lineTo(nx + 1.6, ny - 1); c.stroke();
+  // кадка с водой #365f82
+  const wx = x0 + 4, wy = y0 + 23;
+  circ(c, wx, wy, 2.6, '#6b4a24', 0.6); circ(c, wx, wy, 1.9, '#365f82', 0.3);
+  c.strokeStyle = '#8fb4d0'; c.lineWidth = 0.3; c.beginPath(); c.arc(wx - 0.4, wy - 0.4, 1, 3.6, 5.2); c.stroke();
+  // куча угля #232426
+  for (const [dx, dy, r] of [[0, 0, 1.6], [2, 0.8, 1.3], [-1.6, 1, 1.2], [0.8, 2, 1.2], [3.2, 2, 0.9]]) circ(c, x0 + 8 + dx, y0 + 5 + dy - 2.5 + 20 - 14, r, '#232426', 0.3);
+  // штабель железных слитков
+  for (let i = 0; i < 3; i++) for (let j = 0; j <= i; j++) { const bx = x0 + 22 + j * 3.4 - i * 1.7, by = y0 + 21 + i * 1.6; rect(c, bx, by, 3, 1.4, '#9aa3ad', 0.3); c.fillStyle = '#e1e7ee'; c.fillRect(bx + 0.2, by + 0.2, 2.6, 0.4); }
+  // оружейная стойка с мечами и щитами
+  const rx = x0 + 26, ry = y0 + 4;
+  rect(c, rx, ry + 15, 8, 1.4, '#4a321c', 0.4);
+  for (let i = 0; i < 3; i++) { c.fillStyle = '#c3cad2'; c.fillRect(rx + 1 + i * 2.4, ry + 6, 0.8, 9.5); c.fillStyle = '#4a321c'; c.fillRect(rx + 0.2 + i * 2.4, ry + 14, 2.4, 0.8); }
+  circ(c, rx + 6.4, ry + 3.4, 2.2, '#2d5594', 0.4); circ(c, rx + 6.4, ry + 3.4, 0.7, '#b8c2cf', 0.2);
 }
 function productionBuildings(c, r) { forgeTown(c); farm(c, r); sawmill(c, r); storehouse(c, r); }
 

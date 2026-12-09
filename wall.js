@@ -15,8 +15,8 @@ var CONFIG = {
   shadow: { dx: 0.15, dy: 0.15, alpha: 0.3, offscreen: false },   // тень вправо-вниз, в долях U
 
   colors: {
-    stoneLit: '#c2bfae', stoneMid: '#a8a596', stoneDark: '#6e6c60',
-    seam: '#4a483f', cornice: '#8c897b', baseStone: '#7d7a6c', outline: '#1a1a1a',
+    stoneLit: '#c2bfae', stoneMid: '#857f75', stoneDark: '#6e6c60',
+    seam: '#4a483f', cornice: '#8c897b', baseStone: '#7d7a6c', outline: '#1a1817',
     loophole: '#2b2b2b', door: '#3b2a1a', doorFrame: '#6e6c60',
     roofLit: '#5b8bd0', roofMid: '#3f6fb5', roofDark: '#2d4f86',
     pole: '#3b2a1a', plankA: '#8a6a45', plankB: '#6e5233', plankSeam: '#3b2a1a',
@@ -32,7 +32,7 @@ var CONFIG = {
   tower: { radius: 0.5, baseRing: 0.58, cornice: 0.54, gallery: 0.38, roofR: 0.28, merlons: 10, merlonLen: 0.12, merlonH: 0.08, roofFacets: 12 },
 
   // форт на концах стены: квадратный бастион со скошенными углами, плоская каменная крыша, без синего конуса
-  fort: { side: 0.625, chamfer: 0.14, merlonsPerSide: 4, merlonLen: 0.12, merlonH: 0.1, courtyard: 0.6,   // форт 30 px (радиус 15)
+  fort: { side: 0.625, chamfer: 0.14, merlonsPerSide: 2, merlonLen: 0.12, merlonH: 0.1, courtyard: 0.6,   // форт 30 px (радиус 15)
           gateW: 0.24, gateH: 0.3, poleH: 0.55 },
 
   // малая башня посередине стены, выступает наружу (нижне-левая сторона)
@@ -155,7 +155,7 @@ function drawMoss(ctx, g, seed, hp) {
 // Слой 2: общая тень всех объёмов, один раз с прозрачностью (без наложения теней друг на друга)
 var shadowCanvas = null;
 function drawShadow(ctx, g) {
-  var sh = CONFIG.shadow, ox = sh.dx * g.U, oy = sh.dy * g.U;
+  var sh = CONFIG.shadow, ox = 4, oy = 4;
   var pieces = function (c) {
     c.fillStyle = '#000';
     local(c, g, function (cc) {
@@ -200,10 +200,10 @@ function drawStonework(c, g, y0, y1, fill, odd, seam) {
   c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(0, y0, g.L, 1);
 }
 function drawWallBody(ctx, g, seed) {
-  var C = CONFIG.colors, W = g.W, E = g.edge, d = 0.08 * g.U, P = CONFIG.pal[g.lv], x, y, r = rng(seed + 9);
+  var C = CONFIG.colors, W = g.W, E = g.edge, d = 0.08 * g.U, P = CONFIG.pal[g.lv === 1 ? 2 : g.lv], x, y, r = rng(seed + 9);
   local(ctx, g, function (c) {
-    c.fillStyle = g.lv === 1 ? '#5e3b1a' : C.baseStone; c.fillRect(0, -W / 2, g.L, W);      // непрозрачная подложка: трава карты не просвечивает
-    if (g.lv === 1) {                                         // частокол: торцы брёвен по краям, дощатый настил в центре, два железных обруча
+    c.fillStyle = C.baseStone; c.fillRect(0, -W / 2, g.L, W);      // непрозрачная подложка: трава карты не просвечивает
+    if (false) {                                         // частокол (заменён монолитом): торцы брёвен по краям, дощатый настил в центре, два железных обруча
       c.fillStyle = P.plank; c.fillRect(0, -W / 2 + E, g.L, W - 2 * E);
       c.strokeStyle = 'rgba(38,24,12,0.75)'; c.lineWidth = 1;
       for (x = d * 1.3; x < g.L; x += d * 1.3) { c.beginPath(); c.moveTo(x, -W / 2 + E); c.lineTo(x, W / 2 - E); c.stroke(); }
@@ -235,8 +235,8 @@ function drawWalkway(ctx, g) { return; }
 
 // Слой 5: зубцы по обеим кромкам; при hp < 0.25 часть зубцов обрушена (детерминированно)
 function drawBattlements(ctx, g, seed, hp) {
-  var C = CONFIG.colors, P = CONFIG.pal[g.lv], d1 = 0.08 * g.U, r = rng(seed + 37);
-  if (g.lv === 1) {                                       // заострённые брёвна по кромке
+  var C = CONFIG.colors, P = CONFIG.pal[g.lv === 1 ? 2 : g.lv], d1 = 0.08 * g.U, r = rng(seed + 37);
+  if (false) {                                       // заострённые брёвна по кромке
     local(ctx, g, function (c) { [-1, 1].forEach(function (sg) { for (var x = d1; x < g.L; x += d1 * 2) { c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.5, 0, TAU); c.fillStyle = P.logLit; c.fill(); c.strokeStyle = P.logLine; c.lineWidth = 1; c.stroke(); c.beginPath(); c.arc(x, sg * (g.W / 2 - d1 / 2), d1 * 0.18, 0, TAU); c.fillStyle = P.logA; c.fill(); } }); });
     return;
   }
