@@ -8,7 +8,7 @@ import { drawBranch, TREE_GAP } from './roads.js';
 import { M } from './proportions.js';
 import { towerClash, wallBuildingClash, segDist } from './clash.js';
 import { ROAD_W } from './scale.js';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=105';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=110';
 const GATE_CLEAR = 34;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 

@@ -2,7 +2,6 @@
 // Каждое здание рисуется один раз в кэш (worldview.js), каждый кадр рисуются только анимации (лопасти, огонь, дым, флаги).
 // Система координат спрайта: ±100 единиц, (0,0) = центр двора; свет сверху-слева, тень вправо-вниз.
 
-import { featherEllipse, edgeDressing } from './texture.js';
 const OUT = '#1E1B18', LW = 1.3, TAU = Math.PI * 2;
 const SHIFT = -16;     // двор центрируется в точке стройки
 
@@ -29,38 +28,9 @@ function seg(c, p, col, lw) {
   c.strokeStyle = col; c.lineWidth = lw; c.lineCap = 'round'; c.lineJoin = 'round'; c.stroke();
 }
 
-// Слой 1: расчищенный двор неровной формы, мягкий край, камешки по периметру
-function yard(c, cx, cy, rx, ry, seed) {
-  featherEllipse(c, cx, cy, rx, ry, q => yardCore(q, cx, cy, rx, ry, seed));
-  edgeDressing(c, cx, cy, rx, ry, seed + 7);
-}
-function yardCore(c, cx, cy, rx, ry, seed) {
-  const r = rng(seed), P = [];
-  for (let i = 0; i < 30; i++) { const a = (i / 30) * TAU, k = 1 + (r() - 0.5) * 0.16; P.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]); }
-  const path = () => { c.beginPath(); P.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
-  c.lineJoin = 'round';
-  for (const [w, al] of [[12, 0.12], [7, 0.22]]) { path(); c.lineWidth = w; c.strokeStyle = `rgba(139,115,85,${al})`; c.stroke(); }
-  const g = c.createRadialGradient(cx, cy, 2, cx, cy, Math.max(rx, ry));
-  g.addColorStop(0, '#8B7355'); g.addColorStop(1, '#6E583E');
-  path(); c.fillStyle = g; c.fill();
-  for (let i = 0; i < 40; i++) {
-    const a = r() * TAU, d = Math.sqrt(r()) * 0.9;
-    ell(c, cx + Math.cos(a) * rx * d, cy + Math.sin(a) * ry * d, 0.7 + r() * 0.9, 0.5 + r() * 0.5, r() < 0.5 ? 'rgba(200,175,130,.45)' : 'rgba(70,52,32,.4)');
-  }
-  for (let i = 0; i < 6; i++) { const a = r() * TAU; ell(c, cx + Math.cos(a) * rx * 0.94, cy + Math.sin(a) * ry * 0.94, 1.5 + r() * 1.3, 1 + r() * 0.8, '#5A5D64', 0.5); }
-}
+// Двор и площадь под зданиями убраны: постройки стоят прямо на траве карты, только мягкая тень вправо-вниз
+const yard = () => {}, paved = () => {};
 
-// вымощенная площадь (рынок)
-function paved(c, cx, cy, rx, ry, seed) {
-  const r = rng(seed), cols = ['#C9C1AC', '#BDB59F', '#D2CAB4', '#B3AB96'];
-  c.save(); c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, 0, TAU); c.clip();
-  c.fillStyle = '#9d957f'; c.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
-  let row = 0;
-  for (let y = cy - ry; y < cy + ry; y += 6, row++) for (let x = cx - rx - (row % 2 ? 4 : 0); x < cx + rx; x += 9) { c.fillStyle = cols[(r() * 4) | 0]; c.fillRect(x + 0.4, y + 0.4, 8, 5); }
-  c.restore();
-}
-
-// Слой 2: общая тень всех объёмов (рисуется на временном холсте без наложений, затем один раз с прозрачностью 0.35)
 function shadow(c, list) {
   const t = document.createElement('canvas'); t.width = c.canvas.width; t.height = c.canvas.height;
   const q = t.getContext('2d'); q.setTransform(c.getTransform()); q.fillStyle = '#000';
@@ -70,7 +40,7 @@ function shadow(c, list) {
     fill(fp); fill(fp.map(([x, y]) => [x + vx, y + vy]));
     for (let i = 0; i < n; i++) { const a = fp[i], b = fp[(i + 1) % n]; fill([a, b, [b[0] + vx, b[1] + vy], [a[0] + vx, a[1] + vy]]); }
   }
-  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 0.35; c.drawImage(t, 0, 0); c.restore();
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 0.38; c.drawImage(t, 0, 0); c.restore();
 }
 const fpBox = (x, gy, w, D, h) => { const dx = D * 0.6, dy = D * 0.4; return [[[x, gy], [x + w, gy], [x + w + dx, gy - dy], [x + dx, gy - dy]], h * 0.6, h * 0.55]; };
 
@@ -423,3 +393,8 @@ export const KINDS = {
   barracks: wrap(barracks, barracksAnim),
   fort: { R: 100, draw: () => {}, anim: () => {} },   // форт рисует render.js строго сверху (fortgfx.js)
 };
+
+// Кузница для столицы: тот же рисунок, что у кузницы на карте (печь, горн, наковальня, бочка), без двора; дым и огонь запечены
+export function drawForgeSprite(c, lv = 3, t = 0.6) {
+  c.save(); c.translate(0, SHIFT); forge(c, lv); forgeAnim(c, lv, t); c.restore();
+}

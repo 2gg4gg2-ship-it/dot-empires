@@ -18,7 +18,7 @@ const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
 export const CAPITAL_CLEAR = 26 * K3;         // и до замка столицы: 78
 export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
-export const ROAD_CLEAR = 26; // тракт не заходит в круг постройки
+export const ROAD_CLEAR = 16; // тракт не заходит в круг постройки
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
@@ -96,28 +96,11 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   return { ok: true };
 }
 
-// Под фундаментом убираем деревья и кладём утоптанную землю (брёвна и камни закрываются пятном)
+// Под фундаментом убираем деревья; земляного пятна нет: здание стоит прямо на траве
 function clearGround(map, W, x, y) {
   const box = [x - 20 * K3, y - 20 * K3, x + 20 * K3, y + 20 * K3];
   map.cutTrees(box, t => Math.hypot(t.x - x, t.y - y) < 10 * K3 + (t.r || 4) * 0.5);
   W.treeBoxes.push(box);
-  map.paint([x - 12 * K3, y - 12 * K3, x + 12 * K3, y + 12 * K3], c => {
-    c.save(); c.translate(x, y); c.scale(BUILDING_SCALE, BUILDING_SCALE);
-    const g = c.createRadialGradient(0, 0, 8, 0, 0, 54);
-    g.addColorStop(0, 'rgba(150,122,74,0.96)');
-    g.addColorStop(0.62, 'rgba(136,114,66,0.86)');
-    g.addColorStop(1, 'rgba(126,128,64,0)');
-    c.fillStyle = g;
-    c.beginPath(); c.ellipse(0, 0, 56, 50, 0, 0, TAU); c.fill();
-    let a = (Math.round(x * 31 + y * 17) >>> 0) || 1;
-    const r = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
-    for (let i = 0; i < 46; i++) {
-      const ang = r() * TAU, d = Math.sqrt(r()) * 44;
-      c.fillStyle = r() > 0.5 ? 'rgba(104,82,46,0.45)' : 'rgba(196,170,114,0.4)';
-      c.beginPath(); c.arc(Math.cos(ang) * d, Math.sin(ang) * d * 0.9, 0.8 + r() * 1.6, 0, TAU); c.fill();
-    }
-    c.restore();
-  });
 }
 
 export function placeBuilding(map, st, econs, W, owner, kind, x, y) {
@@ -137,14 +120,7 @@ export function siteBuilding(map, econs, W, b) {
   if (b.kind === 'fort') return;                                       // крепость без дороги: её соединяет стена
   const others = allBuildings(econs).filter(o => o !== b).map(o => [o.x, o.y]);
   const hubs = W.caps.map(c => [c.x, c.y]).concat(econs.flatMap(e => e.cities.map(c => [c.x, c.y])));
-  // до двух тропинок: к дороге/соседу (до 260 px) и, если рядом есть объект под углом >70°, сквозной проезд с другой стороны
-  for (const path of planSpurs(map, x, y, others)) {
-    map.terrain.paths.push(path);
-    map.cutAlong(path.pts, TREE_GAP);                                                  // тропинка не прячется под кронами
-    W.treeBoxes.push([path.bb[0] - 20, path.bb[1] - 20, path.bb[2] + 20, path.bb[3] + 20]);
-    map.paint([path.bb[0] - 8, path.bb[1] - 8, path.bb[2] + 8, path.bb[3] + 8], c => drawBranch(c, path, map.terrain));
-    dropBank(map, [path], 2.5);
-  }
+  // дороги к обычным зданиям не прокладываются: тракты ведут только к столице и городам
 }
 
 // Дорога от ворот стены к ближайшей существующей дороге или тропинке (любой: не только к столице). Без сети рядом — null.
