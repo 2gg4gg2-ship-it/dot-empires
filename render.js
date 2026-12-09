@@ -5,7 +5,7 @@
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
 import { borderWidth } from './overlay.js';
 import { SpatialGrid } from './spatial.js';
-import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=120';
+import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=130';
 import { COLORS } from './strategy.js';
 import { maxHpOf } from './economy.js';
 import { ROAD_W } from './scale.js';
@@ -600,7 +600,7 @@ function fortSprite(lv, col) {
   }
   return cv;
 }
-import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=120';
+import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=130';
 const WALL_SCALE = 0.75, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 0.75 = 36 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;
@@ -683,7 +683,7 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
       if (b.hp <= 0) drawFortRuins(ctx, t, seed);
       else {
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0; ctx.setLineDash([]);   // башня не наследует состояние холста от стен
-        ctx.drawImage(fortSprite(lv, col), -34, -34, 68, 68);
+        drawFortStatic(ctx, lv, col);                  // корпус башни рисуется напрямую, без кэш-спрайта: обрезать и потерять его нечему
         const sh = shots.find(s => s.x0 === b.x && s.life > 0);
         const aim = sh ? Math.atan2(sh.y1 - sh.y0, sh.x1 - sh.x0) : Math.sin(t * 0.5 + b.id) * 0.9;
         drawFortLive(ctx, lv, col, t, aim, b.hp / maxHpOf('fort', lv), seed);
