@@ -3,13 +3,13 @@
 export const BUILDING_SCALE = 1.55;                    // постройки крупнее: применяется в proportions.js (M.FARM и др.)
 import { M } from './proportions.js';
 export const CASTLE_W = M.CAPITAL;              // ширина замка, м = px (84)
-export const BUILD_W = 61;                      // сторона спрайта здания по умолчанию (м); точные размеры по типам — M.FARM и др.
+export const BUILD_W = 85;                 // ×1.4 к прежним 61                      // сторона спрайта здания по умолчанию (м); точные размеры по типам — M.FARM и др.
 export const K3 = BUILDING_SCALE / 0.2;         // множитель относительно прежнего масштаба (3)
 export const ROAD_W = M.ROAD_MAIN;                // ширина главного тракта, м (12)
 
 // Расстояния, пересчитанные под увеличенные постройки (px = единицы мира)
 export const CASTLE_WATER = 125;        // отступ центра замка от рек и берега моря: 115–130
 export const BUILD_WATER = 20;          // отступ центра ресурсной постройки от рек и берега: 48–55
-export const BUILD_GAP = 66;            // минимум между соседними зданиями города (игрок): 36–45
-export const BOT_GAP = 66;              // то же для зданий ботов: 36–45
-export const BUILD_RING = [130, 280];    // радиус спавна зданий вокруг своего замка
+export const BUILD_GAP = 92;            // минимум между соседними зданиями города (игрок): 36–45
+export const BOT_GAP = 92;              // то же для зданий ботов: 36–45
+export const BUILD_RING = [182, 392];    // радиус спавна зданий вокруг своего замка
