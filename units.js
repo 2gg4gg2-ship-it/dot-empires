@@ -366,7 +366,7 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       }
       ctx.save(); ctx.translate(px, py);
       if (mirror) ctx.scale(-1, 1);
-      const sz = size * (f.kind === 'ram' ? 1.4 : 0.85 * SF * 1.15);                                   // отряд на 15% компактнее
+      const sz = size * (f.kind === 'ram' ? 1.54 : 0.85 * SF * 1.15);                                   // отряд на 15% компактнее
       ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
       ctx.restore();
       if (kind === 'standard_bearer') banner(ctx, px, py, k * SF * 1.15, s.owner, t, f.i);

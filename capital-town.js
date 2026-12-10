@@ -16,7 +16,8 @@ const WALL_T = 8;
 const TOW = 11;                    // радиус башен, м
 const APO = WALL_R * Math.cos(Math.PI / 8);      // апофема восьмиугольника
 const WALL_INNER_R = APO - WALL_T / 2;           // внутренняя грань стены
-const HOUSE_R = WALL_INNER_R - 10;               // дома: все углы ближе этого радиуса; пристенная улица 10 м
+const HOUSE_R = WALL_INNER_R - 8;                // дома: все углы ближе этого радиуса (cornerDist <= WALL_INNER_R − 8)
+const S_IN = 1.38;                               // внутренние дома, кузница, ферма, лесопилка, палатки и колодец ×1.38
 const OUT = '#1c1d1f';
 const EARTH = '#4b4938', EARTH_SPECK = '#393d29', EARTH_LIGHT = '#565a40';
 const COB = '#6e685c', COB_A = '#7d7669', COB_B = '#59544a', COB_SEAM = '#36332c';
@@ -434,19 +435,20 @@ function quarters(c, r, F, busy) {
   for (let tries = 0; houses.length < F.houses && tries < 3600; tries++) {
     const a = r() * Math.PI * 2, d = 40 + r() * 36;
     const k = Math.floor(r() * 3);
-    const w = [18, 22, 16][k], h = [12, 13, 14][k];
-    const tower = w >= 18 && r() < 0.45 ? (r() < 0.5 ? 1 : 2) : 0;
+    const w0 = [18, 22, 16][k], h0 = [12, 13, 14][k];
+    const tower = w0 >= 18 && r() < 0.45 ? (r() < 0.5 ? 1 : 2) : 0;
     const wing = !tower && r() < 0.4 ? (r() < 0.5 ? 1 : 2) : 0;
-    const fh = h + 3.5 + (wing ? 11 : 0);
+    const w = w0 * S_IN, h = h0 * S_IN, fh = (h0 + 3.5 + (wing ? 11 : 0)) * S_IN;
     const x = Math.cos(a) * d - w / 2, y = Math.sin(a) * d - fh / 2;
     const corners = [[x, y], [x + w, y], [x, y + fh], [x + w, y + fh]];
     if (corners.some(([px, py]) => Math.hypot(px, py) > HOUSE_R)) continue;
+    if (corners.some(([px, py]) => Math.abs(px) < 32 && Math.abs(py) < 32)) continue;   // не на замок-донжон
     if (busy(x + w / 2, y + fh / 2, w, fh)) continue;
     if (houses.some(o => x < o.x + o.w + 3 && x + w > o.x - 3 && y < o.y + o.fh + 3 && y + fh > o.y - 3)) continue;
     const n = houses.length, rich = F.rich && n >= 10;
-    houses.push({ x, y, w, h, fh, roof: rich ? TEAL[n % 2] : ROOFS[Math.floor(r() * ROOFS.length)], tower, wing, smoke: r() < 0.5 });
+    houses.push({ x, y, w, h, w0, h0, fh, roof: rich ? TEAL[n % 2] : ROOFS[Math.floor(r() * ROOFS.length)], tower, wing, smoke: r() < 0.5 });
   }
-  for (const b of houses) bigHouse(c, b.x, b.y, b.w, b.h, b.roof, r, b);
+  for (const b of houses) { c.save(); c.translate(b.x, b.y); c.scale(S_IN, S_IN); bigHouse(c, 0, 0, b.w0, b.h0, b.roof, r, b); c.restore(); }
   return houses;
 }
 
@@ -597,11 +599,13 @@ function storehouse(c, r) {
 }
 
 function forgeTown(c) {                  // кузница с карты (каменная печь, оранжевый горн, дым, наковальня, бочка) в квартале слева вверху
-  c.save(); c.translate(-50, -48); c.scale(0.15, 0.15); c.translate(5, -6);
+  c.save(); c.translate(-50, -48); c.scale(0.15 * S_IN, 0.15 * S_IN); c.translate(5, -6);
   drawForgeSprite(c, 3);
   c.restore();
 }
-function productionBuildings(c, r) { forgeTown(c); farm(c, r); sawmill(c, r); storehouse(c, r); }
+// масштаб вокруг точки (ax, ay): постройка растёт на месте, не уезжая из квартала
+const around = (c, ax, ay, s, fn) => { c.save(); c.translate(ax, ay); c.scale(s, s); c.translate(-ax, -ay); fn(); c.restore(); };
+function productionBuildings(c, r) { forgeTown(c); around(c, 44, -52, S_IN, () => farm(c, r)); around(c, -50, 43, S_IN, () => sawmill(c, r)); around(c, 43, 40, S_IN, () => storehouse(c, r)); }
 
 // фонтан: восьмиугольная каменная чаша, вода, центральная колонна и струи (Ур. 4+)
 function fountain(c, x, y) {
@@ -648,20 +652,22 @@ function southPlaza(c, F) {
   if (F.mosaic) mosaic(c, 0, 40);
   if (F.fountain) fountain(c, 0, 40);
   else {
-    circ(c, 0, 40, 2.8, CIT_L, 0.6);
-    circ(c, 0, 40, 5, '#7a372b', 0.9);
-    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; c.beginPath(); c.moveTo(Math.cos(a) * 2.3, 40 + Math.sin(a) * 2.3); c.lineTo(Math.cos(a) * 4.9, 40 + Math.sin(a) * 4.9); c.strokeStyle = 'rgba(30,12,8,0.5)'; c.lineWidth = 0.28; c.stroke(); }
-    circ(c, 0, 40, 2.2, '#2a4a5a', 0.4);
+    around(c, 0, 40, S_IN, () => {                           // колодец ×1.38
+      circ(c, 0, 40, 2.8, CIT_L, 0.6);
+      circ(c, 0, 40, 5, '#7a372b', 0.9);
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; c.beginPath(); c.moveTo(Math.cos(a) * 2.3, 40 + Math.sin(a) * 2.3); c.lineTo(Math.cos(a) * 4.9, 40 + Math.sin(a) * 4.9); c.strokeStyle = 'rgba(30,12,8,0.5)'; c.lineWidth = 0.28; c.stroke(); }
+      circ(c, 0, 40, 2.2, '#2a4a5a', 0.4);
+    });
   }
   const tents = [[-24, 34], [-24, 52], [24, 34], [24, 52], [-12, 66], [12, 66]].slice(0, F.stalls);
-  tents.forEach(([tx, ty], i) => {
+  tents.forEach(([tx, ty], i) => around(c, tx, ty, S_IN, () => {                 // палатки ×1.38
     shadowRect(c, tx - 4.5, ty - 3.5, 9, 7, 1.2, 1.5, 0.35);
     for (let s = 0; s < 4; s++) { c.fillStyle = s % 2 ? '#f4f1e8' : TENT[i % 3]; c.fillRect(tx - 4.5 + s * 2.25, ty - 3.5, 2.25, 7); }
     c.fillStyle = 'rgba(0,0,0,0.18)'; for (let s = 1; s < 4; s++) c.fillRect(tx - 4.5 + s * 2.25 - 0.15, ty - 3.5, 0.3, 7);
     c.beginPath(); c.rect(tx - 4.5, ty - 3.5, 9, 7); c.lineWidth = 0.6; c.strokeStyle = OUT; c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(tx - 4.5, ty - 3.5, 9, 1);
     for (let k = 0; k < 3; k++) circ(c, tx - 2.7 + k * 2.7, ty + 4.2, 0.7, ['#e8742a', '#7bc043', '#d6402f'][k], 0.2);
-  });
+  }));
   cart(c, -19, 46); cart(c, 13, 46);
   if (F.lanterns) {
     for (const [lx, ly] of [[-8, 28], [8, 28], [-8, 76], [8, 76], [-24, 44], [24, 44], [-5.5, -30], [5.5, -30], [-5.5, -62], [5.5, -62], [-30, -5.5], [30, -5.5], [-62, 5.5], [62, 5.5], [-5.5, 12.5], [5.5, 12.5]]) lantern(c, lx, ly);

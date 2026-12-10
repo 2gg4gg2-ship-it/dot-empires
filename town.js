@@ -6,11 +6,11 @@ import { ORDER, canUpgrade, totalLevel } from './economy.js';
 export const TW = 1500, TH = 1150;                       // размер сцены в мировых единицах
 export const ZONES = {                                    // центр и радиус касания каждой площадки
   castle:   { x: 760,  y: 590, r: 270, top: 250 },
-  farm:     { x: 255,  y: 330, r: 430, top: 380 },
-  forge:    { x: 235,  y: 690, r: 340, top: 240 },
-  sawmill:  { x: 265,  y: 950, r: 380, top: 260 },
-  market:   { x: 1235, y: 290, r: 420, top: 330 },
-  barracks: { x: 1235, y: 860, r: 440, top: 380 },
+  farm:     { x: 255,  y: 330, r: 344, top: 304 },
+  forge:    { x: 235,  y: 690, r: 272, top: 192 },
+  sawmill:  { x: 265,  y: 950, r: 304, top: 208 },
+  market:   { x: 1235, y: 290, r: 336, top: 264 },
+  barracks: { x: 1235, y: 860, r: 352, top: 304 },
 };
 const OUT = '#1c1710';
 const Q = 1.5;                                            // пикселей на единицу мира в кэше
@@ -532,11 +532,11 @@ function castleAnim(c, lv, t) {
 // ---------- реестр ----------
 const KINDS = {
   castle:   { R: 330, draw: (c, lv) => castleStatic(c, Math.max(1, lv)), anim: (c, lv, t) => castleAnim(c, Math.max(1, lv), t) },
-  farm:     { R: 540, draw: farmStatic,  anim: farmAnim },
-  sawmill:  { R: 580, draw: sawStatic,   anim: sawAnim },
-  forge:    { R: 480, draw: forgeStatic, anim: forgeAnim },
-  market:   { R: 560, draw: marketStatic, anim: marketAnim },
-  barracks: { R: 600, draw: barStatic,   anim: barAnim },
+  farm:     { R: 432, draw: farmStatic,  anim: farmAnim },
+  sawmill:  { R: 464, draw: sawStatic,   anim: sawAnim },
+  forge:    { R: 384, draw: forgeStatic, anim: forgeAnim },
+  market:   { R: 448, draw: marketStatic, anim: marketAnim },
+  barracks: { R: 480, draw: barStatic,   anim: barAnim },
 };
 
 // ---------- сцена: камера, ввод, кадр ----------
