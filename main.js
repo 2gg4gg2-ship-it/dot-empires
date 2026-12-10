@@ -27,7 +27,8 @@ const $ = id => document.getElementById(id);
 const canvas = $('game');
 const fx = $('fx');
 const fxc = fx.getContext('2d');
-const dpr = Math.min(window.devicePixelRatio || 1, 2);
+const PIX = 1.5;                                                  // пиксель мира: 1.5 экранного px (мелкий HD-пиксель-арт, UI остаётся в полном разрешении)
+const dpr = Math.min(window.devicePixelRatio || 1, 2) / PIX;
 const cam = createCamera(WORLD_W, WORLD_H);
 cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
 const sprites = makeSprites();

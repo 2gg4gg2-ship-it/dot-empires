@@ -78,7 +78,7 @@ export function makeWater({ W, H, rand, noise, T }) {
   const nearLake = (x, y, r) => lakes.some(l => Math.hypot(x - l.cx, y - l.cy) <= l.R + r &&
     (inPoly(x, y, l.pts) || l.pts.some((p, i) => segDist(x, y, p, l.pts[(i + 1) % l.pts.length]) <= r)));
 
-  const halfWidth = (i, n) => THICK * (0.55 + 4.0 * Math.pow(Math.min(1, i / Math.max(1, n)), 0.8));
+  const halfWidth = (i, n) => THICK * (0.9 + 3.65 * Math.pow(Math.min(1, i / Math.max(1, n)), 0.8));   // исток ≈9 px, устье ≈42 px
   const LSTEP = 6;
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   const grad = (f, x, y, e) => [(f(x + e, y) - f(x - e, y)) / (2 * e), (f(x, y + e) - f(x, y - e)) / (2 * e)];
@@ -125,15 +125,9 @@ export function makeWater({ W, H, rand, noise, T }) {
   for (const [x0, y0] of springs) {
     if (rivers.length >= WANT) break;
     if (touch(x0, y0, 330) || lakes.some(l => Math.hypot(l.cx - x0, l.cy - y0) < l.r + 330)) continue;
-    let sx = x0, sy = y0, src = null;
-    if (rand() < 0.3) {                                                     // родниковое озеро; река вытекает из него
-      src = makeLake(x0, y0, 30 + rand() * 20);
-      const a = rand() * TAU;
-      sx = x0 + Math.cos(a) * src.r * 0.5; sy = y0 + Math.sin(a) * src.r * 0.5;
-      lakes.push(src);
-    }
-    const res = growRiver(sx, sy);
-    if (!res.ok || res.pts.length < 60) { if (src) lakes.pop(); continue; }
+    // исток: без круглого озера на склоне — река выходит из скального грота (см. drawSpring)
+    const res = growRiver(x0, y0);
+    if (!res.ok || res.pts.length < 60) continue;
     const n = res.pts.length, rv = { pts: res.pts, dry: false, w: res.pts.map((_, i) => halfWidth(i, n - 1)) };
     if (res.joined) {                                                       // приток тоньше реки, в которую впадает
       const e = res.pts[n - 1];
@@ -337,6 +331,9 @@ export function paintWater(ctx, mctx, water, bank = []) {
   const strokeLakes = (lw, col) => { ctx.lineWidth = lw; ctx.strokeStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.stroke(); } };
   const fillLakes = col => { ctx.fillStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.fill(); } };
   // 1. берег: мягкий переход травы во влажную землю
+  // песочная кромка (пиксельная): внешняя полоса поверх травы, затем влажная земля и ил
+  fillRivers(7.5 * G, '#a8935c'); fillRivers(6.2 * G, '#c7b278');
+  strokeLakes(12 * G, '#a8935c'); strokeLakes(9.5 * G, '#c7b278');
   fillRivers(4.2 * G, 'rgba(92,80,52,0.22)'); fillRivers(2.8 * G, WET); fillRivers(1.6 * G, MUD);
   strokeLakes(9 * G, 'rgba(92,80,52,0.22)'); strokeLakes(6 * G, WET); strokeLakes(3.4 * G, MUD);
   // 2. тонкая пена, поверх неё отмель: от пены остаётся только кромка
@@ -362,6 +359,8 @@ export function paintWater(ctx, mctx, water, bank = []) {
     }
     ctx.restore();
   }
+  // 4b. исток: скальный грот и пороги с пеной поверх начала русла
+  for (const R of water.rivers) drawSpring(ctx, R);
   // 5. тонкие линии течения, повторяющие изгибы
   rivers.forEach((R, n) => {
     [-0.48, -0.08, 0.38].forEach((f, i) => {
@@ -372,6 +371,35 @@ export function paintWater(ctx, mctx, water, bank = []) {
   ctx.setLineDash([]); ctx.lineDashOffset = 0;
   for (const b of bank) drawBankItem(ctx, b);
   if (mctx) paintMask(mctx, water);
+}
+// грот у истока: два скальных уступа, арка над тёмным проёмом, из которого вытекает вода; пороги с пеной
+function drawSpring(ctx, rv) {
+  const p = rv.pts;
+  if (!p || p.length < 4) return;
+  const x0 = p[0][0], y0 = p[0][1];
+  let dx = p[2][0] - x0, dy = p[2][1] - y0; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+  const nx = -dy, ny = dx, hw = rv.w[0] || 4.1, rot = Math.atan2(ny, nx);
+  // пороги: белая пена на первых ~30 ед. течения
+  let acc = 0; const seg = [p[0]];
+  for (let i = 1; i < p.length && acc < 30; i++) { acc += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); seg.push(p[i]); }
+  ctx.lineCap = ctx.lineJoin = 'round';
+  strokeLine(ctx, seg, 3.2, 'rgba(235, 248, 255, 0.65)');
+  strokeLine(ctx, seg.map(([x, y]) => [x + nx * 2.4, y + ny * 2.4]), 1.2, 'rgba(235, 248, 255, 0.5)');
+  // скальные уступы по бокам проёма (с тенью вправо-вниз)
+  const cx = x0 - dx * 3, cy = y0 - dy * 3, sides = [-1, 1];
+  for (const sd of sides) {
+    const ox = cx + nx * sd * (hw + 8), oy = cy + ny * sd * (hw + 8);
+    ctx.beginPath(); ctx.ellipse(ox + 2, oy + 2.5, 10, 7, rot, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(ox, oy, 10, 7, rot, 0, TAU); ctx.fillStyle = '#5e5a52'; ctx.fill();
+    ctx.strokeStyle = '#2a2722'; ctx.lineWidth = 0.9; ctx.stroke();
+  }
+  // арка над проёмом
+  const ax = cx - dx * 4, ay = cy - dy * 4;
+  ctx.beginPath(); ctx.ellipse(ax + 2, ay + 2.5, hw + 9, 6.5, rot, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(ax, ay, hw + 9, 6.5, rot, 0, TAU); ctx.fillStyle = '#6f6a60'; ctx.fill();
+  ctx.strokeStyle = '#2a2722'; ctx.lineWidth = 0.9; ctx.stroke();
+  // тёмный грот, откуда вырывается вода
+  ctx.beginPath(); ctx.ellipse(cx, cy, hw + 1.5, 4.2, rot, 0, TAU); ctx.fillStyle = '#1a1d21'; ctx.fill();
 }
 // маска воды (белым)
 export function paintMask(mctx, water, grow = 0.5) {
