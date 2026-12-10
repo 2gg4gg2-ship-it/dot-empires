@@ -24,8 +24,8 @@ export const CASTLE_ZONE = CASTLE_HALF + 12 * K3;         // запретный 
 export const EXIT_LEN = 18 * K3;                          // прямой выход из ворот строго вниз
 export const ROAD_WIDE = 18 * K3;                         // тракты держатся от стен ещё дальше (кроме южного выхода)
 export const TREE_GAP = 44;                               // деревья не ближе этого к полотну
-export const BUILD_ZONE = 48;                        // круг-препятствие вокруг постройки
-export const PAD = { rx: 26, ry: 18, dy: 4 };   // земляная площадка постройки
+export const BUILD_ZONE = 70;                        // круг-препятствие вокруг постройки
+export const PAD = { rx: 40, ry: 28, dy: 6 };   // земляная площадка постройки
 
 export const gateOf = c => [c[0], c[1] + BRIDGE_END];
 export const exitOf = c => [c[0], c[1] + BRIDGE_END + EXIT_LEN];

@@ -1,10 +1,10 @@
 // Жёсткие коллизии стен, башен и построек (1 px = 1 м). Без импортов из игровой логики, чтобы не было циклов.
 import { M } from './proportions.js';
 
-export const CIVIL_R = 8;                 // радиус ферм, рынков, кузниц, лесопилок, казарм (сторона до 42 м)
-export const TOWER_R = 17;           // радиус башни (34 м)
-export const CITY_R = 90;                  // радиус города
-export const CAP_R = 140;                   // радиус столицы
+export const CIVIL_R = 13;                 // радиус ферм, рынков, кузниц, лесопилок, казарм (сторона до 42 м)
+export const TOWER_R = 21;           // радиус башни (34 м)
+export const CITY_R = 115;                  // радиус города
+export const CAP_R = 190;                   // радиус столицы
 export const WALL_HALF = M.WALL_W / 2;     // полуширина стены
 export const ROAD_HALF = M.ROAD_MAIN / 2;     // полуширина главного тракта: 6 px
 export const PATH_HALF = M.ROAD_VILLAGE / 2;  // полуширина тропинки и деревенской улочки: 3 px

@@ -8,8 +8,8 @@ export const K3 = BUILDING_SCALE / 0.2;         // множитель относ
 export const ROAD_W = M.ROAD_MAIN;                // ширина главного тракта, м (12)
 
 // Расстояния, пересчитанные под увеличенные постройки (px = единицы мира)
-export const CASTLE_WATER = 170;        // отступ центра замка от рек и берега моря: 115–130
+export const CASTLE_WATER = 215;        // отступ центра замка от рек и берега моря: 115–130
 export const BUILD_WATER = 28;          // отступ от воды: ×1.4 к 20
-export const BUILD_GAP = 70;            // минимум между зданиями игрока: ×1.4 к 92
-export const BOT_GAP = 70;              // то же для ботов: ×1.4 к 92
-export const BUILD_RING = [260, 560];    // кольцо спавна вокруг замка: ×1.4 к [182, 392]
+export const BUILD_GAP = 110;            // минимум между зданиями игрока: ×1.4 к 92
+export const BOT_GAP = 110;              // то же для ботов: ×1.4 к 92
+export const BUILD_RING = [330, 700];    // кольцо спавна вокруг замка: ×1.4 к [182, 392]

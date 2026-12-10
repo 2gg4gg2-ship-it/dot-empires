@@ -8,12 +8,12 @@ import { drawBranch, TREE_GAP } from './roads.js';
 import { M } from './proportions.js';
 import { towerClash, wallBuildingClash, segDist } from './clash.js';
 import { ROAD_W } from './scale.js';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=140';
-const GATE_CLEAR = 52;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=150';
+const GATE_CLEAR = 62;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
-export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 70, clear: 30, water: 32, hp: 1200, armor: 25 };
-export const WALL = { seg: 40, hp: 600, armor: 20, gateHp: 800, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 150, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 85, clear: 36, water: 38, hp: 1200, armor: 25 };
+export const WALL = { seg: 44, hp: 600, armor: 20, gateHp: 800, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 180, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
 // 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
 export const FORT_LV = [null,
   { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 90, iron: 60, gold: 75 } },
@@ -154,7 +154,7 @@ export function wallPlan(map, econs, owner, a, b) {
   if (isTown(a) || isTown(b)) { out.reason = 'Стена соединяет только башни: столицу и города не трогаем'; return out; }
   const clash = wallBuildingClash(econs, capRef ? capRef.caps : [], a, b);
   if (clash) { out.reason = clash; return out; }
-  if (len < 90) { out.reason = 'Выбери другую крепость или город'; return out; }
+  if (len < 110) { out.reason = 'Выбери другую крепость или город'; return out; }
   if (len > WALL.maxLen) { out.reason = `Слишком далеко: до ${WALL.maxLen} px (сейчас ${Math.round(len)})`; return out; }
   const nav = map.nav;
   let badRun = 0;                                            // стена вплотную к воде и горам разрешена; запрет — если линия глубоко в воде (от 20 px подряд) или в центре массива
@@ -385,7 +385,7 @@ export function openGate(map, econs, W, owner, w) {
 // Ворота в точке (wx, wy) на своей стене: проём в один сегмент (30 px) с башнями-пилонами; стоимость GATE_COST
 export function placeGate(map, econs, W, owner, w, wx, wy) {
   if (!w || w.owner !== owner) return { ok: false, reason: 'Это не ваша стена' };
-  if (w.len < 90) return { ok: false, reason: 'Ворота ставятся на стену от 90 px' };
+  if (w.len < 110) return { ok: false, reason: 'Ворота ставятся на стену от 110 px' };
   if (w.gate || w.segs.some(g => g.gate)) return { ok: false, reason: 'На этой стене уже есть ворота' };
   const econ = econs[owner];
   if (!canPay(econ, GATE_COST)) return { ok: false, reason: 'Не хватает на ворота: ' + lacking(econ, GATE_COST).replace('не хватает: ', '') };

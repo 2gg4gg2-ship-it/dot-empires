@@ -16,17 +16,17 @@ import {
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
-export const CAPITAL_CLEAR = 200;         // и до замка столицы: 78
+export const CAPITAL_CLEAR = 260;         // и до замка столицы: 78
 export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
 export const ROAD_CLEAR = 26; // зазор до стены: как было
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
 export const BOT_SPACING = BOT_GAP;  // бот ставит свои здания не ближе друг к другу: 45 (36–45)
 export const BOT_RING = BUILD_RING;  // кольцо деревни вокруг замка: 95–220
 export const CITY_K = CITY_RATIO;                 // малый замок города: 62 м при столице 84 м (0.74)
-export const CITY_RING = [300, 650];       // новый город: от 300 до 650 px от своих городов
+export const CITY_RING = [400, 800];       // новый город: от 300 до 800 px от своих городов
 export const CITY_FOE_GAP = 300;           // и не ближе 300 px к чужим
 export const CITY_WATER = 90;              // отступ от воды
-export const CITY_ROCK = 85;               // отступ от гор
+export const CITY_ROCK = 120;               // отступ от гор
 export const CITY_CLAIM = 320;             // границы расширяются на этот радиус
 export const BOT_MAX_BUILDINGS = 7;  // и не больше стольких зданий на страну
 const BOT_BUILD_EVERY = [6, 8];      // бот строит не чаще раза в 6–8 игровых дней
@@ -90,7 +90,7 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   }
   for (const e of econs) for (const c of e.cities) {
     if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR * CITY_K) return { ok: false, reason: 'Слишком близко к городу' };
-    if (Math.abs(x - c.x) < 70 * CITY_K && y > c.y && y < c.y + 12 * K3 + 100) return { ok: false, reason: 'Здесь выход из замка' };
+    if (Math.abs(x - c.x) < 70 * CITY_K && y > c.y && y < c.y + 12 * K3 + 140) return { ok: false, reason: 'Здесь выход из замка' };
   }
   for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
   return { ok: true };
@@ -383,13 +383,13 @@ export function cityCheck(map, st, econs, W, owner, x, y) {
   const { mine, foes } = centers(W, econs, owner);
   let nearest = Infinity;
   for (const c of mine) nearest = Math.min(nearest, Math.hypot(c.x - x, c.y - y));
-  if (nearest < CITY_RING[0]) return { ok: false, reason: 'Слишком близко к своему городу (нужно от 300 px)' };
-  if (nearest > CITY_RING[1]) return { ok: false, reason: 'Слишком далеко от своих городов (до 650 px)' };
+  if (nearest < CITY_RING[0]) return { ok: false, reason: 'Слишком близко к своему городу (нужно от 400 px)' };
+  if (nearest > CITY_RING[1]) return { ok: false, reason: 'Слишком далеко от своих городов (до 800 px)' };
   for (const c of foes) if (Math.hypot(c.x - x, c.y - y) < CITY_FOE_GAP) return { ok: false, reason: 'Слишком близко к чужому городу' };
   const nav = map.nav;
   if (!nav.inMain(x, y) || !map.geo.buildable(x, y)) return { ok: false, reason: 'Города стоят только на равнине' };
   if (nav.river[nav.cellOf(x, y)] || map.geo.water.nearWater(x, y, CITY_WATER)) return { ok: false, reason: 'Рядом вода: нужно 90 px' };
-  if (rockNear(map, x, y, CITY_ROCK)) return { ok: false, reason: 'Рядом горы: нужно 85 px' };
+  if (rockNear(map, x, y, CITY_ROCK)) return { ok: false, reason: 'Рядом горы: нужно 120 px' };
   if (nearRoad(map, x, y, 60) || nearRoad(map, x, y, 40, map.terrain.paths)) return { ok: false, reason: 'Здесь проходит дорога' };
   const o = st.owner[map.provinceAt(x, y)];
   if (o !== -1 && o !== owner) return { ok: false, reason: 'Это земля другой страны' };
