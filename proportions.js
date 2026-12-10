@@ -8,14 +8,14 @@ export const M = {
   // дороги: главный тракт 20 м, деревенские улочки 10 м; мост 28 м; река до 42 м у устья
   ROAD_MAIN: 20, ROAD_VILLAGE: 10, BRIDGE: 28, RIVER_MAX: 42,
   // столица 300 м, город 180 м (0.6 от столицы), постройка 60 м
-  CAPITAL: 400, TOWN: 230, BUILDING: 100,
+  CAPITAL: 400, TOWN: 290, BUILDING: 200,
   // башня-форт: диаметр 56 м (радиус 28); промежуточная башенка диаметр 28 м
   FORT_R: 34, TOWER_R: 17,
   // стена 18 м, ворота 36 м
   WALL_W: 22, GATE_W: 44,
   // боец отряда 7 м
-  SOLDIER: 9.5,
+  SOLDIER: 19,
   // постройки (ширина × высота, м)
-  FARM: [100, 83], BARRACKS: [110, 78], FORGE: [68, 58], MARKET: [90, 73], SAWMILL: [78, 63],
+  FARM: [200, 166], BARRACKS: [220, 156], FORGE: [136, 116], MARKET: [180, 146], SAWMILL: [156, 126],   // ×2
 };
 export const CITY_RATIO = M.TOWN / M.CAPITAL;      // 0.738

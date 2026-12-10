@@ -265,7 +265,7 @@ const figCount = s => {
   const n = count(s);
   return clamp(Math.round(n / 2), 1, s.type === 'cavalry' ? 8 : MAX_FIG);
 };
-const radiusWorld = s => (s.type === 'battering_ram' ? 26 : Math.max(22, Math.ceil(Math.sqrt(figCount(s) * 1.4)) * (s.type === 'cavalry' ? 9 : 6.5) + 7));
+const radiusWorld = s => 2 * (s.type === 'battering_ram' ? 26 : Math.max(22, Math.ceil(Math.sqrt(figCount(s) * 1.4)) * (s.type === 'cavalry' ? 9 : 6.5) + 7));   // ×2 вместе с бойцами
 export const squadRadiusPx = (s, cam) => Math.max(10, radiusWorld(s) * cam.scale);
 
 function layout(s) {                                                               // позиции фигур в мире, строй повёрнут по направлению
@@ -273,7 +273,7 @@ function layout(s) {                                                            
   if (s.type === 'battering_ram') {
     out.push({ x: s.x, y: s.y, kind: 'ram', i: 0 });
     for (let k = 0; k < 4; k++) {                                                  // расчёт: по 2 с каждого борта
-      const side = k < 2 ? -1 : 1, along = (k % 2 ? 1 : -1) * 8, lx = along, ly = side * 11;
+      const side = k < 2 ? -1 : 1, along = (k % 2 ? 1 : -1) * 16, lx = along, ly = side * 22;
       out.push({ x: s.x + lx * cs - ly * sn, y: s.y + lx * sn + ly * cs, kind: 'crew', i: k + 1 });
     }
     return out;
@@ -366,7 +366,7 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       }
       ctx.save(); ctx.translate(px, py);
       if (mirror) ctx.scale(-1, 1);
-      const sz = size * (f.kind === 'ram' ? 0.7 : 0.85 * SF * 1.15);                                   // отряд на 15% компактнее
+      const sz = size * (f.kind === 'ram' ? 1.4 : 0.85 * SF * 1.15);                                   // отряд на 15% компактнее
       ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
       ctx.restore();
       if (kind === 'standard_bearer') banner(ctx, px, py, k * SF * 1.15, s.owner, t, f.i);
