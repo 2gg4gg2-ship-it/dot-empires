@@ -5,7 +5,7 @@
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
 import { borderWidth } from './overlay.js';
 import { SpatialGrid } from './spatial.js';
-import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=135';
+import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=140';
 import { COLORS } from './strategy.js';
 import { maxHpOf } from './economy.js';
 import { ROAD_W } from './scale.js';
@@ -600,14 +600,14 @@ function fortSprite(lv, col) {
   }
   return cv;
 }
-import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=135';
-const WALL_SCALE = 0.75, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 0.75 = 36 ед. мира
+import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=140';
+const WALL_SCALE = 1.04, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 1.04 = 50 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;
   ctx.setTransform(dpr * sc, 0, 0, dpr * sc, (cam.viewW / 2 - cam.x * sc) * dpr, (cam.viewH / 2 - cam.y * sc) * dpr);
   const sx = x => (x - cam.x) * sc + cam.viewW / 2, sy = y => (y - cam.y) * sc + cam.viewH / 2;
   const far = (x, y, m) => sx(x) < -m || sy(y) < -m || sx(x) > cam.viewW + m || sy(y) > cam.viewH + m;
-  const near = (x, y) => !far(x, y, 90);
+  const near = (x, y) => !far(x, y, 150);
   const cut = (a, b, g0, g1) => { if (b <= g0 || a >= g1) return [[a, b]]; const o = []; if (a < g0) o.push([a, g0]); if (b > g1) o.push([g1, b]); return o; };
   const shots = (W && W.shots) || [];
   ctx.lineCap = 'butt';
@@ -692,7 +692,7 @@ export function drawWalls(ctx, cam, dpr, econs, t, W) {
     }
   }
 }
-const WALL_TOWER = 90;
+const WALL_TOWER = 150;
 
 // предпросмотр стены: линия, цена по длине и состояние (зелёная — можно, красная — нельзя)
 export function drawWallPreview(ctx, cam, dpr, a, b, plan, label) {

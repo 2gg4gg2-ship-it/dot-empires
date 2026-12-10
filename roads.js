@@ -18,14 +18,14 @@ const U = ROAD_W / 2.4;          // масштаб деталей дороги �
 const RS = ROAD_W / 9;           // масштаб мелких деталей дороги
 
 // ---------- замки и постройки как препятствия (всё в единицах мира при BUILDING_SCALE = 0.6) ----------
-export const CASTLE_HALF = 108 * CASTLE_W / 256;          // от центра замка до частокола (≈38)
-export const BRIDGE_END = 116 * CASTLE_W / 256;           // внешний край подъёмного моста у южных ворот (≈40.8)
+export const CASTLE_HALF = 135 * CASTLE_W / 300;          // от центра замка до частокола (≈38)
+export const BRIDGE_END = 148 * CASTLE_W / 300;           // внешний край подъёмного моста у южных ворот (≈40.8)
 export const CASTLE_ZONE = CASTLE_HALF + 12 * K3;         // запретный прямоугольник: частокол + 36
 export const EXIT_LEN = 18 * K3;                          // прямой выход из ворот строго вниз
 export const ROAD_WIDE = 18 * K3;                         // тракты держатся от стен ещё дальше (кроме южного выхода)
-export const TREE_GAP = 30;                               // деревья не ближе этого к полотну
-export const BUILD_ZONE = 18 * K3;                        // круг-препятствие вокруг постройки
-export const PAD = { rx: 8.2 * K3, ry: 5.8 * K3, dy: 1.2 * K3 };   // земляная площадка постройки
+export const TREE_GAP = 44;                               // деревья не ближе этого к полотну
+export const BUILD_ZONE = 48;                        // круг-препятствие вокруг постройки
+export const PAD = { rx: 26, ry: 18, dy: 4 };   // земляная площадка постройки
 
 export const gateOf = c => [c[0], c[1] + BRIDGE_END];
 export const exitOf = c => [c[0], c[1] + BRIDGE_END + EXIT_LEN];
@@ -500,17 +500,17 @@ export function drawRoads(ctx, roads, box = null) {
       });
     });
   }
-  drawBridges(ctx, lines.flatMap(r => r.bridges || []), ROAD_W);
+  drawBridges(ctx, lines.flatMap(r => r.bridges || []), M.BRIDGE);
 }
 
 // деревянный мост поперёк русла: настил из досок, перила со столбами, тень на воде
 function drawBridges(ctx, list, w) {
   const drawn = [];
-  const u = w / 2.4;
+  const u = ROAD_W / 2.4;
   for (const b of list) {
     if (drawn.some(o => o.ri === b.ri && Math.hypot(o.x - b.x, o.y - b.y) < 20 * u)) continue;
     drawn.push(b);
-    const L = b.len, h = w / 2 + 1.0 * u;
+    const L = b.len, h = w / 2 + 0.2 * u;
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(b.ang);

@@ -5,10 +5,11 @@
 // 4 — барбакан, богатые дома, фонтан, стяги на башнях; 5 — башня-цитадель с золотым шпилем, бастионы, фонари, мозаика.
 // Город (kk = 0.75): тот же стиль, меньше домов и производственных построек.
 import { drawForgeSprite } from './buildings.js';
+import { M } from './proportions.js';
 
 const U = 3;                       // пикселей холста на 1 м
 const WALL_R = 96;                 // радиус стены в метрах модели
-const K = 135 / WALL_R;            // масштаб мира: радиус стены 135 px (диаметр 270 px)
+const K = M.CAPITAL / ((WALL_R + 6) * 2);            // масштаб мира: радиус стены 135 px (диаметр 270 px)
 const R = WALL_R + 6;              // радиус холста, м
 export const CAPITAL_D = R * 2 * K; // диаметр спрайта, px мира (на карте = CAPITAL_D * масштаб)
 const WALL_T = 8;
@@ -872,7 +873,7 @@ export function drawCapitalSprite(ctx, cam, dpr, x, y, color, lv = 1) {
 }
 // город: та же стилистика, уменьшение kk
 export function drawCitySprite(ctx, cam, dpr, x, y, color, lv = 1, kk = 0.75) {
-  drawAt(ctx, cam, x, y, spriteFor(color, lv, true), 120 / CAPITAL_D);   // город: диаметр 120 px
+  drawAt(ctx, cam, x, y, spriteFor(color, lv, true), M.TOWN / CAPITAL_D);   // город: диаметр 120 px
 }
 export const CAPITAL_RADIUS = R * K;
 

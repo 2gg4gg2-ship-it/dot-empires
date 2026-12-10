@@ -13,7 +13,9 @@ const C = {
 const COATS = [['#6e4228', '#2d1a10'], ['#2a292b', '#121113'], ['#cfc9be', '#8d8679']];
 const BOX = { cavalry: 56, ram: 84 };                          // сторона кадра спрайта в единицах мира (по умолчанию 40)
 const RANGED = new Set(['archer', 'crossbowman', 'sniper']);
+import { M as PROP } from './proportions.js';
 const MAX_FIG = 10;
+const SF = PROP.SOLDIER / 16;                 // боец 7 м: прежний спрайт (≈16 м) уменьшен до соразмерного воротам 36 м и стене 18 м
 
 // ---------- помощники ----------
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -263,11 +265,11 @@ const figCount = s => {
   const n = count(s);
   return clamp(Math.round(n / 2), 1, s.type === 'cavalry' ? 8 : MAX_FIG);
 };
-const radiusWorld = s => (s.type === 'battering_ram' ? 26 : Math.max(16, Math.ceil(Math.sqrt(figCount(s) * 1.4)) * (s.type === 'cavalry' ? 11 : 8) + 8));
+const radiusWorld = s => (s.type === 'battering_ram' ? 26 : Math.max(22, Math.ceil(Math.sqrt(figCount(s) * 1.4)) * (s.type === 'cavalry' ? 9 : 6.5) + 7));
 export const squadRadiusPx = (s, cam) => Math.max(10, radiusWorld(s) * cam.scale);
 
 function layout(s) {                                                               // позиции фигур в мире, строй повёрнут по направлению
-  const n = figCount(s), gap = s.type === 'cavalry' ? 21 : 15, cs = Math.cos(s.face), sn = Math.sin(s.face), out = [];
+  const n = figCount(s), gap = (s.type === 'cavalry' ? 21 : 15) * SF * 1.1, cs = Math.cos(s.face), sn = Math.sin(s.face), out = [];
   if (s.type === 'battering_ram') {
     out.push({ x: s.x, y: s.y, kind: 'ram', i: 0 });
     for (let k = 0; k < 4; k++) {                                                  // расчёт: по 2 с каждого борта
@@ -364,10 +366,10 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       }
       ctx.save(); ctx.translate(px, py);
       if (mirror) ctx.scale(-1, 1);
-      const sz = size * 0.85;                                   // отряд на 15% компактнее
+      const sz = size * (f.kind === 'ram' ? 0.7 : 0.85 * SF * 1.15);                                   // отряд на 15% компактнее
       ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
       ctx.restore();
-      if (kind === 'standard_bearer') banner(ctx, px, py, k, s.owner, t, f.i);
+      if (kind === 'standard_bearer') banner(ctx, px, py, k * SF * 1.15, s.owner, t, f.i);
       if (fighting && !far && !ranged && f.i % 2 === 0) {                          // дуга удара и искры
         const u = fract(t * 2 + f.i * 0.23);
         if (u < 0.4) {

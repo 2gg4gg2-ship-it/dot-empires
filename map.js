@@ -242,7 +242,7 @@ export function generateMap(seed = 12345, res = 2) {
       for (let ci = Math.max(0, Math.floor(x0 / CELL)); ci <= Math.min(WORLD_W / CELL - 1, Math.floor(x1 / CELL)); ci++) {
         const r = rng(cellSeed(ci, cj, 1));
         for (let t = 0; t < 70; t++) {
-          const x = (ci + r()) * CELL, y = (cj + r()) * CELL, rad = (9 + r() * 6) * OBJ_K * 1.5, u = r(), pr = r();   // крона 14–24 м   // числа берутся всегда: результат не зависит от рамки
+          const x = (ci + r()) * CELL, y = (cj + r()) * CELL, rad = (9 + r() * 6) * OBJ_K * 1.5 * 1.9, u = r(), pr = r();   // крона 28–44 м   // числа берутся всегда: результат не зависит от рамки
           if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
           T.fieldsAt(x, y, TF);
           if (TF.d > -4) continue;
@@ -379,7 +379,7 @@ export function generateMap(seed = 12345, res = 2) {
         if (fc < 0.55 && hc >= LV.PLAIN_MIN && hc < 0.66) {                             // кусты на опушках и полянах
           for (let k = Math.floor(1.6 + r()); k > 0; k--) {
             const x = cx + r() * CELL, y = cy + r() * CELL, br = 5 + r() * 4;
-            if (ok(x, y, 12)) decorSt.stampBush(ctx, x, y, br, r, OBJ_K);
+            if (ok(x, y, 12)) decorSt.stampBush(ctx, x, y, br, r, OBJ_K * 1.6);
           }
           if (r() < 0.07) { const x = cx + r() * CELL, y = cy + r() * CELL, br = 8 + r() * 5; if (ok(x, y, 12)) drawBoulder(ctx, x, y, br * OBJ_K, r); }
         }

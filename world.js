@@ -16,7 +16,7 @@ import {
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
-export const CAPITAL_CLEAR = 26 * K3;         // и до замка столицы: 78
+export const CAPITAL_CLEAR = 200;         // и до замка столицы: 78
 export const WATER_CLEAR = BUILD_WATER;       // отступ центра здания от реки, озера и моря: 52 (48–55)
 export const ROAD_CLEAR = 26; // зазор до стены: как было
 export const PATH_CLEAR = 10 * K3;   // новое здание не встаёт поверх чужой тропинки
@@ -90,7 +90,7 @@ export function placeCheck(map, st, econs, W, owner, x, y) {
   }
   for (const e of econs) for (const c of e.cities) {
     if (Math.hypot(c.x - x, c.y - y) < CAPITAL_CLEAR * CITY_K) return { ok: false, reason: 'Слишком близко к городу' };
-    if (Math.abs(x - c.x) < 40 * CITY_K && y > c.y && y < c.y + 12 * K3 + 60) return { ok: false, reason: 'Здесь выход из замка' };
+    if (Math.abs(x - c.x) < 70 * CITY_K && y > c.y && y < c.y + 12 * K3 + 100) return { ok: false, reason: 'Здесь выход из замка' };
   }
   for (const e of econs) for (const b of e.buildings) if (Math.hypot(b.x - x, b.y - y) < BUILD_SPACING) return { ok: false, reason: 'Место занято другим зданием' };
   return { ok: true };

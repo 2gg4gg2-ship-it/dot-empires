@@ -6,7 +6,7 @@ const OUT = '#1c1d1f', TAU = Math.PI * 2;
 export const FORT_R = M.FORT_R, PAD_R = M.FORT_R + 5;     // башня: диаметр 34 м
 export const WALL_W = [0, M.WALL_W, M.WALL_W, M.WALL_W, M.WALL_W, M.WALL_W];   // ширина стены, м (11)
 export const TOWER_R = [0, M.TOWER_R, M.TOWER_R, M.TOWER_R, M.TOWER_R, M.TOWER_R];   // радиус промежуточной башенки, м (9)
-export const GATE_HALF = 16;                                  // половина длины створок ворот вдоль стены
+export const GATE_HALF = M.GATE_W / 2;                                  // половина длины створок ворот вдоль стены
 
 const mixc = (col, k) => {                                    // осветление (k>0) / затемнение (k<0); принимает #rgb, #rrggbb и rgb(r,g,b)
   let v = null;
@@ -48,11 +48,14 @@ function merlonRing(c, R, n, mw, md, fill) {
 // а не одна тень.
 const FT = { R: 15, OUTLINE: '#1a1817', DECK: '#6b4b2e', DECK_LINE: '#3d291a', STONE: '#8c867c', STONE_LIT: '#a39d91', WOOD: '#6e4a2a' };
 export function drawFortStatic(c, lv, col) {
+  const k = FORT_R / 17;
+  c.save(); c.scale(k, k);
   try { fortTowerBody(c, lv); }
   catch (err) {
     console.error('fort tower draw', err);
     c.beginPath(); c.arc(0, 0, FT.R, 0, TAU); c.fillStyle = FT.STONE; c.fill(); c.lineWidth = 1.4; c.strokeStyle = FT.OUTLINE; c.stroke();
   }
+  c.restore();
 }
 function fortTowerBody(c, lv) {
   const R = FT.R, wood = lv === 1, edge = FT.OUTLINE;
