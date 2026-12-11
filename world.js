@@ -1,20 +1,20 @@
 // Мир на общей карте: здания в любой точке своих земель, отряды точек, поиск пути по суше и дорогам,
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
-import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=390';
-import { claimAround } from './strategy.js?v=390';
-import { MOUNT_H } from './mountains.js?v=390';
-import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=390';
-import { planSpurs } from './spur.js?v=390';
-import { CITY_RATIO } from './proportions.js?v=390';
-import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=390';
-import { dropBank } from './water.js?v=390';
-import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=390';
-import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=390';
-import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=390';
+import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=400';
+import { claimAround } from './strategy.js?v=400';
+import { MOUNT_H } from './mountains.js?v=400';
+import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=400';
+import { planSpurs } from './spur.js?v=400';
+import { CITY_RATIO } from './proportions.js?v=400';
+import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=400';
+import { dropBank } from './water.js?v=400';
+import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=400';
+import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=400';
+import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=400';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY, troopLock, supplied,
-} from './economy.js?v=390';
+} from './economy.js?v=400';
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
@@ -346,6 +346,12 @@ export function stepWorld(map, W, dt) {
     if (arrive) { if (++s.pi >= s.path.length) { s.path = null; s.dest = null; } } else s.face = Math.atan2(dy, dx);
   }
   if (W.fortStep) W.fortStep(dt);                           // обстрел фортов (forts.js)
+  for (const s of sq) {                                            // отдельный боец возвращается в свой отряд и вливается в него
+    if (!s.solo || s.fight || s.hp <= 0) continue;
+    const p = sq.find(q => q.id === s.solo && q.owner === s.owner && q.hp > 0);
+    if (!p) { s.solo = null; continue; }
+    if (Math.hypot(p.x - s.x, p.y - s.y) < 16) { p.hp = Math.min(p.maxHp + s.maxHp, p.hp + s.hp); p.maxHp += s.maxHp; s.hp = 0; }
+  }
   const dead = [];
   for (const s of sq) {
     s.morale -= s.pendMor;
@@ -476,4 +482,20 @@ export function restoreSites(map, econs, W) {
       if (w.segs[i] && w.segs[i].gate) gateRoad(map, econs, W, w.ax + (w.bx - w.ax) * (i + 0.5) / n, w.ay + (w.by - w.ay) * (i + 0.5) / n);
     }
   });
+}
+
+// Микроконтроль: отделить одного бойца от отряда (он становится отдельным отрядом из 1 бойца)
+export function detachFigure(W, parent, fx, fy) {
+  if (parent.type === 'battering_ram' || count(parent) <= 1) return null;
+  const per = TYPES[parent.type].hp;
+  parent.hp -= per; parent.maxHp = Math.max(per, parent.maxHp - per);
+  const s = { id: W.nextSquad++, owner: parent.owner, type: parent.type, hp: per, maxHp: per, x: fx, y: fy, path: null, pi: 0, face: parent.face, fight: 0, pend: 0, chase: 0, dest: null, solo: parent.id };
+  W.squads.push(s);
+  return s;
+}
+// «В строй»: одиночный боец идёт обратно к своему отряду (слияние — в stepWorld)
+export function recallSolo(map, W, s) {
+  const p = W.squads.find(q => q.id === s.solo);
+  if (!p) { s.solo = null; return false; }
+  return orderMove(map, W, [s], p.x, p.y) > 0;
 }

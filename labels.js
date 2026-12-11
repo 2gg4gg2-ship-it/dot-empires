@@ -1,6 +1,6 @@
 // Названия стран и плашки уровня замка в экранных координатах: стоят прямо над замком, при отдалении компактнее
 // и никогда не наезжают друг на друга.
-import { castleSizePx, CASTLE_TOP, CASTLE_BOTTOM } from './city.js?v=390';
+import { castleSizePx, CASTLE_TOP, CASTLE_BOTTOM } from './city.js?v=400';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const labelSize = zoom => clamp(10 + 3.2 * Math.log2(Math.max(zoom, 0.25) * 2), 9, 18);   // px на экране

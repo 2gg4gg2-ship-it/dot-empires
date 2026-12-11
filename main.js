@@ -1,38 +1,94 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=390';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=390';
-import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=390';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=400';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=400';
+import { TECHS, BRANCHES, startResearch, techState, botResearch, tierRows, reqOf, affordable } from './tech.js?v=400';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
-} from './economy.js?v=390';
-import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=390';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=390';
-import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=390';
-import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=390';
-import { calendarLabel, seasonOf } from './calendar.js?v=390';
-import { drawBuildings, buildingAtScreen } from './worldview.js?v=390';
-import { drawSquads, squadAtScreen } from './units.js?v=390';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=390';
-import { stepSiege, drawHolds } from './siege.js?v=390';
-import { scrollNote } from './ui.js?v=390';
-import { drawBuildingState } from './buildings.js?v=390';
-import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=390';
-import { drawLabels } from './labels.js?v=390';
-import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=390';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=390';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=390';
-import { createCamera } from './camera.js?v=390';
-import { makeSprites } from './sprites.js?v=390';
-import { createWaterFx } from './waterfx.js?v=390';
-import { createFpsMeter } from './fps.js?v=390';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=390';
-import { createDipView } from './dipview.js?v=390';
+} from './economy.js?v=400';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=400';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=400';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=400';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=400';
+import { calendarLabel, seasonOf } from './calendar.js?v=400';
+import { drawBuildings, buildingAtScreen } from './worldview.js?v=400';
+import { drawSquads, squadAtScreen, figurePositions, figureAt } from './units.js?v=400';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=400';
+import { stepSiege, drawHolds } from './siege.js?v=400';
+import { scrollNote } from './ui.js?v=400';
+import { drawBuildingState } from './buildings.js?v=400';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=400';
+import { drawLabels } from './labels.js?v=400';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=400';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=400';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=400';
+import { createCamera } from './camera.js?v=400';
+import { makeSprites } from './sprites.js?v=400';
+import { createWaterFx } from './waterfx.js?v=400';
+import { createFpsMeter } from './fps.js?v=400';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=400';
+import { createDipView } from './dipview.js?v=400';
 
 const $ = id => document.getElementById(id);
+{ const s3 = document.createElement('style'); s3.textContent = `
+#techwin{position:fixed;inset:0;z-index:12;background:rgba(6,6,8,.92);display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 10px 10px;box-sizing:border-box;font-family:Georgia,serif;color:#d9cfb8}
+#techwin .tt-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+#techwin .tt-head b{font-size:16px;color:#e8c970;letter-spacing:.04em}
+#techwin .tt-x-btn{background:#2a2a2a;border:1px solid #8c6d3f;color:#e8c970;border-radius:6px;padding:4px 10px;font-size:14px}
+#techwin .tt-prog{font-size:11px;margin-bottom:6px;color:#c9b98f}
+#techwin .tt-bar,#techcard .tt-bar{height:6px;border-radius:3px;background:#2a2d31;overflow:hidden;margin-top:3px}
+#techwin .tt-bar i,#techcard .tt-bar i{display:block;height:100%;background:linear-gradient(#f3dc8c,#b8955a)}
+#techwin .tt-tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}
+#techwin .tt-tabs button{flex:none;padding:6px 10px;border-radius:6px;border:1px solid #8c6d3f;background:#1c1f22;color:#c9b98f;font-size:12px;font-family:inherit}
+#techwin .tt-tabs button.on{background:linear-gradient(#a8844c,#6e522b);color:#14100a}
+#techwin .tt-scroll{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:6px 4px 30px}
+#techwin .tt-row{display:flex;justify-content:center;align-items:flex-start;gap:14px}
+#techwin .tt-link{width:2px;height:22px;margin:0 auto;background:#8c6d3f}
+#techwin .tt-sep{align-self:center;font-size:12px;color:#e8c970;border-top:1px dashed #8c6d3f;padding:0 2px;min-width:28px;text-align:center}
+#techwin .tt-node{display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;padding:0;width:96px;color:inherit;font-family:inherit}
+#techwin .tt-medal{width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #8c6d3f;background:radial-gradient(#2c2a24,#121210);box-shadow:0 0 0 2px #1b1a16,0 2px 6px rgba(0,0,0,.6)}
+#techwin .tt-medal svg{width:30px;height:30px;color:#c9a34a}
+#techwin .tt-plate{font-size:10px;line-height:1.1;padding:3px 5px;border-radius:4px;background:#14130f;border:1px solid #8c6d3f;text-align:center;min-height:26px;display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box}
+#techwin .st-done .tt-medal{border-color:#f3dc8c;box-shadow:0 0 12px rgba(243,220,140,.55),0 0 0 2px #1b1a16}
+#techwin .st-done .tt-plate{color:#f3dc8c;border-color:#f3dc8c}
+#techwin .st-cur .tt-medal{border-color:#4aa8ff;box-shadow:0 0 10px rgba(74,168,255,.6)}
+#techwin .st-open .tt-medal{border-color:#b8955a}
+#techwin .st-locked,#techwin .st-excl{opacity:.45;filter:grayscale(1)}
+#techwin .st-locked .tt-medal,#techwin .st-excl .tt-medal{border-color:#3a3d3f}
+#techcard{position:fixed;inset:0;z-index:13;background:rgba(0,0,0,.66);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;box-sizing:border-box;font-family:Georgia,serif}
+#techcard .tc-wrap{perspective:900px;width:min(280px,80vw);height:300px}
+#techcard .tc-flip{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .45s;cursor:pointer}
+#techcard .tc-flip.on{transform:rotateY(180deg)}
+#techcard .tc-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:10px;border:3px solid #b8955a;background:linear-gradient(#2a2822,#15140f);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;box-sizing:border-box;text-align:center;color:#d9cfb8;gap:8px}
+#techcard .tc-back{transform:rotateY(180deg);justify-content:flex-start;font-size:12px;line-height:1.3}
+#techcard .tc-medal{width:110px;height:110px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:4px solid #c9a34a;background:radial-gradient(#34312a,#121210);box-shadow:0 0 16px rgba(201,163,74,.45)}
+#techcard .tc-medal svg{width:58px;height:58px;color:#e8c970}
+#techcard .tc-name{font-size:17px;color:#f3dc8c;font-weight:700}
+#techcard .tc-br{font-size:11px;color:#a39a84;letter-spacing:.06em;text-transform:uppercase}
+#techcard .tc-desc{color:#e6dcc0}
+#techcard .tc-line{font-size:12px;color:#c9b98f}
+#techcard .tc-act{width:min(280px,80vw);display:flex;flex-direction:column;gap:6px;align-items:stretch}
+#techcard .tc-go{padding:11px;border-radius:6px;border:0;font-family:inherit;font-weight:700;font-size:14px;background:linear-gradient(#a8844c,#6e522b);color:#14100a}
+#techcard .tc-go:disabled{background:#3a3d3f;color:#7d7a6e}
+#techcard .tc-st{text-align:center;font-size:13px;color:#c9b98f;padding:8px;border:1px solid #8c6d3f;border-radius:6px}
+#techcard .tc-prog{font-size:12px;color:#c9b98f;text-align:center}
+#techcard .tc-why{font-size:11px;color:#ff9b92;text-align:center}
+`; document.head.appendChild(s3); }
+// двойной тап по бойцу: выделить только его (отдельный отряд из одного бойца)
+let lastTapAt = null;
+function soloTap(sx, sy) {
+  const f = figureAt(W, cam, sx, sy, 0);
+  if (!f || f.s.type === 'battering_ram') return false;
+  if (f.s.solo) { sel = new Set([f.s.id]); selB = null; renderCard(); renderTools(); toast(`Боец: ${TYPES[f.s.type].name}`); return true; }
+  const ns = detachFigure(W, f.s, f.x, f.y);
+  if (!ns) { toast('В отряде должен остаться хотя бы один боец', true); return true; }
+  sel = new Set([ns.id]); selB = null; renderCard(); renderTools();
+  toast(`${TYPES[ns.type].name}: отдельный боец · HP ${Math.ceil(ns.hp)}`);
+  return true;
+}
 { const s2 = document.createElement('style'); s2.textContent = `
 #bcard{box-sizing:border-box;max-width:calc(100vw - 16px);overflow:hidden}
 #bcard .act{flex-wrap:nowrap;gap:6px;align-items:center}
@@ -348,6 +404,7 @@ function onTab(k) {
   foundMode = false; fortB = fortInfo = null; selW = null;
   if (k === 'dip') { dipView.open(0); return; }
   tab = tab === k ? null : k;
+  if (tab === 'tech') openTechWin(); else closeTechWin();
   placeKind = null; boxMode = false;
   renderBar(); renderTools(); renderCard();
   $('tools').classList.toggle('show', screen === 'play' && !!tab);
@@ -408,29 +465,106 @@ function setFormation(list, k) {
 }
 // ---------- вкладка «Наука»: древо технологий, исследование в игровых днях за казну ----------
 function renderTechTools(tools, block) {
-  const e = me(), cur = e.tech && e.tech.cur;
-  if (cur) tools.appendChild(el('div', 'tech-head', cur
-    ? `<div class="tech-title">Исследуется: ${TECHS[cur.id].name}</div><div class="tech-left">ещё ${Math.ceil(cur.left)} д. из ${cur.total}</div><div class="tech-bar"><i style="width:${((1 - cur.left / cur.total) * 100).toFixed(1)}%"></i></div>`
-    : ''));
-  for (const br of BRANCHES) {
-    const cards = br.techs.map(id => {
-      const t = TECHS[id], s = techState(e, id);
-      const tag = { done: 'изучено', cur: 'идёт', locked: 'закрыто', open: '' }[s];
-      const c = el('button', 'tc' + (s === 'done' || s === 'cur' ? ' sel' : s === 'locked' ? ' lock' : ''),
-        `<span>${t.name}</span><span class="price">${chips(t.cost)}</span><span class="price">${t.days} д.${tag ? ' · ' + tag : ''}</span>`);
-      c.onclick = () => {
-        const r = startResearch(e, id);
-        if (!r.ok) { toast(`${t.name}: ${r.reason}`, true); return; }
-        toast(`${t.name}: ${t.days} д. — ${t.desc}`);
-        resKey = ''; renderTools(); saveGame();
-      };
-      return c;
+  const b = el('div', 'blk');
+  b.appendChild(el('div', 'cap', 'Древо фокусов'));
+  const row = el('div', 'row');
+  const cur = me().tech && me().tech.cur;
+  const btn = el('button', 'tc sel', `${svg('tech')}<span>Открыть древо</span><span class="price">${cur ? 'Изучается: ' + Math.ceil(cur.left) + ' д.' : 'Исследований нет'}</span>`);
+  btn.onclick = () => openTechWin();
+  row.appendChild(btn); b.appendChild(row); tools.appendChild(b);
+}
+// ---------- древо фокусов в стиле HoI4: ярусы, медальоны, связи, карточка с переворотом ----------
+let techWinOn = false, techWinBr = 'economy', techWinT = 0, techCardId = null, techCardKey = '';
+const TECH_ICON = { economy: 'coin', military: 'sword', siege: 'city', diplomacy: 'market' };
+const TECH_RES = { food: 'еды', wood: 'дерева', gold: 'золота', iron: 'железа', manpower: 'людей' };
+const TECH_RES_SHORT = { food: 'ед', wood: 'дер', gold: 'зол', iron: 'жел', manpower: 'люд' };
+const techCostTxt = o => Object.entries(o).map(([r, v]) => `${v} ${TECH_RES_SHORT[r] || r}`).join(' · ');
+const techBrName = id => (BRANCHES.find(b => b.id === id) || { name: '' }).name;
+function openTechWin() { techWinOn = true; techWinT = 0; renderTechWin(); }
+function closeTechWin() {
+  techWinOn = false; techCardId = null;
+  const w = document.getElementById('techwin'), c = document.getElementById('techcard');
+  if (w) w.remove();
+  if (c) c.remove();
+  if (tab === 'tech') { tab = null; renderBar(); renderTools(); }
+}
+function renderTechWin() {
+  if (!techWinOn || !econs.length) return;
+  let w = document.getElementById('techwin');
+  if (!w) {
+    w = document.createElement('div'); w.id = 'techwin';
+    w.addEventListener('click', ev => {
+      const t = ev.target.closest('[data-act]'); if (!t) return;
+      const a = t.dataset.act;
+      if (a === 'close') closeTechWin();
+      else if (a === 'br') { techWinBr = t.dataset.id; renderTechWin(); }
+      else if (a === 'node') openTechCard(t.dataset.id);
     });
-    { const tb = block(br.name, cards); tb.classList.add('tech-blk'); tools.appendChild(tb); }
+    document.body.appendChild(w);
+  }
+  const e = me(), cur = e.tech && e.tech.cur;
+  const tabs = BRANCHES.map(b => `<button data-act="br" data-id="${b.id}" class="${b.id === techWinBr ? 'on' : ''}">${b.name}</button>`).join('');
+  const tree = tierRows(techWinBr).map(r => {
+    let html = '';
+    r.forEach((id, j) => {
+      const t = TECHS[id], s = techState(e, id);
+      if (j > 0 && t.excl === r[j - 1]) html += '<span class="tt-sep">◀|▶</span>';
+      html += `<button class="tt-node st-${s}" data-act="node" data-id="${id}"><span class="tt-medal">${svg(TECH_ICON[techWinBr] || 'shield')}</span><span class="tt-plate">${t.name}</span></button>`;
+    });
+    return `<div class="tt-row">${html}</div>`;
+  }).join('<div class="tt-link"></div>');
+  const prog = cur
+    ? `<div class="tt-prog"><span>Изучается: ${TECHS[cur.id].name} · ${Math.ceil(cur.left)} д. / ${cur.total} д.</span><div class="tt-bar"><i style="width:${((1 - cur.left / cur.total) * 100).toFixed(1)}%"></i></div></div>`
+    : '<div class="tt-prog"><span>Исследований нет · тап по узлу откроет карточку</span></div>';
+  w.innerHTML = `<div class="tt-head"><b>Древо фокусов</b><button data-act="close" class="tt-x-btn">✕</button></div>${prog}<div class="tt-tabs">${tabs}</div><div class="tt-scroll">${tree}</div>`;
+}
+function openTechCard(id) {
+  techCardId = id; techCardKey = ''; renderTechCard(true);
+  setTimeout(() => { const f = document.querySelector('#techcard .tc-flip'); if (f) f.classList.add('on'); }, 260);
+}
+function renderTechCard(force) {
+  if (!techCardId) return;
+  const e = me(), id = techCardId, t = TECHS[id], s = techState(e, id), cur = e.tech && e.tech.cur;
+  const isCur = !!cur && cur.id === id;
+  const key = [id, s, isCur ? Math.ceil(cur.left) : '', affordable(e, id)].join('|');
+  let c = document.getElementById('techcard');
+  if (c && !force && key === techCardKey) return;
+  techCardKey = key;
+  if (!c) {
+    c = document.createElement('div'); c.id = 'techcard';
+    c.innerHTML = '<div class="tc-wrap"><div class="tc-flip"><div class="tc-face tc-front"></div><div class="tc-face tc-back"></div></div></div><div class="tc-act"></div>';
+    c.addEventListener('click', ev => {
+      if (ev.target === c) { techCardId = null; c.remove(); return; }
+      const fl = ev.target.closest('.tc-flip');
+      if (fl) { fl.classList.toggle('on'); return; }
+      if (ev.target.closest('[data-act="go"]')) {
+        const r = startResearch(me(), techCardId);
+        if (!r.ok) { toast(`${TECHS[techCardId].name}: ${r.reason}`, true); return; }
+        toast(`${TECHS[techCardId].name}: ${TECHS[techCardId].days} д.`);
+        resKey = ''; techCardKey = ''; renderTools(); saveGame(); renderTechWin(); renderTechCard(true);
+      }
+    });
+    document.body.appendChild(c);
+  }
+  const front = c.querySelector('.tc-front'), back = c.querySelector('.tc-back'), act = c.querySelector('.tc-act');
+  front.innerHTML = `<div class="tc-medal">${svg(TECH_ICON[t.branch] || 'shield')}</div><div class="tc-name">${t.name}</div><div class="tc-br">${techBrName(t.branch)}</div>`;
+  const reqs = reqOf(id).map(p => TECHS[p].name).join(', ');
+  back.innerHTML = `<div class="tc-desc">${t.desc}</div><div class="tc-line">Стоимость: ${techCostTxt(t.cost)}</div><div class="tc-line">Срок: ${t.days} игровых дней</div>` +
+    (reqs ? `<div class="tc-line">Требуется: ${reqs}</div>` : '') + (t.excl ? `<div class="tc-line">Альтернатива: ${TECHS[t.excl].name}</div>` : '');
+  const lack = Object.keys(t.cost).find(r => e.res[r] < t.cost[r]);
+  if (s === 'done') act.innerHTML = '<div class="tc-st">Изучено</div>';
+  else if (isCur) act.innerHTML = `<div class="tc-prog"><span>Изучается: ${Math.ceil(cur.left)} д. / ${t.days} д.</span><div class="tt-bar"><i style="width:${((1 - cur.left / cur.total) * 100).toFixed(1)}%"></i></div></div>`;
+  else if (s === 'excl') act.innerHTML = '<div class="tc-st">Альтернатива уже выбрана</div>';
+  else if (s === 'locked') act.innerHTML = `<div class="tc-st">Сначала: ${reqs}</div>`;
+  else {
+    const busy = !!cur;
+    act.innerHTML = `<button class="tc-go" data-act="go" ${affordable(e, id) && !busy ? '' : 'disabled'}>Исследовать</button>` +
+      (busy ? `<div class="tc-why">Сейчас изучается: ${TECHS[cur.id].name}</div>` : lack ? `<div class="tc-why">Не хватает: ${TECH_RES[lack]}</div>` : '');
   }
 }
 // каждый кадр: сообщение о завершении, живой прогресс; перерисовка панели только при смене состояния древа
 function techFrame() {
+  if (techWinOn && performance.now() - techWinT > 450) { techWinT = performance.now(); renderTechWin(); renderTechCard(); }
   const T = me() && me().tech;
   if (!T) return;
   if (T.fresh) { toast(`Изучено: ${TECHS[T.fresh].name}`); T.fresh = null; }
@@ -481,6 +615,15 @@ function renderTools() {
       ['stop', 'Стоп', () => { for (const s of W.squads) if (sel.has(s.id)) { s.path = null; s.dest = null; } }],
     ].map(([i, n, f]) => { const c = el('button', 'tc' + (n.startsWith('Рамка ✓') ? ' sel' : ''), `${svg(i)}<span>${n}</span>`); c.onclick = f; return c; });
     tools.appendChild(block('Управление', ctl));
+    const one = sel.size === 1 ? W.squads.find(q => sel.has(q.id)) : null;
+    if (one && one.owner === 0 && one.type !== 'battering_ram') {
+      const solo = !!one.solo;
+      const bcards = [solo
+        ? ['army', 'В строй', () => { const ok = recallSolo(map, W, one); toast(ok ? 'Боец возвращается в строй' : 'Некуда вернуться', !ok); }]
+        : ['infantry', 'По одному', () => { const p = figurePositions(one)[0]; const ns = detachFigure(W, one, p.x, p.y); if (!ns) { toast('В отряде должен остаться боец', true); return; } sel = new Set([ns.id]); toast(`Выделен боец: ${TYPES[ns.type].name}`); renderTools(); }]
+      ].map(([i, n, f]) => { const c = el('button', 'tc', `${svg(i)}<span>${n}</span>`); c.onclick = f; return c; });
+      tools.appendChild(block(solo ? 'Отдельный боец' : 'Отряд', bcards));
+    }
     const mineSel = W.squads.filter(q => sel.has(q.id) && q.owner === 0);
     const fm = FORM_KEYS.map(k => {
       const on = mineSel.length > 0 && mineSel.every(q => q.formation === k);
@@ -702,6 +845,11 @@ fx.addEventListener('wheel', e => { e.preventDefault(); cam.zoomAt(e.clientX, e.
 
 function onTap(sx, sy) {
   if (!map) return;
+  const nowT = performance.now();
+  if (screen === 'play' && W && lastTapAt && nowT - lastTapAt.t < 380 && Math.hypot(sx - lastTapAt.x, sy - lastTapAt.y) < 26) {
+    lastTapAt = null;
+    if (soloTap(sx, sy)) return;
+  } else if (screen === 'play') lastTapAt = { t: nowT, x: sx, y: sy };
   const wx = cam.x + (sx - cam.viewW / 2) / cam.scale, wy = cam.y + (sy - cam.viewH / 2) / cam.scale;
 
   if (screen === 'pick') {
@@ -972,6 +1120,7 @@ function hudUpdate() {
   const wk = W ? weatherOf(W).kind : 'clear';
   $('hudTitle').textContent = `${calendarLabel(st.day)} · ${WEATHER_ICON[wk]} ${WEATHER_NAME[wk]} · ${c ? c.name : 'Ничья земля'}`;
   $('hudSub').textContent = `Земли ${ownedBy(st, 0)} · отряды ${squadCount(W, 0)}/${armyCap(me())} · дух ${Math.round(me().morale)}% · стран ${st.countries.length}`;
+  if (sel.size === 1 && W) { const one = W.squads.find(q => sel.has(q.id)); if (one && one.owner === 0 && (one.solo || count(one) === 1)) $('hudSub').textContent = `${TYPES[one.type].name} · HP ${Math.ceil(one.hp)}/${Math.ceil(one.maxHp)} · ${one.fight ? 'в бою' : one.path ? 'в пути' : one.solo ? 'разведка' : 'стоит'}`; }
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.speed) === st.speed));
 }
 
