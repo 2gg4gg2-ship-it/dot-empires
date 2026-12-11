@@ -10,12 +10,12 @@ import {
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
 } from './economy.js?v=440';
 import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=440';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherSquad, formGroup, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=440';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherSquad, disbandSquad, formGroup, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=440';
 import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=440';
 import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=440';
 import { calendarLabel, seasonOf } from './calendar.js?v=440';
 import { drawBuildings, buildingAtScreen } from './worldview.js?v=440';
-import { drawSquads, squadAtScreen, figurePositions, slotPositions, figureAt, soldierAt } from './units.js?v=440';
+import { drawSquads, squadAtScreen, figurePositions, slotPositions, figureAt, soldierAt, cancelOrder } from './units.js?v=440';
 import { drawCastles, drawCities, castleSizePx } from './city.js?v=440';
 import { stepSiege, drawHolds } from './siege.js?v=440';
 import { scrollNote } from './ui.js?v=440';
@@ -641,7 +641,9 @@ function renderTools() {
     const ctl = [
       ['all', 'Все', () => { sel = new Set(W.squads.filter(s => s.owner === 0).map(s => s.id)); toast(`Выбрано отрядов: ${sel.size}`); }],
       ['select', boxMode ? 'Рамка ✓' : 'Рамка', () => { boxMode = !boxMode; renderTools(); if (boxMode) toast('Проведи пальцем по карте: отряды внутри рамки выделятся'); }],
-      ['stop', 'Стоп', () => { for (const s of W.squads) if (sel.has(s.id)) { s.path = null; s.dest = null; } }],
+      ['stop', 'Стоп / Отмена', () => { const n = cancelOrder(W, W.squads.filter(s => sel.has(s.id))); if (n) toast('Приказ отменён: бойцы держат позицию'); }],
+      ['army', 'Сгруппировать', () => { const l = W.squads.filter(s => sel.has(s.id) && s.owner === 0 && s.type !== 'battering_ram'); if (!l.length) { toast('Сначала выбери отряды', true); return; } setFormation(l, l[0].formation || 'line'); renderTools(); }],
+      ['infantry', 'Расформировать', () => { let k = 0; for (const s of W.squads) if (sel.has(s.id) && s.owner === 0) k += disbandSquad(W, s, slotPositions(s)); toast(k ? `Бойцы действуют по одному: ${k}` : 'Некого расформировывать', !k); renderTools(); }],
     ].map(([i, n, f]) => { const c = el('button', 'tc' + (n.startsWith('Рамка ✓') ? ' sel' : ''), `${svg(i)}<span>${n}</span>`); c.onclick = f; return c; });
     tools.appendChild(block('Управление', ctl));
     const one = sel.size === 1 ? W.squads.find(q => sel.has(q.id)) : null;
@@ -881,6 +883,7 @@ function onTap(sx, sy) {
   if (screen === 'play' && W && lastTapAt && nowT - lastTapAt.t < 380 && Math.hypot(sx - lastTapAt.x, sy - lastTapAt.y) < 26) {
     lastTapAt = null;
     if (soloTap(sx, sy)) return;
+    if (!squadAtScreen(W, cam, sx, sy) && sel.size) { cancelOrder(W, W.squads.filter(s => sel.has(s.id))); toast('Приказ отменён'); return; }
   } else if (screen === 'play') lastTapAt = { t: nowT, x: sx, y: sy };
   const wx = cam.x + (sx - cam.viewW / 2) / cam.scale, wy = cam.y + (sy - cam.viewH / 2) / cam.scale;
 
@@ -1334,7 +1337,7 @@ function panByKeys(dt) {
   const sp = 0.9 * Math.min(cam.viewW, cam.viewH) * dt;
   cam.pan(-dx * sp, -dy * sp);
 }
-fx.addEventListener('contextmenu', e => e.preventDefault());
+fx.addEventListener('contextmenu', e => { e.preventDefault(); if (screen === 'play' && W && sel.size) { cancelOrder(W, W.squads.filter(s => sel.has(s.id))); toast('Приказ отменён'); } });
 
 if (new URLSearchParams(location.search).has('debug')) {
   window.__game = { cam, get map() { return map; }, get st() { return st; }, renderer: () => renderer, get W() { return W; }, get econs() { return econs; }, fortPlan: (x, y) => fortPlan(map, st, econs, W, 0, x, y), placeFortWall: (x, y) => placeFortWall(map, st, econs, W, 0, x, y), openGate: w => openGate(map, econs, W, 0, w), foundCity, cityCheck, saveGame, readSave,

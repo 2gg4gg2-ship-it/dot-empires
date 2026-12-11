@@ -8,6 +8,9 @@ export const FORMS = {
   square: { name: 'Каре',    dps: 0.9, speed: 0.7, hint: 'защита +40% от стрел и конницы, без штрафа флангов' },
 };
 export const FORM_KEYS = ['line', 'wedge', 'square'];
+// свободный боец (режим «По одному») или управляемая группа: отряд в группе, пока scattered ложно
+export const isFree = s => !!s.scattered;
+export const isManaged = s => !s.scattered;
 export const CHARGE_T = 4;          // секунд натиска после начала столкновения
 export const PANIC_AT = 15;         // дух не выше этого: паническое бегство
 export const PANIC_END = 40;        // дух не ниже этого: снова в строю
@@ -34,6 +37,7 @@ export function initTactics(s) {
   if (!s.terr) s.terr = { forest: false, ford: false };
   if (s.terrT === undefined) s.terrT = 0;
   if (s.formLock === undefined) s.formLock = 0;
+  if (s.scattered === undefined) s.scattered = false;
 }
 
 // лес (густота по карте) и брод (река без моста)

@@ -260,15 +260,19 @@ function figState(s, f, dt, byId) {
   const dx = f.x - st.x, dy = f.y - st.y, sp = dt > 0 ? Math.hypot(dx, dy) / dt : 0;
   st.x = f.x; st.y = f.y; st.speed = sp;
   if (sp > 0.5) st.phase += sp * dt * 0.09;                                      // шаг привязан к пройденному пути
+  st.walkPhase = st.phase;
+  if (sp > 2) st.moveAngle = Math.atan2(dy, dx);                                 // при перестроении боец всегда смотрит туда, куда идёт
+  st.flashT = Math.max(0, (st.flashT || 0) - dt);                                // след удара: вспышка тает ~1 с
+  if (st.hitFlash > 0.08) st.flashT = 1;
   st.walk += ((sp > 2 ? 1 : 0) - st.walk) * Math.min(1, dt * 6);                 // шаг плавно включается и гаснет
-  let want = s.face;                                                             // в строю — по направлению отряда
+  let want = s.face;                                                             // дошёл до места — плавно поворачивается к общему фронту группы
   const tg = s.fight ? byId.get(s.fight) : null;
-  if (sp > 2) want = Math.atan2(dy, dx);                                         // на ходу — по движению
+  if (sp > 2) want = st.moveAngle;                                               // на ходу — строго по вектору движения (никакой ходьбы задом или боком)
   else if (st.swingTtl > 0) want = st.swingAng;                                  // штурм: лицом к воротам или зданию
   else if (st.foe && st.engage) want = Math.atan2(st.foe.y + st.foe.oy - (f.y + st.oy), st.foe.x + st.foe.ox - (f.x + st.ox));   // схватка: лицом к своему противнику
   else if (tg) want = Math.atan2(tg.y - f.y, tg.x - f.x);                        // в бою — на врага
   let da = want - st.face; da = Math.atan2(Math.sin(da), Math.cos(da));
-  st.face += da * Math.min(1, dt * 7);                                           // инерционный поворот корпуса
+  st.face += da * Math.min(1, dt * (sp > 2 ? 12 : 5));                           // на ходу поворот быстрый, у места — плавный
   return st;
 }
 function pill(ctx, x, y, text, color, font = 11) {
@@ -427,7 +431,7 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     const moving = !!s.path && !s.fight, fighting = !!s.fight || t - (swingTime.get(s.id) || -9) < 1.2, isSel = sel.has(s.id);
     if (isSel) {
       if (s.scattered && s.soldiers) {                                              // рассыпанный отряд: кольцо под каждым бойцом, без общего круга
-        for (const i of (s.selSoldiers || [])) { const p = s.soldiers[i]; if (!p) continue; const [px, py] = S(p.x, p.y); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(px, py, 7 * k + 3, 0, TAU); ctx.stroke(); }
+        for (const i of (s.selSoldiers && s.selSoldiers.length ? s.selSoldiers : s.soldiers.map((_, q) => q))) { const p = s.soldiers[i]; if (!p) continue; const [px, py] = S(p.x, p.y); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(px, py, 7 * k + 3, 0, TAU); ctx.stroke(); }
       } else {
         ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(30,20,0,.75)'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
         ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
@@ -455,8 +459,8 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       else if (fa.walk > 0.15) { pose = 1; fr = Math.floor(fract(fa.phase) * 8); }
       const sk = f.kind === 'ram' ? 'ram' : kind, box = BOX[sk] || 40, variant = sk === 'cavalry' ? f.i % 3 : 0;
       const sp = sprite(sk, s.owner, sk === 'cavalry' || sk === 'ram' ? d : 0, pose, fr, tier, variant), size = box * k;
-      const meleeFig = !far && fighting && !ranged && f.kind !== 'standard_bearer' && f.kind !== 'ram' && f.kind !== 'crew';
-      const lunge = meleeFig ? fa.lunge * fa.lungeLen : 0;                                              // выпад вперёд 3.5–4.5 px, затухает за 0.18 с
+      const meleeFig = !far && (fighting || fa.lunge > 0.02) && !ranged && f.kind !== 'standard_bearer' && f.kind !== 'ram' && f.kind !== 'crew';
+      const lunge = meleeFig ? fa.lunge * fa.lungeLen * 2.2 * SF * 1.6 : 0;                             // резкий выпад вдоль взгляда: корпус и оружие подаются вперёд
       const px = px0 + Math.cos(fa.face) * lunge * k, py = py0 + Math.sin(fa.face) * lunge * k;
       if (!far && fa.speed > 22 && (sk === 'cavalry' || s.formation === 'wedge') && f.i % 2 === 0 && Math.random() < 0.35 && dust.length < 220) {
         dust.push({ x: f.x - Math.cos(fa.face) * 5 + (Math.random() - 0.5) * 3, y: f.y - Math.sin(fa.face) * 5 + (Math.random() - 0.5) * 3, t0: t });   // пыль из-под копыт и ног
@@ -466,14 +470,25 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       if (topDown) {                                                                                     // пехота: вид сверху, фигура поворачивается по взгляду
         ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.beginPath(); ctx.ellipse(px + 2.5 * k, py + 2.5 * k, 5.2 * k * SF, 3.2 * k * SF, 0, 0, TAU); ctx.fill();
         ctx.save(); ctx.translate(px, py); ctx.rotate(fa.face);
+        const stretch = meleeFig ? 1 + fa.lunge * 0.28 : 1;                                             // оружие вытягивается вперёд в выпаде
+        ctx.scale(stretch, 1);
         ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
-        if (fa.hitFlash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, fa.hitFlash / 0.12) * 0.8; ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz); }
+        if (fa.flashT > 0) {                                                                            // получил урон: белая вспышка, затем красный отсвет ~1 с
+          const u = fa.flashT;
+          ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, Math.max(0, u - 0.85) / 0.15) * 0.85; ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
+          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = u * 0.45; ctx.fillStyle = '#e5242a';
+          ctx.beginPath(); ctx.arc(0, 0, sz * 0.2, 0, TAU); ctx.fill();
+        }
         ctx.restore();
       } else {
         ctx.save(); ctx.translate(px, py);
         if (mirror) ctx.scale(-1, 1);
         ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
-        if (fa.hitFlash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, fa.hitFlash / 0.12) * 0.8; ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz); }
+        if (fa.flashT > 0) {
+          ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, Math.max(0, fa.flashT - 0.85) / 0.15) * 0.85; ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
+          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = fa.flashT * 0.45; ctx.fillStyle = '#e5242a';
+          ctx.beginPath(); ctx.arc(0, -sz * 0.2, sz * 0.2, 0, TAU); ctx.fill();
+        }
         ctx.restore();
       }
       if (kind === 'standard_bearer') banner(ctx, px, py, k * SF * 1.15, s.owner, t, f.i);
@@ -588,4 +603,24 @@ export function soldierAt(W, cam, sx, sy, owner = 0) {
     }
   }
   return null;
+}
+
+// Отмена приказа: маршрут и цель атаки сбрасываются, бойцы бросают погоню и встают в оборону там, где стоят
+export function cancelOrder(W, squads) {
+  let n = 0;
+  for (const s of squads) {
+    if (!s || s.owner !== 0) continue;
+    s.path = null; s.dest = null; s.target = null; s.attackTarget = null; s.chase = 0; s.retreat = false;
+    if (s.soldiers) {
+      const idx = s.scattered && s.selSoldiers && s.selSoldiers.length ? new Set(s.selSoldiers) : null;
+      s.soldiers.forEach((p, i) => {
+        if (idx && !idx.has(i)) return;
+        p.soloTarget = null; p.target = null; p.attackTarget = null; p.engage = null; p.hold = true;
+        if (s.soldierMode !== 'gather') { p.tx = p.x; p.ty = p.y; }
+      });
+      if (s.groupAnchor) { s.groupAnchor.dest = null; s.groupAnchor.aim = undefined; }
+    }
+    n++;
+  }
+  return n;
 }
