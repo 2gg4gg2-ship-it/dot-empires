@@ -27,8 +27,8 @@ const $ = id => document.getElementById(id);
 const canvas = $('game');
 const fx = $('fx');
 const fxc = fx.getContext('2d');
-const PIXEL_SIZE = 2.5;                                              // один пиксель мира = 2.5 экранных px (буфер = cssWidth / 2.5)
-const dpr = 1 / PIXEL_SIZE;                                        // канвасы мира хранятся в 1/3 разрешения, CSS растягивает их с pixelated
+const RENDER_PIXEL = 1;                                              // 1 = нативный HD (чёткие линии и надписи); 2–3 = крупная пиксельная сетка как на фото
+const dpr = Math.min(window.devicePixelRatio || 1, 3) / RENDER_PIXEL;           // 100% разрешения экрана
 const cam = createCamera(WORLD_W, WORLD_H);
 cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
 const sprites = makeSprites();
@@ -114,11 +114,13 @@ function syncDock() {
   document.documentElement.style.setProperty('--dock', ((dk && dk.offsetHeight) || 64) + 'px');
 }
 function resize() {
-  canvas.width = Math.max(1, Math.floor(innerWidth / PIXEL_SIZE));
-  canvas.height = Math.max(1, Math.floor(innerHeight / PIXEL_SIZE));
+  canvas.width = Math.round(innerWidth * dpr);
+  canvas.height = Math.round(innerHeight * dpr);
+  const pix = RENDER_PIXEL > 1 ? 'pixelated' : 'auto';                  // сглаживание CSS: нативно — гладко, пиксельный режим — резкие блоки
+  canvas.style.imageRendering = pix; fx.style.imageRendering = pix;
   fx.width = canvas.width;
   fx.height = canvas.height;
-  fxc.imageSmoothingEnabled = false;                              // сброс контекста при смене размера
+  fxc.imageSmoothingEnabled = true;                              // сброс контекста при смене размера
   cam.setView(innerWidth, innerHeight);
   syncDock();
 }
@@ -882,7 +884,7 @@ function frameBody(now) {
   if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
-  fxc.imageSmoothingEnabled = false;
+  fxc.imageSmoothingEnabled = true;
   if (waterFx && (screen === 'pick' || screen === 'play')) waterFx.draw(fxc, cam, dpr, now / 1000);
   if (screen === 'pick' && selected) drawPick();
   if (st && screen === 'play' && W) {
