@@ -1,12 +1,12 @@
 // Интерфейс дипломатии: окно страны (герб, сила, казна, шкала отношений, 6 действий) и компактные плашки
 // обоснования войны сверху экрана. Логика — в diplomacy.js. Окно обновляется на месте, поэтому списки не сбрасываются.
-import { COLORS } from './strategy.js?v=410';
+import { COLORS } from './strategy.js?v=420';
 import {
   statusOf, relOf, casusOf, truceLeft, warTime, cooldownLeft, strength, ratio, borderCities, cityName, fmtTime,
   chancePeace, chanceAlliance, chanceVassal, chanceTerritory, chanceTrade,
   startCasus, declareWar, proposePeace, proposeAlliance, breakAlliance, sendAid, demandVassal, demandTerritory, giveTerritory, proposeTrade, breakTrade,
   STATUS_NAME, CASUS_COST, CASUS_TIME, PEACE_AFTER, allyMinRel, vassalNeed, TRIBUTE, AID_GOLD, AID_RES, AID_REL, GIVE_REL, DAY_SEC, TRADE_GOLD, TRADE_REL, ROLE_NAME, ROLE_DESC, THREAT_LIM,
-} from './diplomacy.js?v=410';
+} from './diplomacy.js?v=420';
 
 const rgb = id => `rgb(${COLORS[id % COLORS.length].join(',')})`;
 // как бот видит отношения: Враг / Нейтралитет / Торговый партнёр / Союзник / Вассал

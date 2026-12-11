@@ -1,8 +1,8 @@
 // Отряды на карте: детализированные бойцы вместо точек. Все фигуры рисуются процедурно один раз в кэш
 // (тип, цвет страны, 5 ракурсов + зеркало, кадр позы) и дальше только копируются на холст fx.
 // Динамика поверх кэша: штандарт, пыль, дуги ударов, искры, летящие стрелы, павшие бойцы.
-import { COLORS } from './strategy.js?v=410';
-import { TYPES, count } from './world.js?v=410';
+import { COLORS } from './strategy.js?v=420';
+import { TYPES, count } from './world.js?v=420';
 
 const TAU = Math.PI * 2, INK = '#1a1817';
 const C = {
@@ -13,7 +13,7 @@ const C = {
 const COATS = [['#6e4228', '#2d1a10'], ['#2a292b', '#121113'], ['#cfc9be', '#8d8679']];
 const BOX = { cavalry: 56, ram: 84 };                          // сторона кадра спрайта в единицах мира (по умолчанию 40)
 const RANGED = new Set(['archer', 'crossbowman', 'sniper']);
-import { M as PROP } from './proportions.js?v=410';
+import { M as PROP } from './proportions.js?v=420';
 const MAX_FIG = 10;
 const SF = PROP.SOLDIER / 16;                 // боец 7 м: прежний спрайт (≈16 м) уменьшен до соразмерного воротам 36 м и стене 18 м
 
@@ -269,6 +269,11 @@ const figCount = s => {
 const radiusWorld = s => 2 * (s.type === 'battering_ram' ? 26 : Math.max(22, Math.ceil(Math.sqrt(figCount(s) * 1.4)) * (s.type === 'cavalry' ? 9 : 6.5) + 7));   // ×2 вместе с бойцами
 export const squadRadiusPx = (s, cam) => Math.max(10, radiusWorld(s) * cam.scale);
 
+// бойцы отряда: при роспуске и в общей формации — свои координаты (soldiers), иначе строй по formation
+function figsOf(s) {
+  if (s.soldiers) return s.soldiers.map((p, i) => ({ x: p.x, y: p.y, kind: s.soldiers.length >= 3 && i === Math.floor(s.soldiers.length / 2) ? 'standard_bearer' : s.type, i }));
+  return layout(s);
+}
 function layout(s) {                                                               // позиции фигур: строй по s.formation (шеренга / клин / каре)
   const n = figCount(s), gap = s.type === 'cavalry' ? 21 : 15, cs = Math.cos(s.face), sn = Math.sin(s.face), out = [];
   if (s.type === 'battering_ram') {
@@ -353,8 +358,12 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     const mine = s.owner === 0, kindBase = SPRITE_KIND[s.type] || s.type, ranged = RANGED.has(s.type);
     const moving = !!s.path && !s.fight, fighting = !!s.fight, isSel = sel.has(s.id);
     if (isSel) {
-      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(30,20,0,.75)'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
-      ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
+      if (s.scattered && s.soldiers) {                                              // рассыпанный отряд: кольцо под каждым бойцом, без общего круга
+        for (const p of s.soldiers) { const [px, py] = S(p.x, p.y); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(px, py, 7 * k + 3, 0, TAU); ctx.stroke(); }
+      } else {
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(30,20,0,.75)'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
+        ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
+      }
       if (s.dest) {
         const [dx, dy] = S(s.dest.x, s.dest.y);
         ctx.save(); ctx.setLineDash([9, 8]); ctx.lineDashOffset = -t * 22; ctx.lineCap = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,230,130,.95)';
@@ -363,7 +372,7 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
         ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(dx, dy, 6, 0, TAU); ctx.stroke(); ctx.restore();
       }
     }
-    let figs = layout(s);
+    let figs = figsOf(s);
     if (far) figs = figs.slice(0, 3);
     const { d, mirror } = dirOf(s.face), cs = Math.cos(s.face), sn = Math.sin(s.face), spd = s.type === 'cavalry' ? 2.4 : 1.7;
     figs.sort((a, b) => a.y - b.y);
@@ -449,20 +458,24 @@ export function squadAtScreen(W, cam, sx, sy, owner = -1) {
     if (owner >= 0 && s.owner !== owner) continue;
     const px = (s.x - cam.x) * cam.scale + cam.viewW / 2, py = (s.y - cam.y) * cam.scale + cam.viewH / 2;
     const d = Math.hypot(px - sx, py - sy);
-    if (d < squadRadiusPx(s, cam) + 10 && d < bd) { bd = d; best = s; }
+    let dd = d;
+    if (s.soldiers) for (const p of s.soldiers) { const qx = (p.x - cam.x) * cam.scale + cam.viewW / 2, qy = (p.y - cam.y) * cam.scale + cam.viewH / 2; dd = Math.min(dd, Math.hypot(qx - sx, qy - sy) - 12); }
+    if (dd < squadRadiusPx(s, cam) + 10 && dd < bd) { bd = dd; best = s; }
   }
   return best;
 }
 void TYPES;
 
 // позиции бойцов отряда в мире (для микроконтроля)
-export function figurePositions(s) { return layout(s).map(f => ({ x: f.x, y: f.y })); }
+export function figurePositions(s) { return figsOf(s).map(f => ({ x: f.x, y: f.y })); }
+// строевые места бойцов (без учёта рассыпания): для сбора в строй
+export function slotPositions(s) { return layout(s).map(f => ({ x: f.x, y: f.y })); }
 // боец под точкой экрана (ближе 14 px) среди своих отрядов
 export function figureAt(W, cam, sx, sy, owner = 0) {
   let best = null, bd = 14;
   for (const s of W.squads) {
     if (s.owner !== owner) continue;
-    layout(s).forEach(f => {
+    figsOf(s).forEach(f => {
       const px = (f.x - cam.x) * cam.scale + cam.viewW / 2, py = (f.y - cam.y) * cam.scale + cam.viewH / 2;
       const d = Math.hypot(px - sx, py - sy);
       if (d < bd) { bd = d; best = { s, x: f.x, y: f.y }; }

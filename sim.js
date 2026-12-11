@@ -1,7 +1,7 @@
 // Симуляция боя и башенной обороны (ТД). Без DOM: фиксированный шаг, один seed — один бой.
-import { WORLD_W, WORLD_H } from './map.js?v=410';
-import { hostile as dipHostile } from './diplomacy.js?v=410';
-import { fortFire } from './forts.js?v=410';
+import { WORLD_W, WORLD_H } from './map.js?v=420';
+import { hostile as dipHostile } from './diplomacy.js?v=420';
+import { fortFire } from './forts.js?v=420';
 
 export const DT = 0.05;
 export const TOTAL_WAVES = 8;
