@@ -8,12 +8,12 @@ import { drawBranch, TREE_GAP } from './roads.js';
 import { M } from './proportions.js';
 import { towerClash, wallBuildingClash, segDist } from './clash.js';
 import { ROAD_W } from './scale.js';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=310';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=340';
 const GATE_CLEAR = 62;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
 import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 85, clear: 36, water: 38, hp: 1200, armor: 25 };
-export const WALL = { seg: 44, hp: 600, armor: 20, gateHp: 800, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 180, per: 10, rate: { wood: 1.2, iron: 0.8, gold: 0.5 } };
+export const WALL = { seg: 44, hp: 1800, armor: 20, gateHp: 2400, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 180, per: 10, rate: { wood: 1.7, iron: 1.1, gold: 0.7 } };   // +40% к прежней цене
 // 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
 export const FORT_LV = [null,
   { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 90, iron: 60, gold: 75 } },
@@ -22,8 +22,8 @@ export const FORT_LV = [null,
   { hp: 2700, armor: 42, range: 215, dmg: 42, cost: { wood: 150, iron: 120, gold: 130 } },
   { hp: 3500, armor: 50, range: 240, dmg: 55, cost: { wood: 200, iron: 175, gold: 190 } }];
 // 5 уровней стены: HP сегмента, броня, доля цены стены за улучшение; HP ворот по уровню 800–3200
-export const WALL_LV = [null, { hp: 600, armor: 20, up: 0 }, { hp: 900, armor: 26, up: 0.4 }, { hp: 1300, armor: 32, up: 0.6 }, { hp: 1800, armor: 38, up: 0.9 }, { hp: 2500, armor: 45, up: 1.3 }];
-export const GATE_HP = [0, 300, 450, 650, 900, 1250];      // ворота вдвое слабее стены того же уровня (600, 900, 1300, 1800, 2500)
+export const WALL_LV = [null, { hp: 1800, armor: 20, up: 0 }, { hp: 2700, armor: 26, up: 0.4 }, { hp: 3900, armor: 32, up: 0.6 }, { hp: 5400, armor: 38, up: 0.9 }, { hp: 7500, armor: 45, up: 1.3 }];   // HP ×3 к прежним значениям (осады длятся десятки дней)
+export const GATE_HP = [0, 900, 1350, 1950, 2700, 3750];   // ворота HP ×3      // ворота вдвое слабее стены того же уровня (600, 900, 1300, 1800, 2500)
 export const GATE_COST = { wood: 40, iron: 30, gold: 25 };  // кнопка «Ворота» в «Стройке»
 let capRef = null;                                          // столицы для проверки стен (задаётся в attachForts)
 export const fortLv = b => FORT_LV[Math.min(5, Math.max(1, (b && b.lv) || 1))];

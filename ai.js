@@ -5,17 +5,19 @@
 import { orderMove, hireCheck, hireSquad } from './world.js';
 import { holdsOf, gateOut, ALARM_R } from './siege.js';
 import { placeFort } from './forts.js';
-import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade } from './economy.js';
+import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade, maxManpower } from './economy.js';
 import { EARLY_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js';
 import { initTactics } from './tactics.js';
 import { SHOOTERS } from './weather.js';
 
-const CAMPAIGN_FROM_DAY = 6;      // первые походы — не раньше этого дня (раньше бьют только в ответ на войну)
+const CAMPAIGN_FROM_DAY = 250;   // фаза 2 (локальные конфликты): с 250 дня      // первые походы — не раньше этого дня (раньше бьют только в ответ на войну)
 const CAMPAIGN_CHANCE = 0.35;     // шанс похода в день, если армия готова
 const ROLE_CAMPAIGN = { trader: 0, builder: 0, conqueror: 1.6, opportunist: 0.7 };   // множитель шанса по характеру
+const campaignChance = day => (day < 900 ? CAMPAIGN_CHANCE * 0.6 : CAMPAIGN_CHANCE * 1.6);   // фаза 3 (гегемония, с 900 дня) — походы чаще
+const armyMaxOf = day => (day < 900 ? 4 : ARMY_MAX);                                               // в фазе 3 ударные группы крупнее
 const ARMY_MIN = 3;               // ударная группа: минимум отрядов
 const ARMY_MAX = 6;               // и максимум (тараны идут первыми)
-const FORT_FROM_DAY = 10;         // приграничные форты — с этого дня
+const FORT_FROM_DAY = 250;         // приграничные форты — с этого дня
 const FORT_CHANCE = 0.08;         // шанс ставить форт в день
 const FORTS_MAX = 2;              // фортов на бота
 const RAM_SHARE = 0.2;            // доля таранов в армии, когда открыта казарма 3 уровня
@@ -164,7 +166,7 @@ export function botCampaign(map, st, econs, W, owner, rand, day, dip) {
 
   // 3. поход: ударная группа из 3+ свободных отрядов, только если её сила не меньше защиты цели
   const mult = ROLE_CAMPAIGN[r] ?? 1;
-  if (mult === 0 || day < CAMPAIGN_FROM_DAY || rand() > CAMPAIGN_CHANCE * mult) return;
+  if (mult === 0 || day < CAMPAIGN_FROM_DAY || rand() > campaignChance(day) * mult) return;
   const army = freeArmy(W, owner, holds);
   if (army.length < ARMY_MIN) return;
   if (!army.some(s => s.type === 'battering_ram') && barracksLevel(me) >= 3 && hireCheck(map, econs, W, owner, 'battering_ram').ok && budgetOk(me, TROOPS.battering_ram.cost)) {
@@ -172,7 +174,7 @@ export function botCampaign(map, st, econs, W, owner, rand, day, dip) {
     return;
   }
   army.sort((a, b) => (b.type === 'battering_ram') - (a.type === 'battering_ram'));
-  const group = army.slice(0, ARMY_MAX);
+  const group = army.slice(0, armyMaxOf(day));
   const power = group.reduce((a, s) => a + s.hp, 0), ram = group.some(s => s.type === 'battering_ram');
   const ctx = { econs, W };
   // сила: отряд должен превосходить защиту цели (стены, гарнизон, город, форт); столицу — только с тараном
@@ -241,4 +243,14 @@ export function botTactics(W, dt) {
     }
     if (want !== s.formation && s.formLock <= 0) { s.formation = want; s.formChange = 2; s.formLock = 4; }
   }
+}
+
+// налоги ботов по балансу: золото в минусе — высокие налоги; золото в запасе, а людей мало — низкие (рост населения)
+export function botFinance(econs, owner) {
+  const me = econs[owner];
+  if (!me || me.out) return;
+  const inc = dailyIncome(me);
+  if (inc.gold < 0) me.tax = 'high';
+  else if (inc.gold > 20 && me.res.manpower < maxManpower(me) * 0.5) me.tax = 'low';
+  else me.tax = 'mid';
 }

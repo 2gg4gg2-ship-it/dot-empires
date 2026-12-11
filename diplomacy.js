@@ -3,23 +3,23 @@
 // 1 игровой день = DAY_SEC секунд на скорости 1x (см. strategy.js).
 import { GRID } from './map.js';
 
-export const DAY_SEC = 5;
+export const DAY_SEC = 3;
 export const CASUS_COST = 80;        // золота за обоснование войны
-export const CASUS_TIME = 100;       // сек (20 дн.)
-export const WAR_WINDOW = 150;       // сек, сколько можно объявить войну после обоснования
-export const PEACE_AFTER = 75;       // сек (15 дн.) войны до предложения мира
-export const TRUCE_TIME = 150;       // сек (30 дн.)
+export const CASUS_TIME = 60;       // сек (20 дн.)
+export const WAR_WINDOW = 90;       // сек, сколько можно объявить войну после обоснования
+export const PEACE_AFTER = 45;       // сек (15 дн.) войны до предложения мира
+export const TRUCE_TIME = 1512;   // перемирие ≈ 504 игровых дня (1.4 года)       // сек (30 дн.)
 export const ALLY_MIN_REL = 40;
 export const VASSAL_RATIO = 2.5;
 export const TRIBUTE = 15;           // золота в день
 export const AID_GOLD = 100, AID_RES = 150, AID_REL = 12, GIVE_REL = 45;
-export const COOLDOWN = 30;          // сек между повторными просьбами одного вида
-export const OFFER_TIME = 150;
+export const COOLDOWN = 18;          // сек между повторными просьбами одного вида
+export const OFFER_TIME = 90;
 export const TRADE_GOLD = 5, TRADE_REL = 5;     // торговый договор: +5 золота в день каждой стороне, отношения +5
 export const PEACE_TRIBUTE = 60;                // контрибуция, если мир просит сильнейший       // сек живёт предложение бота
 
 // ---------- характер ИИ, фазы и опасение экспансии (логика ботов — здесь и в ai.js) ----------
-export const EARLY_DAYS = 12;            // первые игровые дни: ИИ не объявляет войн (кроме ответа на агрессию)
+export const EARLY_DAYS = 250;   // фаза 1 (становление): до 250 дня ИИ не объявляет войн            // первые игровые дни: ИИ не объявляет войн (кроме ответа на агрессию)
 export const PREP_DAYS = [2, 3];         // за сколько дней до объявления войны бот стягивает армии и предупреждает
 export const THREAT_LIM = 40;            // опасение экспансии игрока, с которого соседи не воюют друг с другом
 export const ROLES = ['trader', 'builder', 'conqueror', 'opportunist'];

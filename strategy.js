@@ -2,7 +2,7 @@
 import { GRID } from './map.js';
 import { createDiplomacy, tick as tickDiplomacy, DAY_SEC } from './diplomacy.js';
 
-export const DAY_LENGTH = DAY_SEC;    // реальных секунд на игровой день при скорости 1 (5.0; 2.5 на 2x, 1.67 на 3x)
+export const DAY_LENGTH = DAY_SEC;    // реальных секунд на игровой день при скорости 1 (3.0; 1.5 на 2x, 0.3 на ×10)
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли
 export const CAPITAL_MIN_DIST = 1500; // столицы не ближе друг к другу
 export const CAPITAL_MAX_DIST = 2400; // пробуем сначала такую дистанцию, затем уменьшаем до минимума

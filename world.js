@@ -227,6 +227,7 @@ export function hireCheck(map, econs, W, owner, type) {
   if (lock) return { ok: false, reason: lock };
   if (!supplied(econ)) return { ok: false, reason: 'Нет снабжения: нужны еда и золото' };
   if (squadCount(W, owner) >= armyCap(econ)) return { ok: false, reason: 'Лимит отрядов: улучшайте казармы' };
+  if (econ.res.manpower < T.man) return { ok: false, reason: 'Не хватает людей: нужно ' + T.man };
   if (!canPay(econ, T.cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, T.cost).replace('не хватает: ', '') };
   return { ok: true };
 }
@@ -237,7 +238,7 @@ export function hireSquad(map, econs, W, owner, type, hubId = 0) {
   const econ = econs[owner], T = TROOPS[type], cap = W.caps[owner];
   const hubs = econ.buildings.filter(b => b.kind === 'barracks' && b.lv >= T.need);
   const hub = hubs.find(b => b.id === hubId) || hubs.sort((a, b) => Math.hypot(a.x - cap.x, a.y - cap.y) - Math.hypot(b.x - cap.x, b.y - cap.y))[0];
-  pay(econ, T.cost);
+  pay(econ, { ...T.cost, manpower: T.man });
   const nav = map.nav, seed = W.nextSquad * 97;
   let x = hub.x, y = hub.y + 12 * K3;
   for (let k = 0; k < 16; k++) {
@@ -338,7 +339,7 @@ export function stepWorld(map, W, dt) {
     const tgt = s.path[s.pi];
     const dx = tgt[0] - s.x, dy = tgt[1] - s.y, d = Math.hypot(dx, dy);
     const onRoad = nav.road[nav.cellOf(s.x, s.y)];
-    const step = T.speed * SPEED_K * (onRoad ? 1.4 : 1) * speedMult(s, wx) * dt;
+    const step = T.speed * SPEED_K * (onRoad ? 1.4 : 1) * speedMult(s, wx) * (W.supply && W.supply[s.owner] === false ? 0.85 : 1) * dt;
     const arrive = d <= step, nx = arrive ? tgt[0] : s.x + (dx / d) * step, ny = arrive ? tgt[1] : s.y + (dy / d) * step;
     if (W.wallCheck && W.wallCheck(s, s.x, s.y, nx, ny, dt)) { s.face = Math.atan2(dy, dx); continue; }   // вражеская стена (forts.js)
     s.x = nx; s.y = ny;

@@ -478,6 +478,8 @@ export function drawBuildingState(ctx, cam, dpr, econs, t) {
       if (hp < mh) bar(ctx, x, y - 30 * sc - 12, 40, hp / mh);
       if (!b.ruined) levelMark(ctx, x + 36 * sc, y - 36 * sc, sc, b.lv, !!b.upg);
       if (b.upg) upgradeBar(ctx, x, y + 14 * sc, sc, 1 - b.upg.left / b.upg.total);
+      if (b.build) upgradeBar(ctx, x, y + 14 * sc, sc, 1 - b.build.left / b.build.total);
+      if (b.fix) upgradeBar(ctx, x, y + 14 * sc, sc, 1 - b.fix.left / b.fix.total);   // починка   // стройплощадка
     }
   }
   ctx.restore();

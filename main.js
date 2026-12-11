@@ -12,17 +12,18 @@ import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME,
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
 import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js';
 import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js';
+import { calendarLabel, seasonOf } from './calendar.js';
 import { drawBuildings, buildingAtScreen } from './worldview.js';
 import { drawSquads, squadAtScreen } from './units.js';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=310';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=340';
 import { stepSiege, drawHolds } from './siege.js';
 import { scrollNote } from './ui.js';
 import { drawBuildingState } from './buildings.js';
-import { botCampaign, botRetreat, botTactics } from './ai.js';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=310';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=310';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=340';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=340';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -245,9 +246,9 @@ document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => setS
 // доход идёт непрерывно в кадре (stepEconomy); раз в день только решения ботов
 function onNewDay(day) {
   if (!econs.length) return;
-  const wch = tickWeather(W, 1);                                  // погода: смена каждые 8–14 дней
+  const wch = tickWeather(W, 1, seasonOf(day));                                  // погода: смена каждые 8–14 дней
   if (wch) toast(`Погода: ${WEATHER_NAME[wch]}`, wch !== 'clear');
-  for (let i = 1; i < econs.length; i++) { botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day, st.dip); }
+  for (let i = 1; i < econs.length; i++) { botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day, st.dip); botFinance(econs, i); }
   if (st.dip) dipDay(st.dip, dctx(), day);
 }
 const dctx = () => ({ st, econs, W, map });
@@ -499,7 +500,7 @@ function renderCard(force) {
   const chk = mineB ? canUpgrade(econ, b, posOf(b)) : { ok: false, reason: '' };
   const rp = mineB ? repairInfo(econ, b) : null;
   const qr = mineB && !castle && b.kind !== 'city' ? quickRepairInfo(econ, b) : null;
-  const key = [b.kind, b.id, lv, hp, !!b.ruined, b.upg ? Math.ceil(b.upg.left * 10) : '', qr ? qr.ok : '', chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
+  const key = [b.kind, b.id, lv, hp, !!b.ruined, b.upg ? Math.ceil(b.upg.left * 10) : '', b.fix ? Math.ceil(b.fix.left * 10) : '', b.build ? Math.ceil(b.build.left * 10) : '', qr ? qr.ok : '', chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
   if (!force && key === cardKey && box.classList.contains('show')) return;
   cardKey = key;
   const done = lv >= maxLevelOf(b.kind);
@@ -511,13 +512,15 @@ function renderCard(force) {
     `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${nameOf(econ, b)}</b><small>Ур. ${lv} / ${maxLevelOf(b.kind)}${b.ruined ? ' · разрушено' : ''}</small></div></div>` +
     `<div class="hp"><div class="bar"><i class="${pct < 35 ? 'low' : ''}" style="width:${pct}%"></i></div><span>${hp} / ${mhp} HP</span></div>` +
     (b.kind === 'fort' ? `<div class="ln st"><span>${svg('shield')}Броня</span><b>${fortLv(b).armor}</b></div><div class="ln st"><span>${svg('sword')}Урон</span><b>${fortLv(b).dmg} / ${FORT.every} с</b></div>` : '') +
+    (b.fix ? `<div class="hp upg"><div class="bar"><i style="width:${Math.round((1 - b.fix.left / b.fix.total) * 100)}%;background:#e6c46a"></i></div><span>Ремонт: ещё ${Math.ceil(b.fix.left)} д.</span></div>` : '') +
+    (b.build ? `<div class="hp upg"><div class="bar"><i style="width:${Math.round((1 - b.build.left / b.build.total) * 100)}%;background:#8fe08f"></i></div><span>Стройка: ещё ${Math.ceil(b.build.left)} д.</span></div>` : '') +
     (b.upg ? `<div class="hp upg"><div class="bar"><i style="width:${Math.round((1 - b.upg.left / b.upg.total) * 100)}%;background:#4aa8ff"></i></div><span>Улучшение до Ур. ${lv + 1}: ещё ${Math.ceil(b.upg.left)} д.</span></div>` : '') +
     `<div class="ln"><span>Прирост</span><b>${netText(b.kind, lv)}</b></div>` +
     (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${netText(b.kind, lv + 1)} · ${mhp + (maxHpOf(b.kind, lv + 1) - maxHpOf(b.kind, lv))} HP</b></div>` : '') +
     (mineB ? `<div class="act"><div class="chips">${done ? '' : chipsHtml(cost)}</div><div class="btns">` +
       (big ? '' : `<button class="rm">Снести</button>`) +
-      `<button class="rp" ${qr ? (qr.need && qr.ok ? '' : 'disabled') : (rp.missing > 0 && rp.units > 0 ? '' : 'disabled')}>${qr ? 'Починить · ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : 'Починить'}</button>` +
-      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : b.upg ? 'Идёт улучшение' : `Улучшить · Ур. ${lv}→${lv + 1}`}</button></div></div>` +
+      `<button class="rp" ${qr ? (qr.need && qr.ok ? '' : 'disabled') : (rp.missing > 0 && rp.units > 0 && !b.fix ? '' : 'disabled')}>${qr ? 'Починить · ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : (b.fix ? 'Ремонт идёт' : 'Починить')}</button>` +
+      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : b.build ? 'Стройка' : b.upg ? 'Идёт улучшение' : `Улучшить · Ур. ${lv}→${lv + 1}`}</button></div></div>` +
       (qr ? (qr.need ? `<div class="why rpc">Быстрый ремонт за ${qr.pct}% стоимости: полное восстановление</div>` : '') : rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
       (!chk.ok && !done ? `<div class="why">${cap1(chk.reason)}</div>` : '') : `<div class="why" style="color:#a3a593">Чужая страна</div>`);
   box.classList.add('show');
@@ -534,7 +537,7 @@ function renderCard(force) {
     const r = qr ? quickRepair(econ, b) : repair(econ, b);
     if (r.ok && qr) b.fixT = performance.now() / 1000;
     if (!r.ok) { toast(cap1(r.reason), true); return; }
-    toast(qr ? 'Здание восстановлено: ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : r.full ? 'Отремонтировано' : `Отремонтировано частично: +${r.hp} HP`);
+    toast(r.days ? `Ремонт начат: ${r.days} дн.` : 'Отремонтировано', false);
     resKey = ''; renderCard(true); saveGame();
   };
   const rm = box.querySelector('.rm');
@@ -574,8 +577,9 @@ function updateRes() {
   const key = RESOURCES.map(r => Math.floor(me().res[r]) + '/' + Math.round(inc[r] * 10)).join(',') + '/' + mp;
   if (key !== resKey) {
     resKey = key;
+    const ar = incomeBreakdown(me()).army;           // содержание армии по ресурсам, в день
     bar.innerHTML = RESOURCES.map(r =>
-      `<span title="${RES_NAME[r]}">${svg(RES_ICON[r])}${Math.floor(me().res[r])}${r === 'manpower' ? `<small class="cap">/${mp}</small>` : ''}<small class="inc${inc[r] < -0.05 ? ' neg' : Math.abs(inc[r]) <= 0.05 ? ' zero' : ''}">${fmt(inc[r])}/д</small></span>`).join('');
+      `<span title="${RES_NAME[r]}${ar[r] ? ' · армия −' + ar[r] + '/д' : ''}">${svg(RES_ICON[r])}${Math.floor(me().res[r])}${r === 'manpower' ? `<small class="cap">/${mp}</small>` : ''}<small class="inc${inc[r] < -0.05 ? ' neg' : Math.abs(inc[r]) <= 0.05 ? ' zero' : ''}">${fmt(inc[r])}/д</small></span>`).join('');
     updateAfford(); renderCard();
   }
   if (tab === 'city') { const L = $('ledger'); if (L) { const h = ledgerHtml(me()); if (h !== ledgerKey) { ledgerKey = h; L.innerHTML = h; } } }
@@ -895,7 +899,7 @@ function hudUpdate() {
   if (screen === 'pick') { $('hudTitle').textContent = 'Выбор столицы'; $('hudSub').textContent = 'Время остановлено'; return; }
   const c = countryAt(st, map.provinceAt(cam.x, cam.y));
   const wk = W ? weatherOf(W).kind : 'clear';
-  $('hudTitle').textContent = `День ${st.day} · ${WEATHER_ICON[wk]} ${WEATHER_NAME[wk]} · ${c ? c.name : 'Ничья земля'}`;
+  $('hudTitle').textContent = `${calendarLabel(st.day)} · ${WEATHER_ICON[wk]} ${WEATHER_NAME[wk]} · ${c ? c.name : 'Ничья земля'}`;
   $('hudSub').textContent = `Земли ${ownedBy(st, 0)} · отряды ${squadCount(W, 0)}/${armyCap(me())} · дух ${Math.round(me().morale)}% · стран ${st.countries.length}`;
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.speed) === st.speed));
 }
@@ -980,6 +984,7 @@ function frameBody(now) {
   if (W && screen === 'play' && st.speed > 0) {
     const secs = real * st.speed, days = secs / DAY_LENGTH;      // непрерывно: ratePerDay / 5.0 * dt * gameSpeed
     refreshHubs(W, econs);
+    W.supply = econs.map(e => supplied(e));          // без снабжения отряды медленнее (world.js)
     econs.forEach((e, i) => { e.armyUpkeep = armyUpkeep(W.squads.filter(s => s.owner === i && s.hp > 0)); });   // содержание армии
     for (const e of econs) if (!e.out) stepEconomy(e, days, secs);
     W.morale = econs.map(e => e.morale / 100);

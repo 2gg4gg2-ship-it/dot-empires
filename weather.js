@@ -3,7 +3,13 @@
 export const WEATHER_NAME = { clear: 'Ясно', rain: 'Дождь', fog: 'Туман' };
 export const WEATHER_ICON = { clear: '☀', rain: '☂', fog: '☁' };
 export const SHOOTERS = new Set(['archer', 'crossbowman', 'sniper', 'artillery']);
-const WEIGHT = [['clear', 0.4], ['rain', 0.35], ['fog', 0.25]];
+// веса погоды по сезону: весна, лето, осень, зима (осенью чаще дождь и туман, летом больше ясных дней)
+const SEASON_WEIGHT = [
+  [['clear', 0.40], ['rain', 0.35], ['fog', 0.25]],
+  [['clear', 0.60], ['rain', 0.20], ['fog', 0.20]],
+  [['clear', 0.25], ['rain', 0.45], ['fog', 0.30]],
+  [['clear', 0.35], ['rain', 0.25], ['fog', 0.40]],
+];
 const CHANGE = [8, 14];                  // дней между сменами погоды
 const FADE = 0.6;                        // скорость появления эффекта (доля в секунду): ≈2 с
 
@@ -22,14 +28,14 @@ export function weatherOf(W) {
 }
 
 // прошло days игровых дней; возвращает новый вид погоды, если она сменилась, иначе null
-export function tickWeather(W, days) {
+export function tickWeather(W, days, season = 0) {
   const wx = weatherOf(W);
   wx.days -= days;
   if (wx.days > 0) return null;
   wx.days = CHANGE[0] + wx.rnd() * (CHANGE[1] - CHANGE[0]);
   const r = wx.rnd();
   let acc = 0, next = 'clear';
-  for (const [k, w] of WEIGHT) { acc += w; if (r < acc) { next = k; break; } }
+  for (const [k, w] of SEASON_WEIGHT[season & 3]) { acc += w; if (r < acc) { next = k; break; } }
   if (next === wx.kind) return null;
   wx.kind = next;
   return next;
