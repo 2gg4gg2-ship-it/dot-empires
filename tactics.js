@@ -1,6 +1,6 @@
 // Тактика боя: строи, натиск, фланги и тыл, контр-пики, боевой дух, лес и брод, белые флаги паники.
 // Без импортов из world.js (нет циклов): world.js и ai.js вызывают эти функции сами.
-import { SHOOTERS, strikeWeather } from './weather.js?v=430';
+import { SHOOTERS, strikeWeather } from './weather.js?v=440';
 
 export const FORMS = {
   line:   { name: 'Шеренга', dps: 1.1, speed: 1,   hint: 'фронт: больше бойцов в бою' },

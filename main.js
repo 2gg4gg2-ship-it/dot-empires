@@ -1,36 +1,36 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=430';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=430';
-import { TECHS, BRANCHES, startResearch, techState, botResearch, tierRows, reqOf, affordable } from './tech.js?v=430';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=440';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=440';
+import { TECHS, BRANCHES, startResearch, techState, botResearch, tierRows, reqOf, affordable } from './tech.js?v=440';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
-} from './economy.js?v=430';
-import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=430';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherSquad, formGroup, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=430';
-import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=430';
-import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=430';
-import { calendarLabel, seasonOf } from './calendar.js?v=430';
-import { drawBuildings, buildingAtScreen } from './worldview.js?v=430';
-import { drawSquads, squadAtScreen, figurePositions, slotPositions, figureAt, soldierAt } from './units.js?v=430';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=430';
-import { stepSiege, drawHolds } from './siege.js?v=430';
-import { scrollNote } from './ui.js?v=430';
-import { drawBuildingState } from './buildings.js?v=430';
-import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=430';
-import { drawLabels } from './labels.js?v=430';
-import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=430';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=430';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=430';
-import { createCamera } from './camera.js?v=430';
-import { makeSprites } from './sprites.js?v=430';
-import { createWaterFx } from './waterfx.js?v=430';
-import { createFpsMeter } from './fps.js?v=430';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=430';
-import { createDipView } from './dipview.js?v=430';
+} from './economy.js?v=440';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=440';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherSquad, formGroup, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=440';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=440';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=440';
+import { calendarLabel, seasonOf } from './calendar.js?v=440';
+import { drawBuildings, buildingAtScreen } from './worldview.js?v=440';
+import { drawSquads, squadAtScreen, figurePositions, slotPositions, figureAt, soldierAt } from './units.js?v=440';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=440';
+import { stepSiege, drawHolds } from './siege.js?v=440';
+import { scrollNote } from './ui.js?v=440';
+import { drawBuildingState } from './buildings.js?v=440';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=440';
+import { drawLabels } from './labels.js?v=440';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=440';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=440';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=440';
+import { createCamera } from './camera.js?v=440';
+import { makeSprites } from './sprites.js?v=440';
+import { createWaterFx } from './waterfx.js?v=440';
+import { createFpsMeter } from './fps.js?v=440';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=440';
+import { createDipView } from './dipview.js?v=440';
 
 const $ = id => document.getElementById(id);
 { const s3 = document.createElement('style'); s3.textContent = `

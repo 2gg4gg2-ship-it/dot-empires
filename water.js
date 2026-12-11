@@ -6,7 +6,7 @@
 //  — маска воды (белым), по которой шейдер не красит воду цветом стран.
 // Всё рисуется в мировых координатах (0..W, 0..H).
 
-import { chamfer } from './terrain.js?v=430';
+import { chamfer } from './terrain.js?v=440';
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
 // палитра воды — как во рвах замков

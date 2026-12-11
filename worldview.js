@@ -2,12 +2,12 @@
 // Спрайты зданий (2.5D, с двором и тенью) берутся из buildings.js и кэшируются; анимации (лопасти, дым, огонь, флаги)
 // рисуются только у крупных зданий в кадре и только при приближении (LOD). Плашек с уровнем на карте нет:
 // уровень показывает окошко здания (main.js).
-import { KINDS } from './buildings.js?v=430';
-import { COLORS } from './strategy.js?v=430';
-import { TYPES, count } from './world.js?v=430';
-import { drawMuddyGround, grimGrade, applyWeatheringAndMoss, featherEllipse, edgeDressing } from './texture.js?v=430';
+import { KINDS } from './buildings.js?v=440';
+import { COLORS } from './strategy.js?v=440';
+import { TYPES, count } from './world.js?v=440';
+import { drawMuddyGround, grimGrade, applyWeatheringAndMoss, featherEllipse, edgeDressing } from './texture.js?v=440';
 
-import { BUILD_W as BUILD_WIDTH } from './scale.js?v=430';
+import { BUILD_W as BUILD_WIDTH } from './scale.js?v=440';
 export const BUILD_W = BUILD_WIDTH;   // сторона спрайта здания в мировых единицах: 85 * BUILDING_SCALE (0.6) = 51
 const MIN_PX = 8;              // при отдалении здание не мельче этого
 const SPR = 320;               // логическая сторона спрайта

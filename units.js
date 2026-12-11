@@ -1,8 +1,8 @@
 // Отряды на карте: детализированные бойцы вместо точек. Все фигуры рисуются процедурно один раз в кэш
 // (тип, цвет страны, 5 ракурсов + зеркало, кадр позы) и дальше только копируются на холст fx.
 // Динамика поверх кэша: штандарт, пыль, дуги ударов, искры, летящие стрелы, павшие бойцы.
-import { COLORS } from './strategy.js?v=430';
-import { TYPES, count } from './world.js?v=430';
+import { COLORS } from './strategy.js?v=440';
+import { TYPES, count } from './world.js?v=440';
 
 const TAU = Math.PI * 2, INK = '#1a1817';
 const C = {
@@ -13,7 +13,7 @@ const C = {
 const COATS = [['#6e4228', '#2d1a10'], ['#2a292b', '#121113'], ['#cfc9be', '#8d8679']];
 const BOX = { cavalry: 56, ram: 84 };                          // сторона кадра спрайта в единицах мира (по умолчанию 40)
 const RANGED = new Set(['archer', 'crossbowman', 'sniper']);
-import { M as PROP } from './proportions.js?v=430';
+import { M as PROP } from './proportions.js?v=440';
 const MAX_FIG = 10;
 const SF = PROP.SOLDIER / 16;                 // боец 7 м: прежний спрайт (≈16 м) уменьшен до соразмерного воротам 36 м и стене 18 м
 
@@ -85,8 +85,8 @@ function topHelmet(c, x, y, r) {                                  // кругл�
   for (const [dx, dy] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) ellip(c, x + dx, y + dy, 0.45, 0.45, '#2b2f36');
 }
 function glove(c, x, y) { ellip(c, x, y, 1.7, 1.55, '#6b462a', 0.9); ellip(c, x + 0.3, y - 0.3, 0.6, 0.5, 'rgba(255,255,255,.12)'); }   // кожаная рукавица на рукояти
-function topShield(c, team, SW) {                                // ростовой щит перед левым плечом под ~25°: цветное поле, кант, белая полоса, умбон
-  c.save(); c.translate(4.6, -SW * 0.45 - 0.6); c.rotate(0.45);
+function topShield(c, team, SW, th = 0) {                                // ростовой щит перед левым плечом под ~25°: цветное поле, кант, белая полоса, умбон
+  c.save(); c.translate(4.6 + th * 2.2, -SW * 0.45 - 0.6); c.rotate(0.45);
   const big = SW > 8, rx = big ? 8.4 : 6.2, ry = big ? 5.4 : 4.2;
   c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, TAU); c.fillStyle = rgb(team); c.fill(); c.lineWidth = 1.4; c.strokeStyle = INK; c.stroke();
   c.beginPath(); c.ellipse(0, 0, rx - 1.3, ry - 1.3, 0, 0, TAU); c.lineWidth = 1; c.strokeStyle = C.gold; c.stroke();
@@ -100,8 +100,13 @@ function man(c, o) {
   const sw = pose === 1 ? Math.sin(ph * TAU) : 0, th = pose === 2 ? Math.sin(clamp(pp, 0, 1) * Math.PI) : 0, dr = pose === 3 ? clamp(pp / 0.7, 0, 1) : 0;
   const heavy = kind === 'shieldbearer', light = kind === 'archer' || kind === 'scout', SW = heavy ? 8.6 : 7.6;
   const bodyCol = light ? C.vest : rgb(team), armCol = light ? C.sleeve : rgb(team);
-  c.save(); c.rotate(sw * 0.07 + th * 0.05);                     // покачивание плеч в такт шагу
-  if (kind === 'infantry' || kind === 'shieldbearer' || kind === 'spearman') topShield(c, team, SW);
+  c.save(); c.rotate(sw * 0.07 + th * 0.05);
+  if (pose === 0 || pose === 1) {                                                // ступни: попеременно выдвигаются вперёд-назад
+    const stp = pose === 1 ? sw : 0;
+    ellip(c, 3.2 + stp * 3.0, -SW * 0.35, 2.2, 1.4, C.boot, 0.9);
+    ellip(c, 3.2 - stp * 3.0, SW * 0.35, 2.2, 1.4, C.boot, 0.9);
+  }                     // покачивание плеч в такт шагу
+  if (kind === 'infantry' || kind === 'shieldbearer' || kind === 'spearman') topShield(c, team, SW, th);
   ellip(c, 0, 0, 4.9, SW, bodyCol, 1.2);                          // плечи: овал поперёк взгляда
   if (heavy) for (const s of [-1, 1]) line(c, -4, s * SW * 0.45, 4, s * SW * 0.45, 'rgba(0,0,0,.35)', 0.7);   // пластины наплечников
   else for (let k = -2; k <= 2; k++) line(c, -3.6, k * SW * 0.3, 3.6, k * SW * 0.3, 'rgba(0,0,0,.22)', 0.5);  // стёжка
@@ -237,7 +242,26 @@ const teamRgb = o => COLORS[o % COLORS.length].map(lift);
 const rgbCss = (o, a = 1) => `rgba(${teamRgb(o).join(',')},${a})`;
 
 // ---------- динамика ----------
-const shots = [], corpses = [], lastShot = new Map(), prev = new Map(), drops = [];
+const shots = [], corpses = [], lastShot = new Map(), prev = new Map(), drops = [], dust = [], impacts = [];
+const figSt = new Map();                                                         // состояние каждого бойца: положение, угол, фаза шага
+let lastT = 0;
+// боец: фактическая скорость по пройденному пути; шаг и поворот следуют за ней, без таймера
+function figState(s, f, dt, byId) {
+  const key = s.id + ':' + f.i;
+  let st = figSt.get(key);
+  if (!st) { st = { x: f.x, y: f.y, face: s.face, phase: Math.random(), walk: 0, speed: 0 }; figSt.set(key, st); }
+  const dx = f.x - st.x, dy = f.y - st.y, sp = dt > 0 ? Math.hypot(dx, dy) / dt : 0;
+  st.x = f.x; st.y = f.y; st.speed = sp;
+  if (sp > 0.5) st.phase += sp * dt * 0.09;                                      // шаг привязан к пройденному пути
+  st.walk += ((sp > 2 ? 1 : 0) - st.walk) * Math.min(1, dt * 6);                 // шаг плавно включается и гаснет
+  let want = s.face;                                                             // в строю — по направлению отряда
+  const tg = s.fight ? byId.get(s.fight) : null;
+  if (sp > 2) want = Math.atan2(dy, dx);                                         // на ходу — по движению
+  else if (tg) want = Math.atan2(tg.y - f.y, tg.x - f.x);                        // в бою — на врага
+  let da = want - st.face; da = Math.atan2(Math.sin(da), Math.cos(da));
+  st.face += da * Math.min(1, dt * 7);                                           // инерционный поворот корпуса
+  return st;
+}
 function pill(ctx, x, y, text, color, font = 11) {
   ctx.font = `800 ${font}px system-ui, sans-serif`;
   const w = ctx.measureText(text).width + 10;
@@ -316,6 +340,9 @@ function spawnCorpses(s0, n, t) {
 }
 
 export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
+  const dtF = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+  const byId = new Map(W.squads.map(q => [q.id, q]));
+  if (figSt.size > 3000) figSt.clear();
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const k = cam.scale, tier = k * dpr < 1.3 ? 1 : k * dpr < 2.6 ? 2 : 3, far = k < 0.18;
@@ -377,27 +404,27 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     const { d, mirror } = dirOf(s.face), cs = Math.cos(s.face), sn = Math.sin(s.face), spd = s.type === 'cavalry' ? 2.4 : 1.7;
     figs.sort((a, b) => a.y - b.y);
     for (const f of figs) {
-      const [px, py] = S(f.x, f.y);
+      const [px0, py0] = S(f.x, f.y);
+      const fa = figState(s, f, dtF, byId);
       let pose = 0, fr = Math.floor(fract(t * 0.8 + f.i * 0.37) * 2), kind = f.kind === 'standard_bearer' ? 'standard_bearer' : (f.kind === 'crew' ? 'crew' : SPRITE_KIND[f.kind] || f.kind);
       if (f.kind === 'ram' || f.kind === 'crew') {
-        if (fighting) { pose = f.kind === 'ram' ? 2 : 1; fr = Math.floor(fract(t * 1.1) * (pose === 2 ? 6 : 8)); } else if (moving) { pose = 1; fr = Math.floor(fract(t * 1.2 + f.i * 0.05) * 8); }
+        if (fighting) { pose = f.kind === 'ram' ? 2 : 1; fr = Math.floor(fract(t * 1.1) * (pose === 2 ? 6 : 8)); }
+        else if (fa.walk > 0.15) { pose = 1; fr = Math.floor(fract(fa.phase) * 8); }
       } else if (fighting) { pose = ranged ? 3 : 2; fr = Math.floor(fract(t * 1.4 + f.i * 0.19) * 6); }
-      else if (moving) { pose = 1; fr = Math.floor(fract(t * spd + f.i * 0.13) * 8); }
+      else if (fa.walk > 0.15) { pose = 1; fr = Math.floor(fract(fa.phase) * 8); }
       const sk = f.kind === 'ram' ? 'ram' : kind, box = BOX[sk] || 40, variant = sk === 'cavalry' ? f.i % 3 : 0;
       const sp = sprite(sk, s.owner, sk === 'cavalry' || sk === 'ram' ? d : 0, pose, fr, tier, variant), size = box * k;
-      if (moving && !far && f.i % 2 === 0) {                                       // пыль из-под ног
-        for (let q = 0; q < 2; q++) {
-          const u = fract(t * 1.3 + f.i * 0.31 + q * 0.5);
-          const dxp = px - cs * (3 + u * 9) * k + (q ? 3 : -3) * k, dyp = py - sn * (3 + u * 9) * k * 0.6 - 1 * k, ps = (u < 0.5 ? 2 : 3) * Math.max(1, Math.round(k));
-          ctx.fillStyle = `rgba(180,170,150,${0.3 * (1 - u)})`;
-          ctx.fillRect(Math.round(dxp / 2) * 2, Math.round(dyp / 2) * 2, ps, ps);
-        }
+      const meleeFig = !far && fighting && !ranged && f.kind !== 'standard_bearer' && f.kind !== 'ram' && f.kind !== 'crew';
+      const lunge = meleeFig ? 3.5 * Math.pow(Math.max(0, Math.sin(Math.PI * fract(t * 1.3 + f.i * 0.21))), 3) : 0;   // выпад вперёд 0–3.5 px
+      const px = px0 + Math.cos(fa.face) * lunge * k, py = py0 + Math.sin(fa.face) * lunge * k;
+      if (!far && fa.speed > 22 && (sk === 'cavalry' || s.formation === 'wedge') && f.i % 2 === 0 && Math.random() < 0.35 && dust.length < 220) {
+        dust.push({ x: f.x - Math.cos(fa.face) * 5 + (Math.random() - 0.5) * 3, y: f.y - Math.sin(fa.face) * 5 + (Math.random() - 0.5) * 3, t0: t });   // пыль из-под копыт и ног
       }
       const topDown = sk !== 'cavalry' && sk !== 'ram';
       const sz = size * (f.kind === 'ram' ? 1.54 : 0.85 * SF * 1.15);                                   // отряд на 15% компактнее
       if (topDown) {                                                                                     // пехота: вид сверху, фигура поворачивается по взгляду
         ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.beginPath(); ctx.ellipse(px + 2.5 * k, py + 2.5 * k, 5.2 * k * SF, 3.2 * k * SF, 0, 0, TAU); ctx.fill();
-        ctx.save(); ctx.translate(px, py); ctx.rotate(s.face);
+        ctx.save(); ctx.translate(px, py); ctx.rotate(fa.face);
         ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
         ctx.restore();
       } else {
@@ -440,14 +467,31 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     }
     void kindBase;
   }
-  for (let i = shots.length - 1; i >= 0; i--) {                                    // летящие стрелы и болты
+  for (let i = shots.length - 1; i >= 0; i--) {                                    // стрелы и болты по параболе
     const a = shots[i], u = (t - a.t0) / a.dur;
-    if (u >= 1) { shots.splice(i, 1); continue; }
+    if (u >= 1) { shots.splice(i, 1); impacts.push({ x: a.x1, y: a.y1, t0: t }); continue; }
     const pos = v => { const wx = lerp(a.x0, a.x1, v), wy = lerp(a.y0, a.y1, v), h = Math.sin(Math.PI * v) * Math.hypot(a.x1 - a.x0, a.y1 - a.y0) * 0.18; const [x, y] = S(wx, wy); return [x, y - h * k - 10 * k]; };
     const [hx, hy] = pos(u), [tx, ty] = pos(Math.max(0, u - 0.06)), L = a.bolt ? 0.7 : 1;
-    const dx = hx - tx, dy = hy - ty, dl = Math.hypot(dx, dy) || 1;
-    ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.5, 2 * k); ctx.beginPath(); ctx.moveTo(hx - dx / dl * 7 * k * L, hy - dy / dl * 7 * k * L); ctx.lineTo(hx, hy); ctx.stroke();
+    const dx = hx - tx, dy = hy - ty, dl = Math.hypot(dx, dy) || 1, ux = dx / dl, uy = dy / dl;
+    const tailx = hx - ux * 7 * k * L, taily = hy - uy * 7 * k * L;
+    ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.5, 2 * k); ctx.beginPath(); ctx.moveTo(tailx, taily); ctx.lineTo(hx, hy); ctx.stroke();
     ctx.strokeStyle = a.bolt ? '#cfd6e0' : '#f1ede2'; ctx.lineWidth = Math.max(0.8, 1 * k); ctx.stroke();
+    if (!a.bolt) {                                                                 // оперение: тонкий красный «уголок» на хвосте
+      ctx.strokeStyle = '#c24b3a'; ctx.lineWidth = Math.max(0.8, 1.1 * k); ctx.beginPath();
+      ctx.moveTo(tailx + uy * 2 * k, taily - ux * 2 * k); ctx.lineTo(tailx + ux * 2.2 * k, taily + uy * 2.2 * k); ctx.lineTo(tailx - uy * 2 * k, taily + ux * 2 * k); ctx.stroke();
+    }
+  }
+  for (let i = impacts.length - 1; i >= 0; i--) {                                 // короткая вспышка попадания
+    const im = impacts[i], u = (t - im.t0) / 0.18;
+    if (u >= 1) { impacts.splice(i, 1); continue; }
+    const [x, y] = S(im.x, im.y);
+    ctx.strokeStyle = `rgba(255,246,200,${0.9 * (1 - u)})`; ctx.lineWidth = Math.max(1, 1.5 * k); ctx.beginPath(); ctx.arc(x, y, (3 + u * 6) * k, 0, TAU); ctx.stroke();
+  }
+  for (let i = dust.length - 1; i >= 0; i--) {                                    // пыль: растворяется за 0.5 с, пиксельными квадратами
+    const d0 = dust[i], u = (t - d0.t0) / 0.5;
+    if (u >= 1) { dust.splice(i, 1); continue; }
+    const [x, y] = S(d0.x, d0.y), ps = (u < 0.5 ? 2 : 3) * Math.max(1, Math.round(k));
+    ctx.fillStyle = `rgba(190,176,150,${0.32 * (1 - u)})`; ctx.fillRect(Math.round(x / 2) * 2, Math.round(y / 2) * 2, ps, ps);
   }
   ctx.restore();
 }
