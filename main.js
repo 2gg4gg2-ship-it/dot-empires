@@ -8,6 +8,7 @@ import {
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
 } from './economy.js';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js';
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
 import { drawBuildings, buildingAtScreen } from './worldview.js';
 import { drawSquads, squadAtScreen } from './units.js';
@@ -290,6 +291,7 @@ const fmt = n => (n > 0.05 ? '+' : n < -0.05 ? '−' : '+') + num(Math.abs(n));
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const chips = (cost, econ) => Object.entries(cost).map(([r, v]) => `<span class="pc">${svg(RES_ICON[r])}${v}</span>`).join('');
 const me = () => econs[0];
+const posOf = b => (b.kind === 'castle' && W ? W.caps[b.owner] : undefined);   // точка столицы: проверка построек на её земле
 
 // ---------- нижняя панель: СТРОЙКА / АРМИЯ / МЕНЮ ----------
 const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['city', 'Город'], ['menu', 'Меню']];
@@ -300,11 +302,10 @@ function renderBar() {
 function onTab(k) {
   if (k === 'menu') { openStats(); return; }
   if (k === 'city') {
-    foundMode = !foundMode; tab = null; placeKind = null; fortB = fortInfo = null; selW = null; boxMode = false; selB = null;
+    foundMode = false; tab = tab === 'city' ? null : 'city'; placeKind = null; fortB = fortInfo = null; selW = null; boxMode = false; selB = null; wallMode = false; wallA = null; gateMode = false;
     renderBar(); renderTools(); renderCard();
-    $('tools').classList.remove('show');
+    $('tools').classList.toggle('show', screen === 'play' && !!tab);
     syncDock();
-    if (foundMode) toast(`Основать город: ${cityCost().gold} золота, ${cityCost().wood} дерева, ${cityCost().food} еды. Тапни по зелёному кольцу`);
     return;
   }
   foundMode = false; fortB = fortInfo = null; selW = null;
@@ -314,6 +315,52 @@ function onTab(k) {
   renderBar(); renderTools(); renderCard();
   $('tools').classList.toggle('show', screen === 'play' && !!tab);
   syncDock();
+}
+
+// ---------- вкладка «Город»: основание, налоги, инвестиции, сводка доходов и расходов ----------
+const TAX_DESC = { low: '−25% налогов · рост +35%', mid: 'стандартный баланс', high: '+35% налогов · рост −30%' };
+const RES_SHORT = { food: 'еда', wood: 'дерево', gold: 'золото', iron: 'железо', manpower: 'люди' };
+let ledgerKey = '';
+function ledgerHtml(econ) {
+  const B = incomeBreakdown(econ);
+  const cell = v => Math.abs(v) < 0.05
+    ? '<td style="padding:2px 6px;text-align:right;opacity:.5">·</td>'
+    : `<td style="padding:2px 6px;text-align:right;color:${v > 0 ? '#9fe39f' : '#ff9b92'}">${v > 0 ? '+' : '−'}${num(Math.abs(v))}</td>`;
+  const row = (name, o, bold = false) => `<tr${bold ? ' style="font-weight:800;border-top:1px solid rgba(255,255,255,.25)"' : ''}><td style="padding:2px 6px;text-align:left;white-space:nowrap">${name}</td>${RESOURCES.map(r => cell(o[r] || 0)).join('')}</tr>`;
+  const neg = o => Object.fromEntries(RESOURCES.map(r => [r, -(o[r] || 0)]));
+  const gold = v => ({ food: 0, wood: 0, gold: v, iron: 0, manpower: 0 });
+  return `<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th></th>${RESOURCES.map(r => `<th style="padding:2px 6px;text-align:right;font-weight:600;opacity:.8">${RES_SHORT[r]}</th>`).join('')}</tr></thead><tbody>` +
+    row('Налоги', B.tax) + row('Производство', B.prod) + row('Торговля и дань', gold(B.trade)) +
+    row('Содержание построек', neg(B.upkeep)) + row('Содержание армии', neg(B.army)) + row('Инвестиции', gold(-B.invest)) +
+    row('Итого в день', B.net, true) + '</tbody></table>';
+}
+function renderCityTools(tools, block) {
+  const e = me();
+  const found = el('button', 'tc' + (foundMode ? ' sel' : ''), `${svg('city')}<span>Основать новый город</span><span class="price">${chips(cityCost())}</span>`);
+  found.onclick = () => {
+    foundMode = !foundMode; placeKind = null; selB = null; renderTools(); renderCard();
+    toast(foundMode ? `Основать город: ${cityCost().gold} золота, ${cityCost().wood} дерева, ${cityCost().food} еды. Тапни по зелёному кольцу` : 'Основание города выключено');
+  };
+  tools.appendChild(block('Город', [found]));
+  const taxes = Object.keys(TAX_NAME).map(k => {
+    const b = el('button', 'tc' + (e.tax === k ? ' sel' : ''), `<span>${TAX_NAME[k]}</span><span class="price">${TAX_DESC[k]}</span>`);
+    b.onclick = () => { e.tax = k; toast(`Налоги: ${TAX_NAME[k].toLowerCase()}`); resKey = ''; renderTools(); saveGame(); };
+    return b;
+  });
+  tools.appendChild(block('Налоги', taxes));
+  const inv = Object.keys(INVEST).map(k => {
+    const b = el('button', 'tc' + ((e.invest || 'none') === k ? ' sel' : ''), `<span>${INVEST[k].name}</span><span class="price">${INVEST[k].cost ? '−' + INVEST[k].cost + ' зол/д' : 'бесплатно'}</span>`);
+    b.onclick = () => { e.invest = k; toast(`Инвестиции: ${INVEST[k].name.toLowerCase()}`); resKey = ''; renderTools(); saveGame(); };
+    return b;
+  });
+  tools.appendChild(block('Инвестиции: рост населения и золото', inv));
+  const lb = el('div', 'blk');
+  lb.appendChild(el('div', 'cap', 'Доходы и расходы · в день'));
+  const box = el('div', 'ledger');
+  const h = ledgerHtml(e);
+  box.innerHTML = h; ledgerKey = h;
+  lb.appendChild(box);
+  tools.appendChild(lb);
 }
 
 let towerBtns = [];
@@ -346,6 +393,8 @@ function renderTools() {
     cards.push(gb);
     tools.appendChild(block(placeKind === 'fort' ? 'Крепость · вторая соединится стеной сама' : placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
 
+  } else if (tab === 'city') {
+    renderCityTools(tools, block);
   } else {
     const ctl = [
       ['all', 'Все', () => { sel = new Set(W.squads.filter(s => s.owner === 0).map(s => s.id)); toast(`Выбрано отрядов: ${sel.size}`); }],
@@ -354,9 +403,9 @@ function renderTools() {
     ].map(([i, n, f]) => { const c = el('button', 'tc' + (n.startsWith('Рамка ✓') ? ' sel' : ''), `${svg(i)}<span>${n}</span>`); c.onclick = f; return c; });
     tools.appendChild(block('Управление', ctl));
     const hire = TROOP_ORDER.map(k => {
-      const T = TROOPS[k], locked = barracksLevel(me()) < T.need;
+      const T = TROOPS[k], lock = troopLock(me(), k) || (supplied(me()) ? '' : 'нет снабжения'), locked = !!lock;
       const c = el('button', 'tc' + (locked ? ' lock' : ''), locked
-        ? `${svg('lock', 'class="lockic"')}${svg(k)}<span>${TYPES[k].name}</span><span class="price">Казарма ${T.need}</span>`
+        ? `${svg('lock', 'class="lockic"')}${svg(k)}<span>${TYPES[k].name}</span><span class="price">${lock}</span>`
         : `${svg(k)}<span>${TYPES[k].name}</span><span class="price">${chips(T.cost)}</span>`);
       if (!locked) c.onclick = () => {
         const r = hireSquad(map, econs, W, 0, k, hubId);
@@ -428,36 +477,37 @@ function renderCard(force) {
   const b = selB, mineB = b.owner === 0, econ = econs[b.owner];
   const castle = b.kind === 'castle', big = castle || b.kind === 'city';
   const lv = levelOf(econ, b), hp = Math.round(hpOf(econ, b)), mhp = maxHpFor(econ, b);
-  const chk = mineB ? canUpgrade(econ, b) : { ok: false, reason: '' };
+  const chk = mineB ? canUpgrade(econ, b, posOf(b)) : { ok: false, reason: '' };
   const rp = mineB ? repairInfo(econ, b) : null;
   const qr = mineB && !castle && b.kind !== 'city' ? quickRepairInfo(econ, b) : null;
-  const key = [b.kind, b.id, lv, hp, !!b.ruined, qr ? qr.ok : '', chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
+  const key = [b.kind, b.id, lv, hp, !!b.ruined, b.upg ? Math.ceil(b.upg.left * 10) : '', qr ? qr.ok : '', chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
   if (!force && key === cardKey && box.classList.contains('show')) return;
   cardKey = key;
-  const done = lv >= MAX_LV;
+  const done = lv >= maxLevelOf(b.kind);
   const cost = chk.cost || {};
   const chipsHtml = o => Object.entries(o).map(([r, v]) => `<span class="chip${econ.res[r] >= v ? '' : ' no'}">${svg(RES_ICON[r])}${v}</span>`).join('');
   const pct = Math.max(0, Math.min(100, hp / mhp * 100));
   box.innerHTML =
     `<button class="x" aria-label="Закрыть">✕</button>` +
-    `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${nameOf(econ, b)}</b><small>Ур. ${lv} / ${MAX_LV}${b.ruined ? ' · разрушено' : ''}</small></div></div>` +
+    `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${nameOf(econ, b)}</b><small>Ур. ${lv} / ${maxLevelOf(b.kind)}${b.ruined ? ' · разрушено' : ''}</small></div></div>` +
     `<div class="hp"><div class="bar"><i class="${pct < 35 ? 'low' : ''}" style="width:${pct}%"></i></div><span>${hp} / ${mhp} HP</span></div>` +
     (b.kind === 'fort' ? `<div class="ln st"><span>${svg('shield')}Броня</span><b>${fortLv(b).armor}</b></div><div class="ln st"><span>${svg('sword')}Урон</span><b>${fortLv(b).dmg} / ${FORT.every} с</b></div>` : '') +
+    (b.upg ? `<div class="hp upg"><div class="bar"><i style="width:${Math.round((1 - b.upg.left / b.upg.total) * 100)}%;background:#4aa8ff"></i></div><span>Улучшение до Ур. ${lv + 1}: ещё ${Math.ceil(b.upg.left)} д.</span></div>` : '') +
     `<div class="ln"><span>Прирост</span><b>${netText(b.kind, lv)}</b></div>` +
     (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${netText(b.kind, lv + 1)} · ${mhp + (maxHpOf(b.kind, lv + 1) - maxHpOf(b.kind, lv))} HP</b></div>` : '') +
     (mineB ? `<div class="act"><div class="chips">${done ? '' : chipsHtml(cost)}</div><div class="btns">` +
       (big ? '' : `<button class="rm">Снести</button>`) +
       `<button class="rp" ${qr ? (qr.need && qr.ok ? '' : 'disabled') : (rp.missing > 0 && rp.units > 0 ? '' : 'disabled')}>${qr ? 'Починить · ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : 'Починить'}</button>` +
-      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : 'Улучшить'}</button></div></div>` +
+      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : b.upg ? 'Идёт улучшение' : `Улучшить · Ур. ${lv}→${lv + 1}`}</button></div></div>` +
       (qr ? (qr.need ? `<div class="why rpc">Быстрый ремонт за ${qr.pct}% стоимости: полное восстановление</div>` : '') : rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
       (!chk.ok && !done ? `<div class="why">${cap1(chk.reason)}</div>` : '') : `<div class="why" style="color:#a3a593">Чужая страна</div>`);
   box.classList.add('show');
   box.querySelector('.x').onclick = () => { selB = null; renderCard(); };
   const go = box.querySelector('.go');
   if (go) go.onclick = () => {
-    const r = upgrade(econ, b);
+    const r = upgrade(econ, b, posOf(b));
     if (!r.ok) { toast(cap1(r.reason), true); return; }
-    toast(`${nameOf(econ, b)}: уровень ${levelOf(econ, b)}`);
+    toast(b.upg ? `${nameOf(econ, b)}: улучшение до Ур. ${lv + 1} — ${Math.ceil(b.upg.total)} дн.` : `${nameOf(econ, b)}: уровень ${levelOf(econ, b)}`);
     resKey = ''; renderCard(true); renderTools(); saveGame();
   };
   const rpb = box.querySelector('.rp');
@@ -509,6 +559,7 @@ function updateRes() {
       `<span title="${RES_NAME[r]}">${svg(RES_ICON[r])}${Math.floor(me().res[r])}${r === 'manpower' ? `<small class="cap">/${mp}</small>` : ''}<small class="inc${inc[r] < -0.05 ? ' neg' : Math.abs(inc[r]) <= 0.05 ? ' zero' : ''}">${fmt(inc[r])}/д</small></span>`).join('');
     updateAfford(); renderCard();
   }
+  if (tab === 'city') { const L = $('ledger'); if (L) { const h = ledgerHtml(me()); if (h !== ledgerKey) { ledgerKey = h; L.innerHTML = h; } } }
 }
 
 // ---------- ввод: тащить — камера, короткое касание — действие ----------
@@ -908,6 +959,7 @@ function frameBody(now) {
   }
   if (W && screen === 'play' && st.speed > 0) {
     const secs = real * st.speed, days = secs / DAY_LENGTH;      // непрерывно: ratePerDay / 5.0 * dt * gameSpeed
+    econs.forEach((e, i) => { e.armyUpkeep = armyUpkeep(W.squads.filter(s => s.owner === i && s.hp > 0)); });   // содержание армии
     for (const e of econs) if (!e.out) stepEconomy(e, days, secs);
     W.morale = econs.map(e => e.morale / 100);
     acc += real * st.speed;

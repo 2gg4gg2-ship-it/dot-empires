@@ -5,7 +5,7 @@
 import { orderMove, hireCheck, hireSquad } from './world.js';
 import { holdsOf, gateOut, ALARM_R } from './siege.js';
 import { placeFort } from './forts.js';
-import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome } from './economy.js';
+import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade } from './economy.js';
 import { EARLY_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js';
 
 const CAMPAIGN_FROM_DAY = 6;      // первые походы — не раньше этого дня (раньше бьют только в ответ на войну)
@@ -45,6 +45,22 @@ function botRepair(econs, owner, rand) {
     if (n >= 2) break;
     if (!b.ruined && (b.hp ?? maxHpFor(me, b)) >= maxHpFor(me, b)) continue;
     if (rand() < 0.5 && quickRepair(me, b).ok) n++;
+  }
+}
+
+// улучшение ключевых построек до Ур. 2–3: раз в день с шансом 50%, только если баланс еды и золота не в минусе
+const UPGRADE_KINDS = ['farm', 'market', 'forge', 'barracks'];
+function botUpgrade(econs, owner, rand) {
+  const me = econs[owner];
+  if (rand() > 0.5) return;
+  const inc = dailyIncome(me);
+  if (inc.food < 0 || inc.gold < 0) return;
+  const list = me.buildings.filter(b => UPGRADE_KINDS.includes(b.kind) && !b.ruined && !b.upg).sort((a, b) => a.lv - b.lv);
+  for (const b of list) {
+    const chk = canUpgrade(me, b);
+    if (!chk.ok) continue;
+    if (budgetOk(me, chk.cost)) upgrade(me, b);
+    return;
   }
 }
 
@@ -125,6 +141,7 @@ export function botCampaign(map, st, econs, W, owner, rand, day, dip) {
   const hostile = W.hostile || ((a, b) => a !== b);
   const r = roleOf(dip, owner);
   botRepair(econs, owner, rand);
+  botUpgrade(econs, owner, rand);
   botFort(map, st, econs, W, owner, rand, day, dip);
   botHire(map, econs, W, owner, rand);
   const holds = holdsOf(econs, W);

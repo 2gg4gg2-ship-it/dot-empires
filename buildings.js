@@ -442,6 +442,24 @@ function dustAt(ctx, x, y, sc, age, seed) {
     ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.5, (2 + p * 3) * sc, 0, TAU2); ctx.fill();
   }
 }
+// маркер уровня (I, II, III) над зданием; при улучшении маркер синий
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+function levelMark(ctx, x, y, sc, lv, upg) {
+  const text = ROMAN[lv] || String(lv), k = Math.max(0.8, sc);
+  const w = (text.length * 7 + 8) * k, h = 13 * k;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 4 * k);
+  ctx.fillStyle = upg ? 'rgba(28,44,72,0.94)' : 'rgba(30,27,24,0.92)'; ctx.fill();
+  ctx.lineWidth = 1.2; ctx.strokeStyle = upg ? '#8fc4ff' : '#e6c46a'; ctx.stroke();
+  ctx.fillStyle = '#fff3c4'; ctx.font = `800 ${Math.round(10 * k)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 0.5 * k);
+}
+// полоска прогресса улучшения под зданием (синяя)
+function upgradeBar(ctx, x, y, sc, f) {
+  const w = 40 * sc, h = 6 * sc;
+  ctx.fillStyle = 'rgba(8,10,6,0.78)'; ctx.fillRect(x - w / 2, y, w, h);
+  ctx.fillStyle = '#4aa8ff'; ctx.fillRect(x - w / 2 + 1, y + 1, Math.max(0, (w - 2) * Math.max(0, Math.min(1, f))), Math.max(1, h - 2));
+  ctx.strokeStyle = 'rgba(200,225,255,0.75)'; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, h - 1);
+}
 export function drawBuildingState(ctx, cam, dpr, econs, t) {
   const sc = Math.max(0.6, cam.scale);
   ctx.save();
@@ -458,6 +476,8 @@ export function drawBuildingState(ctx, cam, dpr, econs, t) {
       if (b.fixT != null && t - b.fixT < 1.2) dustAt(ctx, x, y, sc, t - b.fixT, seed);
       const mh = maxHpFor(e, b), hp = b.ruined ? 0 : (b.hp ?? mh);
       if (hp < mh) bar(ctx, x, y - 30 * sc - 12, 40, hp / mh);
+      if (!b.ruined) levelMark(ctx, x + 36 * sc, y - 36 * sc, sc, b.lv, !!b.upg);
+      if (b.upg) upgradeBar(ctx, x, y + 14 * sc, sc, 1 - b.upg.left / b.upg.total);
     }
   }
   ctx.restore();

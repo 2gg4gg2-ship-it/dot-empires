@@ -4,9 +4,22 @@
 export const RESOURCES = ['food', 'wood', 'gold', 'iron', 'manpower'];
 export const RES_NAME = { food: 'Еда', wood: 'Дерево', gold: 'Золото', iron: 'Железо', manpower: 'Люди' };
 export const RES_GEN = { food: 'Еды', wood: 'Дерева', gold: 'Золота', iron: 'Железа', manpower: 'Людей' };
-export const START_RES = { food: 300, wood: 250, iron: 100, gold: 400, manpower: 150 };
+export const START_RES = { food: 190, wood: 155, iron: 60, gold: 250, manpower: 95 };   // стартовая казна −38%: ранняя армия дорожает
 export const DAY_SECONDS = 5.0;          // один игровой день на скорости 1x: 5 секунд (2.5 на 2x, 1.67 на 3x)
 export const MAX_LV = 5;
+export const BUILD_MAX = 3;              // потолок уровня ферм, лесопилок, кузниц, рынков и казарм
+export const CITY_MAX = 4;               // потолок уровня столицы и городов
+export const UPG_DAYS = { 1: 3, 2: 5 };  // улучшение постройки: с 1 на 2 — 3 дня, с 2 на 3 — 5 дней
+export const ELITE_K = 1.4;              // цены улучшений столицы, городов, кузницы и казармы +40%
+export const LAND_R = 260;               // «своя земля»: постройки в этом радиусе от столицы или города
+export const LAND_NEED = { 2: 3, 3: 6, 4: 9 };   // построек на земле, чтобы поднять столицу или город до Ур. 2 / 3 / 4
+export const TAX = { low: { gold: 0.75, growth: 1.35 }, mid: { gold: 1, growth: 1 }, high: { gold: 1.35, growth: 0.7 } };
+export const TAX_NAME = { low: 'Низкие', mid: 'Средние', high: 'Высокие' };
+export const INVEST = {   // инвестиции в развитие: быстрее растёт население и золото, стоят золота в день
+  none:   { name: 'Нет',      cost: 0,  growth: 1,    gold: 1 },
+  normal: { name: 'Умеренно', cost: 6,  growth: 1.25, gold: 1.1 },
+  big:    { name: 'Щедро',    cost: 14, growth: 1.5,  gold: 1.2 },
+};
 export const CASTLE_MAX = 5;
 export const MANPOWER_BASE = 200;        // лимит людей: 200 + 150 за каждую казарму + 100 за каждый город
 export const MANPOWER_PER_BARRACKS = 150;
@@ -19,21 +32,21 @@ export const REPAIR_STEP = 10;           // 1 дерево + 1 золото за
 // kind -> параметры. prod — доход за день на ур. 1, mult — прирост за каждый следующий уровень,
 // upkeep — расход за день (не растёт с уровнем), hp — прочность на ур. 1, hpLv — прибавка за уровень,
 // cost — цена постройки, up(lv) — цена улучшения с уровня lv на lv+1
-const lin = o => lv => { const r = {}; for (const [k, v] of Object.entries(o)) r[k] = v * lv; return r; };
+const lin = (o, k = 1) => lv => { const r = {}; for (const [key, v] of Object.entries(o)) r[key] = Math.ceil(v * lv * k); return r; };
 export const BUILDINGS = {
-  farm:     { name: 'Ферма',     short: 'Ферма',     cost: { wood: 60, gold: 40 },            up: lin({ wood: 50, gold: 35 }),            prod: { food: 12 },    mult: 0.40, hp: 250, hpLv: 60 },
-  sawmill:  { name: 'Лесопилка', short: 'Лесопилка', cost: { wood: 50, gold: 50 },            up: lin({ wood: 45, gold: 40 }),            prod: { wood: 10 },    mult: 0.40, hp: 250, hpLv: 60 },
-  forge:    { name: 'Кузница',   short: 'Кузница',   cost: { wood: 80, gold: 70 },            up: lin({ wood: 70, gold: 60 }),            prod: { iron: 6 },     mult: 0.40, hp: 300, hpLv: 75, upkeep: { wood: 2 } },
-  market:   { name: 'Рынок',     short: 'Рынок',     cost: { wood: 90, gold: 60 },            up: lin({ wood: 80, gold: 50 }),            prod: { gold: 10 },    mult: 0.40, hp: 250, hpLv: 60 },
-  barracks: { name: 'Казарма',   short: 'Казарма',   cost: { wood: 100, iron: 60, gold: 80 }, up: lin({ wood: 80, iron: 50, gold: 70 }), prod: { manpower: 8 }, mult: 0.35, hp: 350, hpLv: 90, upkeep: { gold: 3 } },
+  farm:     { name: 'Ферма',     short: 'Ферма',     cost: { wood: 60, gold: 40 },            up: lin({ wood: 50, gold: 35 }),            prod: { food: 12 },    mult: 0.5, hp: 250, hpLv: 60 },
+  sawmill:  { name: 'Лесопилка', short: 'Лесопилка', cost: { wood: 50, gold: 50 },            up: lin({ wood: 45, gold: 40 }),            prod: { wood: 10 },    mult: 0.5, hp: 250, hpLv: 60 },
+  forge:    { name: 'Кузница',   short: 'Кузница',   cost: { wood: 80, gold: 70 },            up: lin({ wood: 70, gold: 60 }, ELITE_K),            prod: { iron: 6 },     mult: 0.5, hp: 300, hpLv: 75, upkeep: { wood: 2 } },
+  market:   { name: 'Рынок',     short: 'Рынок',     cost: { wood: 90, gold: 60 },            up: lin({ wood: 80, gold: 50 }),            prod: { gold: 10 },    mult: 0.5, hp: 250, hpLv: 60 },
+  barracks: { name: 'Казарма',   short: 'Казарма',   cost: { wood: 100, iron: 60, gold: 80 }, up: lin({ wood: 80, iron: 50, gold: 70 }, ELITE_K), prod: { manpower: 8 }, mult: 0.5, hp: 350, hpLv: 90, upkeep: { gold: 3 } },
 };
 export const ORDER = ['farm', 'sawmill', 'forge', 'market', 'barracks'];
 export const CASTLE = {   // столица
-  name: 'Столица', short: 'Столица', up: lin({ gold: 250, wood: 150, iron: 80 }),
+  name: 'Столица', short: 'Столица', up: lin({ gold: 250, wood: 150, iron: 80 }, ELITE_K),
   prod: { gold: 10, food: 8, wood: 5, iron: 3, manpower: 4 }, mult: 0.35, hp: 1500, hpLv: 400,
 };
 export const CITY = {     // город: основание — отдельная кнопка в нижнем меню
-  name: 'Город', short: 'Город', cost: { gold: 250, wood: 200, food: 100 }, up: lin({ gold: 180, wood: 120 }),
+  name: 'Город', short: 'Город', cost: { gold: 250, wood: 200, food: 100 }, up: lin({ gold: 180, wood: 120 }, ELITE_K),
   prod: { gold: 6, food: 5, wood: 3, manpower: 2 }, mult: 0.35, hp: 900, hpLv: 250,
 };
 export const CITY_SCALE = 0.75;   // малый замок города: 0.75 размера столицы
@@ -43,21 +56,41 @@ export const specOf = kind => (kind === 'castle' ? CASTLE : kind === 'city' ? CI
 export const TROOPS = {
   infantry:  { name: 'Пехота',     need: 1, cost: { food: 30, gold: 20 } },
   sniper:    { name: 'Снайперы',   need: 2, cost: { food: 25, gold: 45, iron: 4 } },
-  cavalry:   { name: 'Конница',    need: 3, cost: { food: 40, gold: 55, wood: 20 } },
+  cavalry:   { name: 'Конница',    need: 3, forge: 2, cost: { food: 40, gold: 55, wood: 20 } },
   artillery: { name: 'Артиллерия', need: 4, cost: { wood: 60, gold: 80, iron: 20 } },
   tank:      { name: 'Танк',       need: 5, cost: { gold: 160, iron: 80 } },
   // новые типы: пока цена и требования как у пехоты
-  shieldbearer:  { name: 'Щитоносцы',    need: 1, cost: { food: 30, gold: 20 } },
+  shieldbearer:  { name: 'Щитоносцы',    need: 2, forge: 1, cost: { food: 30, gold: 20 } },
   archer:        { name: 'Лучники',      need: 1, cost: { food: 30, gold: 20 } },
-  crossbowman:   { name: 'Арбалетчики',  need: 1, cost: { food: 30, gold: 20 } },
+  crossbowman:   { name: 'Арбалетчики',  need: 2, forge: 1, cost: { food: 30, gold: 20 } },
   spearman:      { name: 'Копейщики',    need: 1, cost: { food: 30, gold: 20 } },
   scout:         { name: 'Разведчики',   need: 1, cost: { food: 30, gold: 20 } },
-  battering_ram: { name: 'Осадный таран', need: 3, cost: { wood: 120, gold: 80, iron: 60 } },
+  battering_ram: { name: 'Осадный таран', need: 3, forge: 2, cost: { wood: 120, gold: 80, iron: 60 } },
 };
 export const TROOP_ORDER = ['infantry', 'shieldbearer', 'archer', 'crossbowman', 'spearman', 'cavalry', 'scout', 'battering_ram'];
 
+// Казарма и кузница: требования найма (need — казарма, forge — кузница, если нужна)
+export const forgeLevel = econ => econ.buildings.reduce((a, b) => (b.kind === 'forge' && !b.ruined ? Math.max(a, b.lv) : a), 0);
+export function troopLock(econ, type) {
+  const T = TROOPS[type];
+  if (barracksLevel(econ) < T.need) return `Нужна казарма Ур. ${T.need}`;
+  if (T.forge && forgeLevel(econ) < T.forge) return `Нужна Кузница Ур. ${T.forge}`;
+  return '';
+}
+
+// Содержание отрядов за день, за каждый отряд: считает main.js по отрядам страны → econ.armyUpkeep
+export const ARMY_UPKEEP = {
+  infantry: { food: 1, gold: 1 }, spearman: { food: 1, gold: 1 }, archer: { food: 1, gold: 1 }, scout: { food: 1, gold: 1 },
+  crossbowman: { food: 1, gold: 2 }, shieldbearer: { food: 1, gold: 2 }, cavalry: { food: 2, gold: 4 }, battering_ram: { wood: 1, gold: 3 },
+};
+export function armyUpkeep(squads) {
+  const out = { food: 0, wood: 0, gold: 0, iron: 0, manpower: 0 };
+  for (const s of squads) for (const [r, v] of Object.entries(ARMY_UPKEEP[s.type] || {})) out[r] += v;
+  return out;
+}
+
 export function createEconomy(id, name) {
-  return { id, name, res: { ...START_RES }, castle: 1, capHp: CASTLE.hp, buildings: [], cities: [], nextId: 1, age: 1, morale: 100 };
+  return { id, name, res: { ...START_RES }, castle: 1, capHp: CASTLE.hp, buildings: [], cities: [], nextId: 1, age: 1, morale: 100, tax: 'mid', invest: 'none' };
 }
 
 // ---------- уровни, HP, множители ----------
@@ -93,21 +126,36 @@ export function lacking(econ, cost) {
   return r ? 'не хватает: ' + RES_NAME[r].toLowerCase() : '';
 }
 
-// Можно ли улучшить здание (kind: 'castle' — столица, 'city' — город)
-export function canUpgrade(econ, b) {
+// максимальный уровень: столица и города — до CITY_MAX, постройки — до BUILD_MAX
+export const maxLevelOf = kind => (kind === 'castle' || kind === 'city' ? CITY_MAX : BUILD_MAX);
+// постройки в радиусе LAND_R от точки — «своя земля» для столицы и городов
+export const landCount = (econ, x, y) => econ.buildings.filter(b => !b.ruined && Math.hypot(b.x - x, b.y - y) < LAND_R).length;
+
+// Можно ли улучшить здание (kind: 'castle' — столица, 'city' — город). pos — точка столицы для проверки земли
+export function canUpgrade(econ, b, pos) {
   const lv = levelOf(econ, b);
-  if (lv >= MAX_LV) return { ok: false, reason: 'максимальный уровень' };
+  if (lv >= maxLevelOf(b.kind)) return { ok: false, reason: 'максимальный уровень' };
+  if (b.upg) return { ok: false, reason: `улучшение идёт: ещё ${Math.ceil(b.upg.left)} д.` };
   const cost = upgradeCost(econ, b);
+  if (b.kind === 'castle' || b.kind === 'city') {
+    const p = pos || (b.kind === 'city' ? b : null);       // город знает свою точку; у столицы точку передаёт вызывающий
+    if (p) {
+      const need = LAND_NEED[lv + 1], have = landCount(econ, p.x, p.y);
+      if (have < need) return { ok: false, reason: `нужно построек на земле: ${have} из ${need}`, cost };
+    }
+  }
   return canPay(econ, cost) ? { ok: true, cost } : { ok: false, reason: lacking(econ, cost), cost };
 }
 
-export function upgrade(econ, b) {
-  const chk = canUpgrade(econ, b);
+// Улучшение: столица и города — сразу; постройки — за UPG_DAYS дней (прогресс в b.upg, см. stepEconomy)
+export function upgrade(econ, b, pos) {
+  const chk = canUpgrade(econ, b, pos);
   if (!chk.ok) return chk;
   pay(econ, chk.cost);
   const sp = specOf(b.kind), lv0 = levelOf(econ, b), add = sp.hpAt ? sp.hpAt(lv0 + 1) - sp.hpAt(lv0) : sp.hpLv;
   if (b.kind === 'castle') { econ.castle++; econ.capHp += add; }
-  else { b.lv++; b.hp += add; for (const [r, v] of Object.entries(chk.cost)) b.spent[r] = (b.spent[r] || 0) + v; }
+  else if (b.kind === 'city') { b.lv++; b.hp += add; for (const [r, v] of Object.entries(chk.cost)) b.spent[r] = (b.spent[r] || 0) + v; }
+  else { b.upg = { left: UPG_DAYS[lv0], total: UPG_DAYS[lv0] }; for (const [r, v] of Object.entries(chk.cost)) b.spent[r] = (b.spent[r] || 0) + v; }
   return chk;
 }
 
@@ -162,32 +210,60 @@ export function demolish(econ, b) {
 // ---------- доходы ----------
 export const maxManpower = econ => MANPOWER_BASE + MANPOWER_PER_BARRACKS * countKind(econ, 'barracks') + MANPOWER_PER_CITY * econ.cities.length + CAPTURED_POP * econ.cities.filter(c => c.captured).length;
 
-// Чистый доход страны за день: столица + города + здания − расходы
-export function dailyIncome(econ) {
-  const inc = { food: 0, wood: 0, gold: 0, iron: 0, manpower: 0 };
+// Разбивка дохода страны за день: налоги, производство, торговля и дань, расходы (здания, армия, инвестиции)
+export function incomeBreakdown(econ) {
+  const T = TAX[econ.tax] || TAX.mid, INV = INVEST[econ.invest] || INVEST.none;
+  const zero = () => ({ food: 0, wood: 0, gold: 0, iron: 0, manpower: 0 });
+  const tax = zero(), prod = zero(), upkeep = zero();
   const add = (kind, lv) => {
-    for (const [r, v] of Object.entries(zoneOutput(kind, lv))) inc[r] += v;
-    for (const [r, v] of Object.entries(zoneUpkeep(kind))) inc[r] -= v;
+    const city = kind === 'castle' || kind === 'city';
+    for (const [r, v] of Object.entries(zoneOutput(kind, lv))) {
+      if (r === 'gold' && city) tax.gold += v * T.gold * INV.gold;             // налоги со столицы и городов
+      else if (r === 'manpower') prod.manpower += v * T.growth * INV.growth;    // рост населения и пополнение отрядов
+      else prod[r] += v * (r === 'gold' ? INV.gold : 1);
+    }
+    for (const [r, v] of Object.entries(zoneUpkeep(kind))) upkeep[r] += v;
   };
   add('castle', econ.castle);
   for (const c of econ.cities) add('city', c.lv);
   for (const b of econ.buildings) if (!b.ruined) add(b.kind, b.lv);
-  for (const c of econ.cities) if (c.captured) { inc.gold += CAPTURED_GOLD; inc.food += CAPTURED_FOOD; }   // бывшая столица победителя
-  inc.gold += econ.tribute || 0;
-  inc.gold += econ.trade || 0;            // торговые договоры: +5 в день каждому партнёру           // дань вассала (−) или сюзерену (+), см. diplomacy.js
-  return inc;
+  for (const c of econ.cities) if (c.captured) { prod.gold += CAPTURED_GOLD; prod.food += CAPTURED_FOOD; }   // бывшая столица победителя
+  const army = econ.armyUpkeep || zero();                                       // содержание армии (считает main.js по отрядам)
+  const trade = (econ.trade || 0) + (econ.tribute || 0);                        // торговые договоры (+) и дань вассала (±)
+  const invest = INV.cost;
+  const net = zero();
+  for (const r of RESOURCES) net[r] = tax[r] + prod[r] - upkeep[r] - (army[r] || 0);
+  net.gold += trade - invest;
+  return { tax, prod, upkeep, army, trade, invest, net };
 }
+// Чистый доход страны за день: то, что видно в верхней панели и у ботов
+export function dailyIncome(econ) { return incomeBreakdown(econ).net; }
 
 export const barracksLevel = econ => econ.buildings.reduce((a, b) => (b.kind === 'barracks' && !b.ruined ? Math.max(a, b.lv) : a), 0);
 export const armyCap = econ => 3 + 3 * econ.buildings.reduce((a, b) => a + (b.kind === 'barracks' && !b.ruined ? b.lv : 0), 0);   // отрядов
 
+// прогресс улучшений построек: по дням; по окончании уровень +1 и прибавка HP
+function tickUpgrades(econ, days) {
+  for (const b of econ.buildings) {
+    if (!b.upg) continue;
+    b.upg.left -= days;
+    if (b.upg.left > 0) continue;
+    const lv0 = b.lv;
+    b.hp += maxHpOf(b.kind, lv0 + 1) - maxHpOf(b.kind, lv0);
+    b.lv = lv0 + 1;
+    b.upg = null;
+  }
+}
+// снабжение: есть еда и золото. Без них отряды не пополняются (hireCheck) и теряют боевой дух
+export const supplied = econ => econ.res.food > 0 && econ.res.gold > 0;
 // Непрерывный шаг: days — игровых дней за тик (dt * скорость / DAY_SECONDS), secs — игровых секунд (dt * скорость)
 export function stepEconomy(econ, days, secs = days * DAY_SECONDS) {
   if (days <= 0) return;
   const inc = dailyIncome(econ);
   for (const r of RESOURCES) econ.res[r] = Math.max(0, econ.res[r] + inc[r] * days);
   econ.res.manpower = Math.min(econ.res.manpower, maxManpower(econ));
-  if (econ.res.gold <= 0 && inc.gold < 0) econ.morale = Math.max(MORALE_MIN, econ.morale - MORALE_DROP * secs);
+  tickUpgrades(econ, days);
+  if (!supplied(econ)) econ.morale = Math.max(MORALE_MIN, econ.morale - MORALE_DROP * secs);
   else if (econ.morale < 100) econ.morale = Math.min(100, econ.morale + MORALE_REGEN * secs);
 }
 // Один целый день (для тестов и ботов)

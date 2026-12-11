@@ -11,7 +11,7 @@ import { dropBank } from './water.js';
 import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
-  barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY,
+  barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY, troopLock, supplied,
 } from './economy.js';
 
 const TAU = Math.PI * 2;
@@ -221,7 +221,9 @@ export function squadCount(W, owner) { return W.squads.reduce((a, s) => a + (s.o
 
 export function hireCheck(map, econs, W, owner, type) {
   const econ = econs[owner], T = TROOPS[type];
-  if (barracksLevel(econ) < T.need) return { ok: false, reason: `Нужна казарма ур. ${T.need}` };
+  const lock = troopLock(econ, type);                                           // казарма и кузница для этого типа
+  if (lock) return { ok: false, reason: lock };
+  if (!supplied(econ)) return { ok: false, reason: 'Нет снабжения: нужны еда и золото' };
   if (squadCount(W, owner) >= armyCap(econ)) return { ok: false, reason: 'Лимит отрядов: улучшайте казармы' };
   if (!canPay(econ, T.cost)) return { ok: false, reason: 'Не хватает: ' + lacking(econ, T.cost).replace('не хватает: ', '') };
   return { ok: true };
@@ -345,7 +347,7 @@ export function botDay(map, st, econs, W, owner, rand, day) {
   if (!acted) {
     const list = econ.buildings.filter(b => b.lv < levelCap(econ)).sort((a, b) => a.lv - b.lv);
     for (const b of list) if (upgrade(econ, b).ok) { acted = true; break; }
-    if (!acted) upgrade(econ, { kind: 'castle' });
+    if (!acted) upgrade(econ, { kind: 'castle' }, W.caps[owner]);
   }
 }
 
