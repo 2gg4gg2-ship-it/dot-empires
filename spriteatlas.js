@@ -2,8 +2,8 @@
 // Всё запекается ОДИН раз при запуске (векторами, теми же функциями, что рисовали раньше), а в плитки штампуется
 // одним ctx.drawImage(atlas, sx, sy, sw, sh, dx, dy, dw, dh) вместо десятка вызовов arc/lineTo/fill на объект.
 // Деревья (4 палитры лиственных + хвойные, три слоя на ветер) живут в своём атласе в map.js и рисуются на GPU.
-import { drawRockVector, rockHook } from './mountains.js?v=380';
-import { seeded } from './texture.js?v=380';
+import { drawRockVector, rockHook } from './mountains.js?v=390';
+import { seeded } from './texture.js?v=390';
 
 const TAU = Math.PI * 2;
 const BAKE = 1.5;                       // атлас запечён в 1.5 раза чётче, чем штамп на плитке: при уменьшении картинка сглаживается

@@ -1,7 +1,7 @@
 // Единый масштаб построек. Прежний масштаб 0.2 (замок 30, здание 17 ед.) увеличен ровно в 3 раза.
 // Все дистанции, зависящие от размера замков и зданий, считаются отсюда.
 export const BUILDING_SCALE = 1.55;                    // постройки крупнее: применяется в proportions.js (M.FARM и др.)
-import { M } from './proportions.js?v=380';
+import { M } from './proportions.js?v=390';
 export const CASTLE_W = M.CAPITAL;              // ширина замка, м = px (84)
 export const BUILD_W = M.BUILDING;                 // визуальный размер здания на карте (×1.4 к 85; исходно 34)
 export const K3 = BUILDING_SCALE / 0.2;         // множитель относительно прежнего масштаба (3)

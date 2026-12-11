@@ -1,36 +1,36 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=380';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=380';
-import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=380';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=390';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=390';
+import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=390';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
-} from './economy.js?v=380';
-import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=380';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=380';
-import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=380';
-import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=380';
-import { calendarLabel, seasonOf } from './calendar.js?v=380';
-import { drawBuildings, buildingAtScreen } from './worldview.js?v=380';
-import { drawSquads, squadAtScreen } from './units.js?v=380';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=380';
-import { stepSiege, drawHolds } from './siege.js?v=380';
-import { scrollNote } from './ui.js?v=380';
-import { drawBuildingState } from './buildings.js?v=380';
-import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=380';
-import { drawLabels } from './labels.js?v=380';
-import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=380';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=380';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=380';
-import { createCamera } from './camera.js?v=380';
-import { makeSprites } from './sprites.js?v=380';
-import { createWaterFx } from './waterfx.js?v=380';
-import { createFpsMeter } from './fps.js?v=380';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=380';
-import { createDipView } from './dipview.js?v=380';
+} from './economy.js?v=390';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=390';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=390';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=390';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=390';
+import { calendarLabel, seasonOf } from './calendar.js?v=390';
+import { drawBuildings, buildingAtScreen } from './worldview.js?v=390';
+import { drawSquads, squadAtScreen } from './units.js?v=390';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=390';
+import { stepSiege, drawHolds } from './siege.js?v=390';
+import { scrollNote } from './ui.js?v=390';
+import { drawBuildingState } from './buildings.js?v=390';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=390';
+import { drawLabels } from './labels.js?v=390';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=390';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=390';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=390';
+import { createCamera } from './camera.js?v=390';
+import { makeSprites } from './sprites.js?v=390';
+import { createWaterFx } from './waterfx.js?v=390';
+import { createFpsMeter } from './fps.js?v=390';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=390';
+import { createDipView } from './dipview.js?v=390';
 
 const $ = id => document.getElementById(id);
 { const s2 = document.createElement('style'); s2.textContent = `
@@ -45,6 +45,18 @@ const $ = id => document.getElementById(id);
 #tools .tech-head .tech-title{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;max-width:45%}
 #tools .tech-head .tech-left{font-size:10px;white-space:nowrap;flex:0 0 auto}
 #tools .tech-head .tech-bar{flex:1 1 auto;min-width:60px}
+#tools .tech-blk{width:100vw;max-width:100vw;flex:none}
+#tools .tech-blk .row{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;width:calc(100vw - 16px)}
+#tools .tech-blk .row .tc{min-width:145px;flex-shrink:0;width:auto}
+#tools .tc.ct{min-width:118px;width:auto;height:auto;min-height:74px;white-space:normal;word-break:break-word;font-size:11px;line-height:1.15}
+#bcard .cline{font-size:11px;line-height:1.2;color:#e6dcc0;white-space:normal;word-break:break-word;width:100%}
+#bcard .cline.no{color:#ff9b92}
+#bcard .act{flex-direction:column;align-items:stretch}
+#bcard .btns{width:100%;display:flex;gap:6px;flex-wrap:nowrap}
+#bcard .btns button{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:7px 6px}
+#bcard .btns .go{flex:1.4}
+#bcard .btns .rp{flex:1}
+#bcard .btns .rm{flex:0.9}
 `; document.head.appendChild(s2); }
 const canvas = $('game');
 const fx = $('fx');
@@ -351,24 +363,24 @@ function ledgerHtml(econ) {
   const cell = v => Math.abs(v) < 0.05
     ? '<td style="padding:2px 6px;text-align:right;opacity:.5">·</td>'
     : `<td style="padding:2px 6px;text-align:right;color:${v > 0 ? '#9fe39f' : '#ff9b92'}">${v > 0 ? '+' : '−'}${num(Math.abs(v))}</td>`;
-  const row = (name, o, bold = false) => `<tr${bold ? ' style="font-weight:800;border-top:1px solid rgba(255,255,255,.25)"' : ''}><td style="padding:2px 6px;text-align:left;white-space:nowrap">${name}</td>${RESOURCES.map(r => cell(o[r] || 0)).join('')}</tr>`;
+  const row = (name, o, bold = false) => `<tr${bold ? ' style="font-weight:800;border-top:1px solid rgba(255,255,255,.25)"' : ''}><td style="padding:2px 4px;text-align:left;white-space:normal;word-break:break-word">${name}</td>${RESOURCES.map(r => cell(o[r] || 0)).join('')}</tr>`;
   const neg = o => Object.fromEntries(RESOURCES.map(r => [r, -(o[r] || 0)]));
   const gold = v => ({ food: 0, wood: 0, gold: v, iron: 0, manpower: 0 });
-  return `<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th></th>${RESOURCES.map(r => `<th style="padding:2px 6px;text-align:right;font-weight:600;opacity:.8">${RES_SHORT[r]}</th>`).join('')}</tr></thead><tbody>` +
+  return `<table style="width:100%;border-collapse:collapse;font-size:11px;table-layout:fixed"><thead><tr><th style="text-align:left;font-weight:600;opacity:.8;padding:2px 4px">Статья</th>${RESOURCES.map(r => `<th style="padding:2px 6px;text-align:right;font-weight:600;opacity:.8">${RES_SHORT[r]}</th>`).join('')}</tr></thead><tbody>` +
     row('Налоги', B.tax) + row('Производство', B.prod) + row('Торговля и дань', gold(B.trade)) +
     row('Содержание построек', neg(B.upkeep)) + row('Содержание армии', neg(B.army)) + row('Инвестиции', gold(-B.invest)) +
     row('Итого в день', B.net, true) + '</tbody></table>';
 }
 function renderCityTools(tools, block) {
   const e = me();
-  const found = el('button', 'tc' + (foundMode ? ' sel' : ''), `${svg('city')}<span>Основать новый город</span><span class="price">${chips(cityCost())}</span>`);
+  const found = el('button', 'tc ct' + (foundMode ? ' sel' : ''), `${svg('city')}<span>Основать новый город</span><span class="price">${chips(cityCost())}</span>`);
   found.onclick = () => {
     foundMode = !foundMode; placeKind = null; selB = null; renderTools(); renderCard();
     toast(foundMode ? `Основать город: ${cityCost().gold} золота, ${cityCost().wood} дерева, ${cityCost().food} еды. Тапни по зелёному кольцу` : 'Основание города выключено');
   };
   tools.appendChild(block('Город', [found]));
   const taxes = Object.keys(TAX_NAME).map(k => {
-    const b = el('button', 'tc' + (e.tax === k ? ' sel' : ''), `<span>${TAX_NAME[k]}</span><span class="price">${TAX_DESC[k]}</span>`);
+    const b = el('button', 'tc ct' + (e.tax === k ? ' sel' : ''), `<span>${TAX_NAME[k]}</span><span class="price">${TAX_DESC[k]}</span>`);
     b.onclick = () => { e.tax = k; toast(`Налоги: ${TAX_NAME[k].toLowerCase()}`); resKey = ''; renderTools(); saveGame(); };
     return b;
   });
@@ -397,9 +409,9 @@ function setFormation(list, k) {
 // ---------- вкладка «Наука»: древо технологий, исследование в игровых днях за казну ----------
 function renderTechTools(tools, block) {
   const e = me(), cur = e.tech && e.tech.cur;
-  tools.appendChild(el('div', 'tech-head', cur
+  if (cur) tools.appendChild(el('div', 'tech-head', cur
     ? `<div class="tech-title">Исследуется: ${TECHS[cur.id].name}</div><div class="tech-left">ещё ${Math.ceil(cur.left)} д. из ${cur.total}</div><div class="tech-bar"><i style="width:${((1 - cur.left / cur.total) * 100).toFixed(1)}%"></i></div>`
-    : '<div class="tech-title">Исследований нет</div><div class="tech-left">В каждой ветке открыта только следующая технология. Тап — изучить.</div>'));
+    : ''));
   for (const br of BRANCHES) {
     const cards = br.techs.map(id => {
       const t = TECHS[id], s = techState(e, id);
@@ -414,7 +426,7 @@ function renderTechTools(tools, block) {
       };
       return c;
     });
-    tools.appendChild(block(br.name, cards));
+    { const tb = block(br.name, cards); tb.classList.add('tech-blk'); tools.appendChild(tb); }
   }
 }
 // каждый кадр: сообщение о завершении, живой прогресс; перерисовка панели только при смене состояния древа
@@ -562,6 +574,8 @@ function renderCard(force) {
   const cost = chk.cost || {};
   const chipsHtml = o => Object.entries(o).map(([r, v]) => `<span class="chip${econ.res[r] >= v ? '' : ' no'}">${svg(RES_ICON[r])}${v}</span>`).join('');
   const costLine = o => Object.entries(o).map(([r, v]) => `${v} ${{ food: 'ед', wood: 'дер', gold: 'зол', iron: 'жел' }[r] || r}`).join(' · ');
+  const lack = mineB && !done && !chk.ok && /^не хватает/.test(chk.reason || '');
+  const pl = done ? '' : lack ? 'Не хватает: ' + chk.reason.replace(/^не хватает: /, '') : (Object.keys(cost).length ? `Цена Ур. ${lv + 1}: ${costLine(cost)}` : '');
   const pct = Math.max(0, Math.min(100, hp / mhp * 100));
   box.innerHTML =
     `<button class="x" aria-label="Закрыть">✕</button>` +
@@ -573,10 +587,11 @@ function renderCard(force) {
     (b.upg ? `<div class="hp upg"><div class="bar"><i style="width:${Math.round((1 - b.upg.left / b.upg.total) * 100)}%;background:#4aa8ff"></i></div><span>Улучшение до Ур. ${lv + 1}: ещё ${Math.ceil(b.upg.left)} д.</span></div>` : '') +
     `<div class="ln"><span>Прирост</span><b>${netText(b.kind, lv)}</b></div>` +
     (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${netText(b.kind, lv + 1)} · ${mhp + (maxHpOf(b.kind, lv + 1) - maxHpOf(b.kind, lv))} HP</b></div>` : '') +
-    (mineB ? `<div class="act"><div class="chips">${done ? '' : costLine(cost)}</div><div class="btns">` +
-      (big ? '' : `<button class="rm">Снести</button>`) +
+    (mineB ? `<div class="act"><div class="cline${lack ? ' no' : ''}">${pl}</div><div class="btns">` +
+      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : b.build ? 'Стройка' : b.upg ? 'Идёт улучшение' : `Улучшить (Ур. ${lv + 1})`}</button>` +
       `<button class="rp" ${qr ? (qr.need && qr.ok ? '' : 'disabled') : (rp.missing > 0 && rp.units > 0 && !b.fix ? '' : 'disabled')}>${qr ? 'Починить · ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : (b.fix ? 'Ремонт идёт' : 'Починить')}</button>` +
-      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : b.build ? 'Стройка' : b.upg ? 'Идёт улучшение' : `Улучшить (Ур. ${lv + 1})`}</button></div></div>` +
+      (big ? '' : `<button class="rm">Снести</button>`) +
+      `</div></div>` +
       (qr ? (qr.need ? `<div class="why rpc">Быстрый ремонт за ${qr.pct}% стоимости: полное восстановление</div>` : '') : rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
       (!chk.ok && !done ? `<div class="why">${cap1(chk.reason)}</div>` : '') : `<div class="why" style="color:#a3a593">Чужая страна</div>`);
   box.classList.add('show');

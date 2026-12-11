@@ -1,6 +1,6 @@
 // Экономика: у каждой страны общая казна, столица, города и здания на карте. Время непрерывное:
 // доход и расход начисляются каждый тик (ratePerDay / DAY_SECONDS * dt * gameSpeed). Чистая логика, без DOM.
-import { TECHS, hasTech, techMod, techAdd, tickResearch } from './tech.js?v=380';
+import { TECHS, hasTech, techMod, techAdd, tickResearch } from './tech.js?v=390';
 
 export const RESOURCES = ['food', 'wood', 'gold', 'iron', 'manpower'];
 export const RES_NAME = { food: 'Еда', wood: 'Дерево', gold: 'Золото', iron: 'Железо', manpower: 'Люди' };

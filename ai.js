@@ -2,13 +2,13 @@
 // приграничные форты, подготовка войны со стягиванием армии, походы только при проверке силы,
 // отступление разбитых отрядов. Вызывается раз в день из main.js после botDay.
 // Гарнизон при тревоге ставит осада (siege.js); отступление — botRetreat, раз в секунду.
-import { orderMove, hireCheck, hireSquad } from './world.js?v=380';
-import { holdsOf, gateOut, ALARM_R } from './siege.js?v=380';
-import { placeFort } from './forts.js?v=380';
-import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade, maxManpower } from './economy.js?v=380';
-import { EARLY_DAYS, FULL_WAR_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js?v=380';
-import { initTactics } from './tactics.js?v=380';
-import { SHOOTERS } from './weather.js?v=380';
+import { orderMove, hireCheck, hireSquad } from './world.js?v=390';
+import { holdsOf, gateOut, ALARM_R } from './siege.js?v=390';
+import { placeFort } from './forts.js?v=390';
+import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade, maxManpower } from './economy.js?v=390';
+import { EARLY_DAYS, FULL_WAR_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js?v=390';
+import { initTactics } from './tactics.js?v=390';
+import { SHOOTERS } from './weather.js?v=390';
 
 const CAMPAIGN_FROM_DAY = 1800;   // фаза 2 (редкие пограничные стычки): с 1800 дня; раньше бьют только в ответ на войну
 const CAMPAIGN_CHANCE = 0.35;     // шанс похода в день, если армия готова
