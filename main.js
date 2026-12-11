@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 const canvas = $('game');
 const fx = $('fx');
 const fxc = fx.getContext('2d');
-const PIXEL_SIZE = 3;                                                // один пиксель мира = 3×3 экранных px (настоящий pixel-art)
+const PIXEL_SIZE = 2.5;                                              // один пиксель мира = 2.5 экранных px (буфер = cssWidth / 2.5)
 const dpr = 1 / PIXEL_SIZE;                                        // канвасы мира хранятся в 1/3 разрешения, CSS растягивает их с pixelated
 const cam = createCamera(WORLD_W, WORLD_H);
 cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
@@ -114,8 +114,8 @@ function syncDock() {
   document.documentElement.style.setProperty('--dock', ((dk && dk.offsetHeight) || 64) + 'px');
 }
 function resize() {
-  canvas.width = Math.round(innerWidth * dpr);
-  canvas.height = Math.round(innerHeight * dpr);
+  canvas.width = Math.max(1, Math.floor(innerWidth / PIXEL_SIZE));
+  canvas.height = Math.max(1, Math.floor(innerHeight / PIXEL_SIZE));
   fx.width = canvas.width;
   fx.height = canvas.height;
   fxc.imageSmoothingEnabled = false;                              // сброс контекста при смене размера
@@ -835,6 +835,15 @@ function reportErr(err) {
 }
 window.addEventListener('error', e => reportErr(e.error || new Error(e.message)));
 window.addEventListener('unhandledrejection', e => reportErr(e.reason || new Error('promise')));
+// тёплая цветокоррекция и виньетка поверх мира (до HUD): лёгкий солнечный оттенок и тёмные края
+function postFx(c, w, h) {
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = false;
+  c.fillStyle = 'rgba(255,225,165,0.06)'; c.fillRect(0, 0, w, h);
+  const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.75);
+  g.addColorStop(0, 'rgba(12,15,10,0)'); g.addColorStop(1, 'rgba(12,15,10,0.25)');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  c.restore();
+}
 function frame(now) {
   fpsMeter.begin(now);
   try { frameBody(now); } catch (err) { reportErr(err); }
@@ -903,6 +912,7 @@ function frameBody(now) {
       fxc.setLineDash([]);
     }
   }
+  postFx(fxc, fx.width, fx.height);
   hudUpdate();
   updateRes();
   if (W && screen === 'play' && now - lastSave > 4000) { lastSave = now; saveGame(); }

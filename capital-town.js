@@ -41,7 +41,7 @@ const rnd = seed => { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013
 const hashStr = s => String(s).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
 const ol = (c, lw = 0.8) => { c.lineWidth = lw; c.strokeStyle = OUT; c.lineJoin = 'round'; c.stroke(); };
 const shadeHex = (h, k) => { const n = parseInt(h.slice(1), 16), f = v => Math.max(0, Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)))); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
-const shadowRect = (c, x, y, w, h, dx = 1.5, dy = 1.8, a = 0.4) => { c.fillStyle = `rgba(20,24,14,${a})`; c.fillRect(x + dx, y + dy, w, h); };
+const shadowRect = (c, x, y, w, h, dx = 1.5, dy = 1.8, a = 0.42) => { c.fillStyle = `rgba(16,20,14,${a})`; c.fillRect(x + dx, y + dy, w, h); };
 const rect = (c, x, y, w, h, fill, lw = 0.8) => { c.beginPath(); c.rect(x, y, w, h); c.fillStyle = fill; c.fill(); ol(c, lw); };
 const circ = (c, x, y, r, fill, lw = 0.8) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill(); ol(c, lw); };
 const inOct = (x, y, rad) => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (x * Math.cos(a) + y * Math.sin(a) > APO * rad / WALL_R) return false; } return true; };

@@ -12,7 +12,7 @@ var TAU = Math.PI * 2;
 /* ============================== CONFIG ============================== */
 var CONFIG = {
   U: 48,                                        // px при scale = 1 (базовая единица)
-  shadow: { dx: 0.15, dy: 0.15, alpha: 0.3, offscreen: false },   // тень вправо-вниз, в долях U
+  shadow: { dx: 0.15, dy: 0.15, alpha: 0.42, offscreen: false },   // тень вправо-вниз, в долях U
 
   colors: {
     stoneLit: '#c2bfae', stoneMid: '#857f75', stoneDark: '#6e6c60',
@@ -155,7 +155,7 @@ function drawMoss(ctx, g, seed, hp) {
 // Слой 2: общая тень всех объёмов, один раз с прозрачностью (без наложения теней друг на друга)
 var shadowCanvas = null;
 function drawShadow(ctx, g) {
-  var sh = CONFIG.shadow, ox = 4, oy = 4;
+  var sh = CONFIG.shadow, ox = 5, oy = 6;
   var pieces = function (c) {
     c.fillStyle = '#000';
     local(c, g, function (cc) {

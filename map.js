@@ -311,7 +311,7 @@ export function generateMap(seed = 12345, res = 2) {
   };
 
   // ---- земля: цвет по биому ----
-  const C = { grass: [88, 110, 59], grass2: [117, 125, 71], moss: [59, 82, 41], dry: [117, 125, 71], forest: [48, 70, 33], sand: [166, 148, 104], wet: [112, 96, 68], foot: [96, 92, 78], rock: [74, 71, 66] };
+  const C = { grass: [108, 125, 70], grass2: [122, 140, 80], moss: [85, 100, 54], dry: [142, 137, 82], forest: [70, 88, 48], sand: [166, 148, 104], wet: [112, 96, 68], foot: [96, 92, 78], rock: [74, 71, 66] };
   const mx = (a, b, t) => a + (b - a) * t;
   const F = { h: 0, m: 0, d: 0, f: 0 };
   function colorAt(x, y, o) {

@@ -15,7 +15,7 @@ const cache = new Map();
 
 const rnd = seed => { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const ol = (c, lw = 0.8) => { c.lineWidth = lw; c.strokeStyle = OUT; c.lineJoin = 'round'; c.stroke(); };
-const shadowRect = (c, x, y, w, h) => { c.fillStyle = 'rgba(20,24,14,0.32)'; c.fillRect(x + 1.4, y + 1.8, w, h); };
+const shadowRect = (c, x, y, w, h) => { c.fillStyle = 'rgba(16,20,14,0.42)'; c.fillRect(x + 1.4, y + 1.8, w, h); };
 const rect = (c, x, y, w, h, fill, lw = 0.8) => { c.beginPath(); c.rect(x, y, w, h); c.fillStyle = fill; c.fill(); ol(c, lw); };
 const circ = (c, x, y, r, fill, lw = 0.8) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill(); ol(c, lw); };
 

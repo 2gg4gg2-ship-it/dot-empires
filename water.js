@@ -10,7 +10,7 @@ import { chamfer } from './terrain.js';
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
 // палитра воды — как во рвах замков
-export const WATER = { base: '#1d4e5f', deep: '#143846', shallow: '#2d6a78' };
+export const WATER = { base: '#4a899c', deep: '#386e80', shallow: '#6aa8ba' };
 const WET = 'rgba(58,48,32,0.55)';       // влажная земля у кромки
 const MUD = '#4a3f2c';
 const FOAM = 'rgba(182,212,208,0.55)';   // тонкая линия прибоя
@@ -332,8 +332,8 @@ export function paintWater(ctx, mctx, water, bank = []) {
   const fillLakes = col => { ctx.fillStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.fill(); } };
   // 1. берег: мягкий переход травы во влажную землю
   // песочная кромка (пиксельная): внешняя полоса поверх травы, затем влажная земля и ил
-  fillRivers(7.5 * G, '#c9b377'); fillRivers(6.2 * G, '#a8935c');
-  strokeLakes(12 * G, '#c9b377'); strokeLakes(9.5 * G, '#a8935c');
+  fillRivers(7.5 * G, '#cbb87e'); fillRivers(6.2 * G, '#b09d66');
+  strokeLakes(12 * G, '#cbb87e'); strokeLakes(9.5 * G, '#b09d66');
   fillRivers(4.2 * G, 'rgba(92,80,52,0.22)'); fillRivers(2.8 * G, WET); fillRivers(1.6 * G, MUD);
   strokeLakes(9 * G, 'rgba(92,80,52,0.22)'); strokeLakes(6 * G, WET); strokeLakes(3.4 * G, MUD);
   // 2. тонкая пена, поверх неё отмель: от пены остаётся только кромка
