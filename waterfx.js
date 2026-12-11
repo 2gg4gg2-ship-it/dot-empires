@@ -13,8 +13,8 @@
 //    (Batch) и сводятся в ОДИН beginPath() ... stroke() на каждый уровень прозрачности и тип линии;
 //    цвета заготовлены строками при старте; sin/cos берутся из таблицы на 1024 значения (lut.js);
 //    параметры каждой речной струи и ряби озёр считаются один раз при создании.
-import { densify, drawBankItem } from './water.js?v=440';
-import { lsin, lcos } from './lut.js?v=440';
+import { densify, drawBankItem } from './water.js?v=450';
+import { lsin, lcos } from './lut.js?v=450';
 
 const BANK_ZOOM = 3;       // с этого масштаба берег дорисовывается векторами
 export const WATER_ZOOM = 0.22;   // ниже блики не видны и не считаются

@@ -1,11 +1,11 @@
-import { drawCapitalSprite, drawCitySprite, CAPITAL_D } from './capital-town.js?v=440';
+import { drawCapitalSprite, drawCitySprite, CAPITAL_D } from './capital-town.js?v=450';
 // Замок столицы в стиле сурового средневековья: 2.5D-спрайт на OffscreenCanvas (координаты 256x256, буфер x2, кэш по цвету страны).
 // Ров с тёмной водой и подъёмным мостом, частокол на земляном валу, каменная кладка с зубцами и деревянными галереями,
 // 4 башни с черепичными крышами цвета страны, герса, двор с фахверковыми домиками, донжон с контрфорсами и дымящей трубой.
 // Флаг и дым живые: рисуются поверх спрайта каждый кадр, только вблизи. Только отрисовка.
-import { drawStoneMasonry, drawAgedWood, applyWeatheringAndMoss, drawMuddyGround, seeded, shade } from './texture.js?v=440';
+import { drawStoneMasonry, drawAgedWood, applyWeatheringAndMoss, drawMuddyGround, seeded, shade } from './texture.js?v=450';
 
-import { CASTLE_W as CASTLE_WIDTH } from './scale.js?v=440';
+import { CASTLE_W as CASTLE_WIDTH } from './scale.js?v=450';
 export const CASTLE_W = CASTLE_WIDTH;   // ширина замка в мировых единицах: 150 * BUILDING_SCALE (0.6) = 90
 // верхний край замка вместе со штандартом и нижний край рва, в долях размера спрайта: от них считаются подписи и радиус тапа
 export const CASTLE_TOP = 140 / 256, CASTLE_BOTTOM = 116 / 256;

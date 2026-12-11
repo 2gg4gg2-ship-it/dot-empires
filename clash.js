@@ -1,6 +1,6 @@
 // Жёсткие коллизии стен, башен и построек (1 px = 1 м). Без импортов из игровой логики, чтобы не было циклов.
-import { M } from './proportions.js?v=440';
-import { SpatialGrid } from './spatial.js?v=440';
+import { M } from './proportions.js?v=450';
+import { SpatialGrid } from './spatial.js?v=450';
 
 export const CIVIL_R = 13;                 // радиус ферм, рынков, кузниц, лесопилок, казарм (сторона до 42 м)
 export const TOWER_R = 21;           // радиус башни (34 м)

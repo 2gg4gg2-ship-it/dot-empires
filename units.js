@@ -1,9 +1,11 @@
 // Отряды на карте: детализированные бойцы вместо точек. Все фигуры рисуются процедурно один раз в кэш
 // (тип, цвет страны, 5 ракурсов + зеркало, кадр позы) и дальше только копируются на холст fx.
 // Динамика поверх кэша: штандарт, пыль, дуги ударов, искры, летящие стрелы, павшие бойцы.
-import { COLORS } from './strategy.js?v=440';
-import { TYPES, count } from './world.js?v=440';
-import { createBodyField, stepBodies, triggerLunge, attackRange, hasShield } from './clash.js?v=440';
+import { COLORS } from './strategy.js?v=450';
+import { TYPES, count } from './world.js?v=450';
+import { soldierSprite, soldierFrame } from './spriteatlas.js?v=450';
+import { SOLDIER_VARIANTS } from './sprites.js?v=450';
+import { createBodyField, stepBodies, triggerLunge, attackRange, hasShield } from './clash.js?v=450';
 
 const TAU = Math.PI * 2, INK = '#1a1817';
 const C = {
@@ -14,7 +16,7 @@ const C = {
 const COATS = [['#6e4228', '#2d1a10'], ['#2a292b', '#121113'], ['#cfc9be', '#8d8679']];
 const BOX = { cavalry: 56, ram: 84 };                          // сторона кадра спрайта в единицах мира (по умолчанию 40)
 const RANGED = new Set(['archer', 'crossbowman', 'sniper']);
-import { M as PROP } from './proportions.js?v=440';
+import { M as PROP } from './proportions.js?v=450';
 const MAX_FIG = 10;
 const SF = PROP.SOLDIER / 16;                 // боец 7 м: прежний спрайт (≈16 м) уменьшен до соразмерного воротам 36 м и стене 18 м
 
@@ -75,93 +77,6 @@ const swordAng = o => {
   if (o.pose === 2) { const p = o.pp; return (p < 0.35 ? lerp(-80, -150, p / 0.35) : p < 0.6 ? lerp(-150, 10, (p - 0.35) / 0.25) : lerp(10, -80, (p - 0.6) / 0.4)) * d; }
   return (-75 + (o.pose === 1 ? Math.sin(o.ph * TAU) * 8 : 0)) * d;
 };
-
-// ---------- пеший боец ----------
-function topHelmet(c, x, y, r) {                                  // круглый стальной шлем-капеллина сверху: обод, ребро, 4 заклёпки
-  c.beginPath(); c.arc(x, y, r + 0.9, 0, TAU); c.fillStyle = C.steelLo; c.fill();
-  const g = c.createRadialGradient(x - 1, y - 1.2, 0.3, x, y, r);
-  g.addColorStop(0, C.steelHi); g.addColorStop(0.6, C.steel); g.addColorStop(1, C.steelLo);
-  c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = g; c.fill(); c.lineWidth = 1; c.strokeStyle = INK; c.stroke();
-  line(c, x - r + 0.8, y, x + r - 0.8, y, C.steelLo, 0.9);
-  for (const [dx, dy] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) ellip(c, x + dx, y + dy, 0.45, 0.45, '#2b2f36');
-}
-function glove(c, x, y) { ellip(c, x, y, 1.7, 1.55, '#6b462a', 0.9); ellip(c, x + 0.3, y - 0.3, 0.6, 0.5, 'rgba(255,255,255,.12)'); }   // кожаная рукавица на рукояти
-function topShield(c, team, SW, th = 0) {                                // ростовой щит перед левым плечом под ~25°: цветное поле, кант, белая полоса, умбон
-  c.save(); c.translate(4.6 + th * 2.2, -SW * 0.45 - 0.6); c.rotate(0.45);
-  const big = SW > 8, rx = big ? 8.4 : 6.2, ry = big ? 5.4 : 4.2;
-  c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, TAU); c.fillStyle = rgb(team); c.fill(); c.lineWidth = 1.4; c.strokeStyle = INK; c.stroke();
-  c.beginPath(); c.ellipse(0, 0, rx - 1.3, ry - 1.3, 0, 0, TAU); c.lineWidth = 1; c.strokeStyle = C.gold; c.stroke();
-  line(c, -rx + 2, 0, rx - 2, 0, '#f3efe2', 1.2);
-  c.beginPath(); c.arc(0, 0, 1.6, 0, TAU); c.fillStyle = '#8f98a6'; c.fill(); c.lineWidth = 0.9; c.strokeStyle = INK; c.stroke();
-  c.restore();
-}
-// пеший боец сверху (90°): фигура смотрит вдоль +x, поворот по взгляду делает drawSquads
-function man(c, o) {
-  const { kind, team, pose, ph, pp } = o;
-  const sw = pose === 1 ? Math.sin(ph * TAU) : 0, th = pose === 2 ? Math.sin(clamp(pp, 0, 1) * Math.PI) : 0, dr = pose === 3 ? clamp(pp / 0.7, 0, 1) : 0;
-  const heavy = kind === 'shieldbearer', light = kind === 'archer' || kind === 'scout', SW = heavy ? 8.6 : 7.6;
-  const bodyCol = light ? C.vest : rgb(team), armCol = light ? C.sleeve : rgb(team);
-  c.save(); c.rotate(sw * 0.07 + th * 0.05);
-  if (pose === 0 || pose === 1) {                                                // ступни: попеременно выдвигаются вперёд-назад
-    const stp = pose === 1 ? sw : 0;
-    ellip(c, 3.2 + stp * 3.0, -SW * 0.35, 2.2, 1.4, C.boot, 0.9);
-    ellip(c, 3.2 - stp * 3.0, SW * 0.35, 2.2, 1.4, C.boot, 0.9);
-  }                     // покачивание плеч в такт шагу
-  if (kind === 'infantry' || kind === 'shieldbearer' || kind === 'spearman') topShield(c, team, SW, th);
-  ellip(c, 0, 0, 4.9, SW, bodyCol, 1.2);                          // плечи: овал поперёк взгляда
-  if (heavy) for (const s of [-1, 1]) line(c, -4, s * SW * 0.45, 4, s * SW * 0.45, 'rgba(0,0,0,.35)', 0.7);   // пластины наплечников
-  else for (let k = -2; k <= 2; k++) line(c, -3.6, k * SW * 0.3, 3.6, k * SW * 0.3, 'rgba(0,0,0,.22)', 0.5);  // стёжка
-  if (light) line(c, -4.4, 0, 4.4, 0, C.belt, 1.1);
-  let HR = [5.8 + th * 4.2, SW * 0.62], HL = [3.8, -SW * 0.62];
-  if (kind === 'archer') { HL = [7.2, 0]; HR = [lerp(2.8, 5.4, dr), SW * 0.22]; }
-  if (kind === 'spearman') { HR = [2.6, 0.9]; HL = [9.2, -0.4]; }
-  if (kind === 'crossbowman') { HL = [5.2, -0.6]; HR = [7.6, 0.6]; }
-  inked(c, 1.5, -SW * 0.85, HL[0], HL[1], armCol, 2.3);
-  inked(c, 1.5, SW * 0.85, HR[0], HR[1], armCol, 2.3);
-  if (kind === 'infantry') {                                      // меч: рукоять, навершие, гарда, клинок с долом
-    const L = 9.8, hy = HR[1] - 0.3 * th, hx = HR[0];
-    inked(c, hx - 2.4, hy, hx, hy, '#4a2f1c', 1.6);
-    ellip(c, hx - 2.8, hy, 0.9, 0.9, C.gold, 0.6);
-    line(c, hx + 0.6, hy - 2.2, hx + 0.6, hy + 2.2, C.gold, 1.4);
-    inked(c, hx + 1.2, hy, hx + L, hy, C.blade, 1.5);
-    line(c, hx + 1.8, hy, hx + L - 1, hy, '#8a93a0', 0.5);
-  } else if (kind === 'shieldbearer') {                           // шестопёр: 6 лепестков на головке
-    const hx = HR[0] + 4.5 + th * 2, hy = HR[1];
-    inked(c, HR[0], HR[1], hx, hy, C.shaft, 1.5);
-    for (let p = 0; p < 6; p++) { const a = p / 6 * TAU; ellip(c, hx + Math.cos(a) * 1.8, hy + Math.sin(a) * 1.8, 1.1, 1.1, '#7b838f', 0.6); }
-    ellip(c, hx, hy, 1.7, 1.7, '#8f98a6', 0.8);
-  } else if (kind === 'spearman') {                               // древко от правой руки у пояса вперёд, левая держит середину, стальной лист
-    const tx = 18.5;
-    inked(c, 1.8, 0, tx, 0, C.shaft, 1.5);
-    poly(c, [[tx + 3.4, 0], [tx - 0.6, -2], [tx - 0.6, 2]], '#d0d7e2', 0.9);
-    line(c, tx - 0.2, -0.5, tx + 2.4, -0.2, '#ffffff', 0.5);
-    line(c, tx - 1.2, 0, tx - 2.8, 0, '#c9a24a', 0.9);
-  } else if (kind === 'archer') {                                 // лук перед грудью: левая рука на середине, правая оттягивает тетиву
-    const bx = HL[0] - 3.2;
-    c.beginPath(); c.moveTo(bx, -8); c.quadraticCurveTo(HL[0] + 3.4, 0, bx, 8); c.strokeStyle = INK; c.lineWidth = 2.6; c.stroke();
-    c.strokeStyle = C.wood; c.lineWidth = 1.4; c.stroke();
-    line(c, bx, -8, HR[0], HR[1], '#d8d2c5', 0.5); line(c, HR[0], HR[1], bx, 8, '#d8d2c5', 0.5);
-    inked(c, HR[0], HR[1], HL[0] + 6, 0, C.shaft, 0.8);
-    poly(c, [[-4.6, -2.6], [-2.6, -2.6], [-2.6, 2.6], [-4.6, 2.6]], C.quiver, 0.9);
-    for (const k of [-1.6, 0, 1.6]) line(c, -3.6, k, -6.2, k - 1.2, '#f1ede2', 0.6);   // колчан за спиной со стрелами
-  } else if (kind === 'crossbowman') {                            // ложе в обеих руках, поперечная дуга, стремя, болт в желобе
-    inked(c, -1, 0, 11, 0, C.stock, 2.4);
-    inked(c, 10, -7, 10, 7, C.limb, 1.6);
-    line(c, 10, -7, 4, 0, '#d8d2c5', 0.5); line(c, 4, 0, 10, 7, '#d8d2c5', 0.5);
-    c.beginPath(); c.arc(12.8, 0, 1.4, 0, TAU); c.strokeStyle = C.gold; c.lineWidth = 0.9; c.stroke();
-    inked(c, 4, 0, 15, 0, '#cfd6e0', 1.1);
-    poly(c, [[17, 0], [14.4, -1.3], [14.4, 1.3]], '#d0d7e2', 0.8);
-  } else if (kind === 'scout') {                                  // два кинжала по бокам
-    for (const [h, sg] of [[HR, 1], [HL, -1]]) inked(c, h[0], h[1], h[0] + 4.8, h[1] + sg * 3, C.blade, 1.1);
-  }
-  glove(c, HL[0], HL[1]); glove(c, HR[0], HR[1]);                  // рукавицы поверх оружия: хват
-  if (light) {                                                    // капюшон в цвет страны с рваным краем
-    const hc = kind === 'scout' ? '#3d5438' : rgb(team);
-    c.beginPath(); c.arc(1.2, 0, 4.1, 0, TAU); c.fillStyle = hc; c.fill(); c.lineWidth = 1; c.strokeStyle = INK; c.stroke();
-    for (let q = 0; q < 4; q++) { const a = q / 4 * TAU + 0.4; poly(c, [[1.2 + Math.cos(a) * 3.6, Math.sin(a) * 3.6], [1.2 + Math.cos(a) * 5.2, Math.sin(a) * 5.2], [1.2 + Math.cos(a + 0.4) * 3.6, Math.sin(a + 0.4) * 3.6]], hc, 0.8); }
-  } else topHelmet(c, 1.2, 0, 3.3);
-  c.restore();
-}
 
 // ---------- всадник ----------
 function rider(c, o) {
@@ -364,6 +279,7 @@ function spawnCorpses(s0, n, t) {
 
 export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
   const dtF = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+  soldierFrame();                                                                   // новый кадр: сброс бюджета запекания спрайтов
   const byId = new Map(W.squads.map(q => [q.id, q]));
   if (figSt.size > 3000) figSt.clear();
   ctx.save();
@@ -386,7 +302,7 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     if (u >= 1) { corpses.splice(i, 1); continue; }
     const [x, y] = S(c.x, c.y);
     if (x < -30 || y < -30 || x > cam.viewW + 30 || y > cam.viewH + 30) continue;
-    const bk = BOX[c.kind] || 40, fall = Math.min(1, (t - c.t0) / 0.4), sp = sprite(c.kind === 'cavalry' ? 'infantry' : c.kind, c.owner, 0, 0, 0, tier, 0);
+    const bk = BOX[c.kind] || 40, fall = Math.min(1, (t - c.t0) / 0.4), sp = soldierSprite(c.kind === 'cavalry' ? 'infantry' : c.kind, c.owner, 0, 0, tier, 0, teamRgb);
     ctx.save(); ctx.globalAlpha = u > 0.65 ? 1 - (u - 0.65) / 0.35 : 1;
     ctx.translate(x, y); ctx.rotate(c.rot * fall);
     ctx.drawImage(sp, -20 * k, -29.6 * k, 40 * k, 40 * k);
@@ -458,17 +374,16 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       } else if (fighting) { pose = ranged ? 3 : 2; fr = Math.floor(fract(t * 1.4 + f.i * 0.19) * 6); }
       else if (fa.walk > 0.15) { pose = 1; fr = Math.floor(fract(fa.phase) * 8); }
       const sk = f.kind === 'ram' ? 'ram' : kind, box = BOX[sk] || 40, variant = sk === 'cavalry' ? f.i % 3 : 0;
-      const sp = sprite(sk, s.owner, sk === 'cavalry' || sk === 'ram' ? d : 0, pose, fr, tier, variant), size = box * k;
+      const topDown = sk !== 'cavalry' && sk !== 'ram';
+      const sp = topDown ? soldierSprite(sk, s.owner, pose, fr, tier, f.i % SOLDIER_VARIANTS, teamRgb) : sprite(sk, s.owner, sk === 'cavalry' || sk === 'ram' ? d : 0, pose, fr, tier, variant), size = box * k;
       const meleeFig = !far && (fighting || fa.lunge > 0.02) && !ranged && f.kind !== 'standard_bearer' && f.kind !== 'ram' && f.kind !== 'crew';
       const lunge = meleeFig ? fa.lunge * fa.lungeLen * 2.2 * SF * 1.6 : 0;                             // резкий выпад вдоль взгляда: корпус и оружие подаются вперёд
       const px = px0 + Math.cos(fa.face) * lunge * k, py = py0 + Math.sin(fa.face) * lunge * k;
       if (!far && fa.speed > 22 && (sk === 'cavalry' || s.formation === 'wedge') && f.i % 2 === 0 && Math.random() < 0.35 && dust.length < 220) {
         dust.push({ x: f.x - Math.cos(fa.face) * 5 + (Math.random() - 0.5) * 3, y: f.y - Math.sin(fa.face) * 5 + (Math.random() - 0.5) * 3, t0: t });   // пыль из-под копыт и ног
       }
-      const topDown = sk !== 'cavalry' && sk !== 'ram';
       const sz = size * (f.kind === 'ram' ? 1.54 : 0.85 * SF * 1.15);                                   // отряд на 15% компактнее
       if (topDown) {                                                                                     // пехота: вид сверху, фигура поворачивается по взгляду
-        ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.beginPath(); ctx.ellipse(px + 2.5 * k, py + 2.5 * k, 5.2 * k * SF, 3.2 * k * SF, 0, 0, TAU); ctx.fill();
         ctx.save(); ctx.translate(px, py); ctx.rotate(fa.face);
         const stretch = meleeFig ? 1 + fa.lunge * 0.28 : 1;                                             // оружие вытягивается вперёд в выпаде
         ctx.scale(stretch, 1);

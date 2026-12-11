@@ -1,4 +1,4 @@
-import { ROAD_W } from './scale.js?v=440';
+import { ROAD_W } from './scale.js?v=450';
 // Спрайты монет-жетонов и значков отрядов. Всё рисуется кодом один раз и кешируется.
 // Свет всегда сверху слева, поэтому монеты рисуются без поворота (поворачивается только строй).
 
@@ -248,6 +248,148 @@ export function makeSprites() {
     get: (type, team) => coins[type + ':' + team],
     icon: (type, team) => icons[type + ':' + team],
   };
+}
+
+// ---------- пеший боец сверху (Iron Kings): рисуется только при запекании в кэш spriteatlas.js, в кадре не вызывается ----------
+// Фигура смотрит вдоль +x, начало координат — центр плеч, кадр 40x40 (origin в (20, 29.6)); поворот по взгляду делает drawSquads.
+export const SOLDIER_BOX = 40;
+export const SOLDIER_VARIANTS = 6;
+const SOLDIER_TONE = [1, 0.92, 1.08, 0.96, 1.04, 0.94];        // ±8% яркости одежды и брони по индексу бойца
+const SK = '#181614', SLW = 1.3;                                // чёрный чернильный контур 1.2–1.5 px
+const SC = {
+  boot: '#4a3222', belt: '#5c3c24', steelHi: '#e4e9f0', steelLo: '#4c535e', blade: '#d6dce6',
+  gold: '#c99e42', shaft: '#7a5230', stock: '#6b4223', limb: '#7b8491', quiver: '#593a22', sleeve: '#cbbba0',
+  glove: '#6b462a', wood: '#8a5a2e', string: '#e6e0d0',
+};
+const tone = (col, k) => `rgb(${col.map(v => Math.max(0, Math.min(255, Math.round(v * k)))).join(',')})`;
+function sEll(c, x, y, rx, ry, fill, lw = 0, rot = 0) {
+  c.beginPath(); c.ellipse(x, y, rx, ry, rot, 0, TAU);
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (lw) { c.lineWidth = lw; c.strokeStyle = SK; c.stroke(); }
+}
+function sLine(c, x1, y1, x2, y2, col, w) {
+  c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.stroke();
+}
+const sInk = (c, x1, y1, x2, y2, col, w) => { sLine(c, x1, y1, x2, y2, SK, w + 1.3); sLine(c, x1, y1, x2, y2, col, w); };
+function sPoly(c, pts, fill, lw = SLW) {
+  c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath();
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (lw) { c.lineWidth = lw; c.strokeStyle = SK; c.stroke(); }
+}
+const sGlove = (c, x, y) => { sEll(c, x, y, 1.9, 1.7, SC.glove, 1.1); sEll(c, x + 0.3, y - 0.4, 0.6, 0.5, 'rgba(255,255,255,.22)'); };
+
+// стальной шлем сверху: обод, купол с градиентом, ребро, заклёпки и белый блик
+function sHelmet(c, x, y, r, k) {
+  sEll(c, x, y, r + 0.9, r + 0.9, SC.steelLo, SLW);
+  const g = c.createRadialGradient(x - r * 0.4, y - r * 0.45, 0.3, x, y, r);
+  g.addColorStop(0, tone([228, 233, 240], k)); g.addColorStop(0.55, tone([154, 163, 177], k)); g.addColorStop(1, tone([76, 83, 94], k));
+  sEll(c, x, y, r, r, g, 0.9);
+  sLine(c, x - r + 0.8, y, x + r - 0.8, y, 'rgba(30,34,42,.55)', 0.9);
+  sLine(c, x - 0.4, y - r + 0.6, x - 0.4, y + r - 0.6, 'rgba(255,255,255,.28)', 0.7);
+  for (const [dx, dy] of [[-1.7, -1.7], [1.7, -1.7], [-1.7, 1.7], [1.7, 1.7]]) sEll(c, x + dx, y + dy, 0.42, 0.42, '#2b2f36');
+  sEll(c, x - r * 0.38, y - r * 0.42, r * 0.34, r * 0.22, 'rgba(255,255,255,.75)', 0, -0.6);       // блик
+}
+// капюшон лёгкой пехоты в цвет фракции с рваным краем и бликом
+function sHood(c, x, y, col) {
+  c.beginPath(); c.arc(x, y, 4.3, 0, TAU); c.fillStyle = col; c.fill(); c.lineWidth = SLW; c.strokeStyle = SK; c.stroke();
+  for (let q = 0; q < 4; q++) {
+    const a = q / 4 * TAU + 0.4;
+    sPoly(c, [[x + Math.cos(a) * 3.8, Math.sin(a) * 3.8], [x + Math.cos(a) * 5.4, Math.sin(a) * 5.4], [x + Math.cos(a + 0.4) * 3.8, Math.sin(a + 0.4) * 3.8]], col, 1);
+  }
+  sEll(c, x, y, 2.6, 2.6, 'rgba(0,0,0,.28)');
+  sEll(c, x - 1.4, y - 1.5, 1.5, 0.9, 'rgba(255,255,255,.5)', 0, -0.6);
+}
+// щит сверху: цветное поле, золотой кант, герб-крест, умбон; big — широкий окованный щит щитоносца
+function sShield(c, team, k, SW, th, big) {
+  c.save(); c.translate(4.8 + th * 2.2, -SW * 0.45 - 0.6); c.rotate(0.45);
+  const rx = big ? 9.2 : 6.4, ry = big ? 6.2 : 4.4;
+  sEll(c, 0, 0, rx, ry, SC.steelLo, SLW + 0.2);                                   // железная окантовка
+  sEll(c, 0, 0, rx - 1.1, ry - 1.1, tone(team, k * 1.05), 0);
+  c.beginPath(); c.ellipse(0, 0, rx - 1.1, ry - 1.1, 0, 0, TAU); c.lineWidth = 0.9; c.strokeStyle = SC.gold; c.stroke();
+  if (big) {                                                                       // герб: золотой крест и заклёпки по ободу
+    sLine(c, -rx + 2.6, 0, rx - 2.6, 0, SC.gold, 1.5); sLine(c, 0, -ry + 1.8, 0, ry - 1.8, SC.gold, 1.5);
+    for (let q = 0; q < 8; q++) { const a = q / 8 * TAU; sEll(c, Math.cos(a) * (rx - 0.7), Math.sin(a) * (ry - 0.7), 0.5, 0.5, SC.steelHi); }
+  } else sLine(c, -rx + 2, 0, rx - 2, 0, '#f3efe2', 1.1);
+  sEll(c, 0, 0, 1.7, 1.7, '#9aa3b1', 0.9); sEll(c, -0.5, -0.5, 0.6, 0.6, '#fff');
+  c.restore();
+}
+
+export function drawSoldier(c, o) {
+  const { kind, team, pose, ph, pp, variant } = o;
+  const k = SOLDIER_TONE[(variant | 0) % SOLDIER_VARIANTS];
+  const sw = pose === 1 ? Math.sin(ph * TAU) : 0, th = pose === 2 ? Math.sin(Math.max(0, Math.min(1, pp)) * Math.PI) : 0, dr = pose === 3 ? Math.max(0, Math.min(1, pp / 0.7)) : 0;
+  const heavy = kind === 'shieldbearer', light = kind === 'archer' || kind === 'scout', SW = heavy ? 8.8 : 7.8;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const bodyCol = light ? tone([110, 80, 54], k) : tone(team, k * 0.9), padCol = light ? tone([150, 124, 92], k) : tone(team, k * 1.14), armCol = light ? SC.sleeve : tone(team, k);
+
+  // мягкая круглая тень: запечена вместе с бойцом, симметрична, поэтому не зависит от поворота
+  const sg = c.createRadialGradient(0.6, 0.8, 1.5, 0.6, 0.8, 9.6);
+  sg.addColorStop(0, 'rgba(0,0,0,0.46)'); sg.addColorStop(0.6, 'rgba(0,0,0,0.26)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = sg; c.beginPath(); c.arc(0.6, 0.8, 9.6, 0, TAU); c.fill();
+
+  c.save(); c.rotate(sw * 0.07 + th * 0.05);
+  if (pose === 0 || pose === 1) {                                                  // ступни: попеременно вперёд-назад
+    const st = pose === 1 ? sw : 0;
+    sEll(c, 3.4 + st * 3, -SW * 0.35, 2.4, 1.5, SC.boot, SLW);
+    sEll(c, 3.4 - st * 3, SW * 0.35, 2.4, 1.5, SC.boot, SLW);
+  }
+  if (kind === 'infantry' || heavy || kind === 'spearman') sShield(c, team, k, SW, th, heavy);
+  sEll(c, 0, 0, 4.9, SW, bodyCol, SLW);                                            // торс
+  if (light) sLine(c, -4.4, 0, 4.4, 0, SC.belt, 1.1);
+  else for (let q = -2; q <= 2; q++) sLine(c, -3.6, q * SW * 0.3, 3.6, q * SW * 0.3, 'rgba(0,0,0,.22)', 0.5);
+
+  let HR = [5.8 + th * 4.2, SW * 0.62], HL = [3.8, -SW * 0.62];
+  if (kind === 'archer') { HL = [7.4, 0]; HR = [lerp(2.8, 5.4, dr), SW * 0.2]; }
+  if (kind === 'spearman') { HR = [2.4, 1.0]; HL = [9.4, -0.3]; }
+  if (kind === 'crossbowman') { HL = [6.2, -0.8]; HR = [1.8, 0.8]; }
+  if (heavy) HL = [5.6 + th * 2.2, -SW * 0.45 - 0.6];                              // рука на рукояти щита
+  sInk(c, 1.2, -SW * 0.86, HL[0], HL[1], armCol, 2.4);
+  sInk(c, 1.2, SW * 0.86, HR[0], HR[1], armCol, 2.4);
+
+  if (kind === 'infantry') {                                                       // меч: рукоять, навершие, гарда, клинок с долом
+    const hx = HR[0], hy = HR[1] - 0.3 * th;
+    sInk(c, hx - 2.4, hy, hx, hy, '#4a2f1c', 1.6); sEll(c, hx - 2.8, hy, 1, 1, SC.gold, 0.7);
+    sLine(c, hx + 0.6, hy - 2.4, hx + 0.6, hy + 2.4, SC.gold, 1.5);
+    sInk(c, hx + 1.2, hy, hx + 10.4, hy, SC.blade, 1.6); sLine(c, hx + 1.8, hy, hx + 9.4, hy, '#8a93a0', 0.5);
+  } else if (heavy) {                                                              // окованный шестопёр
+    const hx = HR[0] + 4.8 + th * 2, hy = HR[1];
+    sInk(c, HR[0], HR[1], hx, hy, SC.shaft, 1.6);
+    for (let q = 0; q < 6; q++) { const a = q / 6 * TAU; sEll(c, hx + Math.cos(a) * 1.9, hy + Math.sin(a) * 1.9, 1.15, 1.15, '#8a929e', 0.8); }
+    sEll(c, hx, hy, 1.8, 1.8, '#a3abb7', 0.9);
+  } else if (kind === 'spearman') {                                                // длинное копьё обеими руками, стальной наконечник, вымпел
+    sInk(c, -5.5, 0.2, 16.4, 0, SC.shaft, 1.6);
+    sPoly(c, [[20.2, 0], [15.8, -2.3], [16.6, 0], [15.8, 2.3]], '#dfe5ee', 1);
+    sLine(c, 16.4, -0.5, 19.2, -0.1, '#ffffff', 0.6);
+    sPoly(c, [[14.6, 0], [11.6, -2.2], [12.2, 0.2]], tone(team, 1.1), 0.8);       // вымпел цвета фракции
+  } else if (kind === 'archer') {                                                  // изогнутый лук, тетива к правой руке, стрела, колчан
+    const bx = HL[0] - 3.4;
+    c.beginPath(); c.moveTo(bx - 1.2, -9); c.quadraticCurveTo(HL[0] + 4.6, 0, bx - 1.2, 9);
+    c.lineCap = 'round'; c.strokeStyle = SK; c.lineWidth = 3; c.stroke(); c.strokeStyle = SC.wood; c.lineWidth = 1.5; c.stroke();
+    sLine(c, bx - 1.2, -9, HR[0], HR[1], SC.string, 0.55); sLine(c, HR[0], HR[1], bx - 1.2, 9, SC.string, 0.55);
+    sInk(c, HR[0], HR[1], HL[0] + 6.4, 0, SC.shaft, 0.9);
+    sPoly(c, [[HL[0] + 8.4, 0], [HL[0] + 6, -1.1], [HL[0] + 6, 1.1]], '#d0d7e2', 0.7);
+    sPoly(c, [[-4.8, -2.8], [-2.6, -2.8], [-2.6, 2.8], [-4.8, 2.8]], SC.quiver, 1);
+    for (const q of [-1.6, 0, 1.6]) sLine(c, -3.7, q, -6.4, q - 1.2, '#f1ede2', 0.7);
+  } else if (kind === 'crossbowman') {                                             // арбалет в обеих руках: ложе, дуга, тетива, болт
+    sInk(c, -1.5, 0, 11.6, 0, SC.stock, 2.5);
+    c.beginPath(); c.moveTo(9.4, -7.6); c.quadraticCurveTo(12.6, 0, 9.4, 7.6); c.strokeStyle = SK; c.lineWidth = 2.9; c.stroke(); c.strokeStyle = SC.limb; c.lineWidth = 1.6; c.stroke();
+    sLine(c, 9.4, -7.6, 4.6, 0, SC.string, 0.55); sLine(c, 4.6, 0, 9.4, 7.6, SC.string, 0.55);
+    sInk(c, 4.6, 0, 15.6, 0, SC.blade, 1.1);
+    sPoly(c, [[18, 0], [15, -1.4], [15, 1.4]], '#d0d7e2', 0.7);
+  } else if (kind === 'scout') {                                                   // два кинжала по бокам
+    for (const [h, sg2] of [[HR, 1], [HL, -1]]) sInk(c, h[0], h[1], h[0] + 5, h[1] + sg2 * 3, SC.blade, 1.2);
+  }
+  sGlove(c, HL[0], HL[1]); sGlove(c, HR[0], HR[1]);                                // рукавицы поверх оружия: хват обеими руками
+
+  for (const s2 of [-1, 1]) {                                                      // овальные наплечники цвета фракции с бликом
+    const py = s2 * SW * 0.82;
+    sEll(c, 0.6, py, 3.6, 2.7, padCol, SLW + 0.1);
+    sEll(c, 0.2, py - 0.8, 1.7, 0.9, 'rgba(255,255,255,.4)');
+    if (heavy) sLine(c, -2.4, py, 3.4, py, 'rgba(0,0,0,.35)', 0.7);
+  }
+  if (light) sHood(c, 1.2, 0, kind === 'scout' ? tone([61, 84, 56], k) : tone(team, k * 1.05));
+  else sHelmet(c, 1.2, 0, 3.4, k);
+  c.restore();
 }
 
 // ---------- оборона 2.5D: процедурные спрайты, запекаются в offscreen-canvas при первом обращении ----------

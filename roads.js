@@ -1,4 +1,4 @@
-import { M } from './proportions.js?v=440';
+import { M } from './proportions.js?v=450';
 // Дороги между столицами. Правила:
 //  1. Столицы группируются по суше (flood-fill, ID материка). Дороги строятся ТОЛЬКО внутри одной группы:
 //     между островами и материками, разделёнными морем, дорог и мостов через пролив нет.
@@ -7,8 +7,8 @@ import { M } from './proportions.js?v=440';
 //     поэтому тракты сливаются в один мост), затем релаксация графа и сглаживание Чайкина.
 //  4. На каждом пересечении с рекой ровно один деревянный мост поперёк русла, с перилами.
 //  5. Рисование в два прохода (lineCap = 'round'): сначала обводка всех дорог, затем заливка и колея. Тёмных перемычек на перекрёстках нет.
-import { strokeLine, densify } from './water.js?v=440';
-import { ROAD_W, CASTLE_W, K3 } from './scale.js?v=440';
+import { strokeLine, densify } from './water.js?v=450';
+import { ROAD_W, CASTLE_W, K3 } from './scale.js?v=450';
 
 export { ROAD_W };
 const CELL = 8;

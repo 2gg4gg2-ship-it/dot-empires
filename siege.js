@@ -1,10 +1,10 @@
 // Осада столиц и городов: ворота и донжон, тревога, гарнизон, стрелы со стен, захват и судьба побеждённого королевства.
 // Восьмиугольник, ворота и донжон рисует capital-town.js (спрайт кэшируется по цвету и уровню). Здесь: прочность,
 // бой у ворот, переход земель и построек победителю, руины ворот, полоски HP и тревожное кольцо.
-import { TYPES, count, orderMove } from './world.js?v=440';
-import { GEOM } from './capital-town.js?v=440';
-import { maxHpOf, maxHpFor, BUILDINGS, TROOPS, canPay, pay } from './economy.js?v=440';
-import { techMod } from './tech.js?v=440';
+import { TYPES, count, orderMove } from './world.js?v=450';
+import { GEOM } from './capital-town.js?v=450';
+import { maxHpOf, maxHpFor, BUILDINGS, TROOPS, canPay, pay } from './economy.js?v=450';
+import { techMod } from './tech.js?v=450';
 
 const TAU = Math.PI * 2;
 export const GATE_BASE = 1500, GATE_STEP = 750;    // прочность ворот: 1500 на ур. 1, +750 за уровень (×2.5)
