@@ -332,8 +332,8 @@ export function paintWater(ctx, mctx, water, bank = []) {
   const fillLakes = col => { ctx.fillStyle = col; for (const l of water.lakes) { lakePath(ctx, l.pts); ctx.fill(); } };
   // 1. берег: мягкий переход травы во влажную землю
   // песочная кромка (пиксельная): внешняя полоса поверх травы, затем влажная земля и ил
-  fillRivers(7.5 * G, '#a8935c'); fillRivers(6.2 * G, '#c7b278');
-  strokeLakes(12 * G, '#a8935c'); strokeLakes(9.5 * G, '#c7b278');
+  fillRivers(7.5 * G, '#c9b377'); fillRivers(6.2 * G, '#a8935c');
+  strokeLakes(12 * G, '#c9b377'); strokeLakes(9.5 * G, '#a8935c');
   fillRivers(4.2 * G, 'rgba(92,80,52,0.22)'); fillRivers(2.8 * G, WET); fillRivers(1.6 * G, MUD);
   strokeLakes(9 * G, 'rgba(92,80,52,0.22)'); strokeLakes(6 * G, WET); strokeLakes(3.4 * G, MUD);
   // 2. тонкая пена, поверх неё отмель: от пены остаётся только кромка
@@ -369,7 +369,7 @@ export function paintWater(ctx, mctx, water, bank = []) {
     });
   });
   ctx.setLineDash([]); ctx.lineDashOffset = 0;
-  for (const b of bank) drawBankItem(ctx, b);
+  // береговые «бусы» (галька, камни, осока) не рисуем: берег — сплошная песочная полоса выше
   if (mctx) paintMask(mctx, water);
 }
 // грот у истока: два скальных уступа, арка над тёмным проёмом, из которого вытекает вода; пороги с пеной

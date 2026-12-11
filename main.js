@@ -27,8 +27,8 @@ const $ = id => document.getElementById(id);
 const canvas = $('game');
 const fx = $('fx');
 const fxc = fx.getContext('2d');
-const PIX = 1;                                                    // нативное разрешение: без дробного даунскейла, каждый пиксель резкий
-const dpr = Math.min(window.devicePixelRatio || 1, 2) / PIX;
+const PIXEL_SIZE = 3;                                                // один пиксель мира = 3×3 экранных px (настоящий pixel-art)
+const dpr = 1 / PIXEL_SIZE;                                        // канвасы мира хранятся в 1/3 разрешения, CSS растягивает их с pixelated
 const cam = createCamera(WORLD_W, WORLD_H);
 cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
 const sprites = makeSprites();
