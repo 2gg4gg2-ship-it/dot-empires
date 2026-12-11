@@ -1,5 +1,6 @@
 // Жёсткие коллизии стен, башен и построек (1 px = 1 м). Без импортов из игровой логики, чтобы не было циклов.
 import { M } from './proportions.js?v=440';
+import { SpatialGrid } from './spatial.js?v=440';
 
 export const CIVIL_R = 13;                 // радиус ферм, рынков, кузниц, лесопилок, казарм (сторона до 42 м)
 export const TOWER_R = 21;           // радиус башни (34 м)
@@ -78,4 +79,100 @@ export function onRoad(list, x, y, r, half) {
     }
   }
   return false;
+}
+
+
+// ---------- живая контактная физика бойцов ----------
+// Каждый боец — мягкое тело радиусом BODY_R. Сетка из spatial.js даёт соседей без перебора всех пар;
+// тела расталкивают друг друга скоростью (separationVx, separationVy), останавливаются на дистанции оружия,
+// поворачиваются лицом к противнику, делают выпад (lunge 1 -> 0 за LUNGE_T) и получают отбрасывание (knockbackVx, knockbackVy).
+export const BODY_R = 6.5;                       // радиус корпуса бойца, px
+export const LUNGE_T = 0.18;                     // затухание выпада, с
+export const HIT_FLASH = 0.12;                   // вспышка получения урона, с
+const SEP_SPEED = 70;                            // скорость расталкивания, px/с
+const OFF_MAX = 16;                              // насколько боец может уйти от своего места в строю
+const FOE_R = 40;                                // радиус поиска противника
+export const ATTACK_RANGE = { spearman: 17, pikeman: 17, cavalry: 15, shieldbearer: 10, infantry: 12, scout: 11 };
+export const attackRange = type => ATTACK_RANGE[type] || 12;
+const SHIELDED = new Set(['infantry', 'shieldbearer', 'spearman']);
+export const hasShield = type => SHIELDED.has(type);
+
+export function createBodyField(worldW, worldH) {
+  return { grid: new SpatialGrid(worldW, worldH, 32, 1024), buf: [], events: [] };
+}
+
+// запуск выпада: боец смотрит на цель и подаётся вперёд на 3.5–4.5 px
+export function triggerLunge(b, angle) {
+  b.lunge = 1; b.lungeLen = 3.5 + Math.random();
+  if (angle != null) b.face = angle;
+}
+
+// Шаг тел. Тело: { x, y (место в строю), ox, oy (смещение), owner, type, melee, engage, lunge, hitFlash, kx, ky, atkCd, pendLunge, ... }.
+// Возвращает массив событий ударов { type: 'hit' | 'block', x, y, ux, uy } (массив переиспользуется).
+export function stepBodies(field, bodies, dt) {
+  const grid = field.grid, buf = field.buf, ev = field.events;
+  ev.length = 0;
+  grid.clear();
+  for (const b of bodies) {
+    b.ox = b.ox || 0; b.oy = b.oy || 0; b.kx = b.kx || 0; b.ky = b.ky || 0; b.lunge = b.lunge || 0; b.hitFlash = b.hitFlash || 0; b.atkCd = b.atkCd || 0;
+    grid.insert(b, b.x + b.ox, b.y + b.oy);
+  }
+  const R2 = BODY_R * 2;
+  for (const b of bodies) {
+    b.ox = b.ox || 0; b.oy = b.oy || 0; b.kx = b.kx || 0; b.ky = b.ky || 0; b.lunge = b.lunge || 0; b.hitFlash = b.hitFlash || 0; b.atkCd = b.atkCd || 0;
+    const bx = b.x + b.ox, by = b.y + b.oy;
+    const n = grid.query(bx - FOE_R, by - FOE_R, bx + FOE_R, by + FOE_R, buf);
+    let sx = 0, sy = 0, foe = null, fd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const o = buf[i];
+      if (o === b) continue;
+      const dx = bx - (o.x + o.ox), dy = by - (o.y + o.oy), d = Math.hypot(dx, dy) || 0.001;
+      const enemy = o.owner !== b.owner;
+      if (d < R2) {                                                // мягкое выталкивание: чем глубже вошли, тем сильнее
+        const push = (R2 - d) / R2 * (enemy ? 1.4 : 1);
+        sx += dx / d * push; sy += dy / d * push;
+      }
+      if (enemy && d < fd) { fd = d; foe = o; }
+    }
+    b.separationVx = sx * SEP_SPEED; b.separationVy = sy * SEP_SPEED;
+    let vx = b.separationVx + b.kx, vy = b.separationVy + b.ky;
+    b.foe = b.engage ? foe : null;
+    if (b.foe && b.melee) {                                         // держим дистанцию оружия и смотрим на врага
+      const fx = b.foe.x + b.foe.ox - bx, fy = b.foe.y + b.foe.oy - by, ux = fx / fd, uy = fy / fd, rg = attackRange(b.type);
+      b.faceWant = Math.atan2(fy, fx);
+      if (fd > rg) { vx += ux * 34; vy += uy * 34; }                 // подойти на длину оружия
+      else if (fd < rg * 0.8) { vx -= ux * 34; vy -= uy * 34; }     // слишком близко: отступить
+      b.atkCd -= dt;
+      if (b.pendLunge > 0) { b.pendLunge -= dt; if (b.pendLunge <= 0) triggerLunge(b, b.faceWant); }
+      if (b.atkCd <= 0 && fd <= rg * 1.3) {
+        b.atkCd = 0.65 + Math.random() * 0.45;
+        triggerLunge(b, b.faceWant);
+        const blocked = hasShield(b.foe.type) && Math.random() < 0.35;     // щит: глухой отскок и искры
+        const kb = blocked ? 14 : 42;
+        b.foe.kx += ux * kb; b.foe.ky += uy * kb;
+        if (!blocked) b.foe.hitFlash = HIT_FLASH;
+        ev.push({ type: blocked ? 'block' : 'hit', x: b.foe.x + b.foe.ox - ux * 3, y: b.foe.y + b.foe.oy - uy * 3, ux, uy });
+      }
+    } else {
+      b.faceWant = null;
+      if (b.pendLunge > 0) { b.pendLunge -= dt; if (b.pendLunge <= 0) triggerLunge(b, b.swingAng); }   // штурм: выпад в сторону ворот
+      b.atkCd = Math.max(0, b.atkCd - dt);
+      const home = Math.min(1, dt * 1.6);                           // вне схватки возвращаемся на своё место в строю
+      b.ox -= b.ox * home; b.oy -= b.oy * home;
+    }
+    b.ox += vx * dt; b.oy += vy * dt;
+    const od = Math.hypot(b.ox, b.oy);
+    if (od > OFF_MAX) { b.ox *= OFF_MAX / od; b.oy *= OFF_MAX / od; }
+    const decay = Math.exp(-dt * 10);                              // отбрасывание быстро затухает
+    b.kx *= decay; b.ky *= decay;
+    b.lunge = Math.max(0, b.lunge - dt / LUNGE_T);
+    b.hitFlash = Math.max(0, b.hitFlash - dt);
+  }
+  return ev;
+}
+
+// смещение корпуса и оружия при выпаде вдоль взгляда
+export function lungeOffset(b) {
+  const L = (b.lunge || 0) * (b.lungeLen || 4);
+  return [Math.cos(b.face) * L, Math.sin(b.face) * L];
 }

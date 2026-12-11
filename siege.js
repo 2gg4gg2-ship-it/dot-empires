@@ -128,6 +128,18 @@ function captureHold(h, map, st, econs, W, dip, events) {
   st.version++;
 }
 
+// Размах осаждающих: раз в 0.55–0.85 с (таран реже) отряд бьёт по воротам, донжону или зданию.
+// units.js по счётчику swing запускает у каждого бойца поворот к цели, выпад и щепки/пыль.
+function swing(W, s, dt, x, y, kind) {
+  if (s.swingTick === W.siegeTick) return;                  // за шаг не больше одного размаха
+  s.swingTick = W.siegeTick;
+  s.swingT = (s.swingT == null ? Math.random() * 0.4 : s.swingT) - dt;
+  if (s.swingT > 0) return;
+  s.swingT = s.type === 'battering_ram' ? 1.1 : 0.55 + Math.random() * 0.3;
+  s.swing = (s.swing || 0) + 1;
+  s.swingAt = { x, y, kind };
+}
+
 // Разрушение построек: вражеские отряды рядом (при проходе или у цели) крушат здания; у HP <= 0 — руины.
 const BUILD_HIT_R = 34;                            // дистанция до здания, с которой отряд его бьёт
 const BUILD_MUL = { battering_ram: 5, cavalry: 1.2 };   // тараны и конница крушат сильнее пехоты (по умолчанию 0.6)
@@ -150,6 +162,7 @@ export function buildingRuins(econs, W, dt) {
         if (T) dmg += T.dps * count(s) * step * 0.5 * (BUILD_MUL[s.type] || 0.6);
       }
       if (dmg > 0) { b.hp -= dmg; b.hitT = 0.4; }
+      if (dmg > 0) for (const s of W.squads) if (s.hp > 0 && hostile(s.owner, e.id) && Math.hypot(s.x - b.x, s.y - b.y) <= BUILD_HIT_R) s.bldHit = { x: b.x, y: b.y, t: 0.7 };
       else b.hitT = Math.max(0, (b.hitT || 0) - step);
       if (b.hp <= 0) {
         b.hp = 0; b.ruined = true; b.hitT = 0;
@@ -166,6 +179,8 @@ export function stepSiege(map, st, econs, W, dt, dip) {
   const hostile = W.hostile || ((a, b) => a !== b);
   const sq = W.squads;
   if (!W.shots) W.shots = [];
+  W.siegeTick = (W.siegeTick || 0) + 1;
+  for (const s of sq) if (s.bldHit && (s.bldHit.t -= dt) > 0) swing(W, s, dt, s.bldHit.x, s.bldHit.y, 'building');   // здания: размах, пока идёт урон
   let redirects = 6;                                          // переназначений пути за шаг, чтобы не тормозить
   for (const h of holdsOf(econs, W)) {
     const obj = h.obj, owner = h.owner;
@@ -208,9 +223,9 @@ export function stepSiege(map, st, econs, W, dt, dip) {
       const atk = econs[s.owner];                              // «Осадные инженеры» и «Тяжёлые тараны» — у атакующего
       const dmg = T.dps * count(s) * dt * 0.5 * (s.type === 'battering_ram' ? RAM_SIEGE * techMod(atk, 'ram') : INFANTRY_SIEGE) * techMod(atk, 'siege');
       if (gateUp) {
-        if (Math.hypot(s.x - gx, s.y - gy) < GATE_HIT_R) { obj.gateHp -= dmg; hit = true; }
+        if (Math.hypot(s.x - gx, s.y - gy) < GATE_HIT_R) { obj.gateHp -= dmg; hit = true; swing(W, s, dt, gx, gy, 'gate'); }
       } else if (Math.hypot(s.x - h.x, s.y - h.y) < KEEP_HIT_R) {
-        obj.capHp -= dmg; obj.attacker = s.owner; hit = true;
+        obj.capHp -= dmg; obj.attacker = s.owner; hit = true; swing(W, s, dt, h.x, h.y, 'keep');
       }
     }
     obj.hitT = hit ? 0.35 : Math.max(0, (obj.hitT || 0) - dt);

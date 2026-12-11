@@ -3,6 +3,7 @@
 // Динамика поверх кэша: штандарт, пыль, дуги ударов, искры, летящие стрелы, павшие бойцы.
 import { COLORS } from './strategy.js?v=440';
 import { TYPES, count } from './world.js?v=440';
+import { createBodyField, stepBodies, triggerLunge, attackRange, hasShield } from './clash.js?v=440';
 
 const TAU = Math.PI * 2, INK = '#1a1817';
 const C = {
@@ -243,13 +244,19 @@ const rgbCss = (o, a = 1) => `rgba(${teamRgb(o).join(',')},${a})`;
 
 // ---------- динамика ----------
 const shots = [], corpses = [], lastShot = new Map(), prev = new Map(), drops = [], dust = [], impacts = [];
+const fxp = [], swingSeen = new Map(), swingTime = new Map(), bodyField = createBodyField(8192, 8192);   // частицы ударов, учёт размахов штурма, сетка тел
+let curT = 0;
 const figSt = new Map();                                                         // состояние каждого бойца: положение, угол, фаза шага
 let lastT = 0;
 // боец: фактическая скорость по пройденному пути; шаг и поворот следуют за ней, без таймера
 function figState(s, f, dt, byId) {
   const key = s.id + ':' + f.i;
   let st = figSt.get(key);
-  if (!st) { st = { x: f.x, y: f.y, face: s.face, phase: Math.random(), walk: 0, speed: 0 }; figSt.set(key, st); }
+  if (!st) { st = { x: f.x, y: f.y, face: s.face, phase: Math.random(), walk: 0, speed: 0, ox: 0, oy: 0, kx: 0, ky: 0, lunge: 0, lungeLen: 4, hitFlash: 0, atkCd: Math.random() * 0.6 }; figSt.set(key, st); }
+  if (st.frameT === curT) return st;                                             // за кадр состояние считается один раз
+  st.frameT = curT;
+  st.owner = s.owner; st.type = s.type; st.engage = !!s.fight; st.swingTtl = Math.max(0, (st.swingTtl || 0) - dt);
+  st.melee = !RANGED.has(SPRITE_KIND[s.type] || s.type) && f.kind !== 'standard_bearer' && f.kind !== 'ram' && f.kind !== 'crew';
   const dx = f.x - st.x, dy = f.y - st.y, sp = dt > 0 ? Math.hypot(dx, dy) / dt : 0;
   st.x = f.x; st.y = f.y; st.speed = sp;
   if (sp > 0.5) st.phase += sp * dt * 0.09;                                      // шаг привязан к пройденному пути
@@ -257,6 +264,8 @@ function figState(s, f, dt, byId) {
   let want = s.face;                                                             // в строю — по направлению отряда
   const tg = s.fight ? byId.get(s.fight) : null;
   if (sp > 2) want = Math.atan2(dy, dx);                                         // на ходу — по движению
+  else if (st.swingTtl > 0) want = st.swingAng;                                  // штурм: лицом к воротам или зданию
+  else if (st.foe && st.engage) want = Math.atan2(st.foe.y + st.foe.oy - (f.y + st.oy), st.foe.x + st.foe.ox - (f.x + st.ox));   // схватка: лицом к своему противнику
   else if (tg) want = Math.atan2(tg.y - f.y, tg.x - f.x);                        // в бою — на врага
   let da = want - st.face; da = Math.atan2(Math.sin(da), Math.cos(da));
   st.face += da * Math.min(1, dt * 7);                                           // инерционный поворот корпуса
@@ -332,6 +341,16 @@ const SPRITE_KIND = { sniper: 'archer', artillery: 'infantry', tank: 'infantry' 
 const dirOf = face => { const dx = Math.cos(face), dy = Math.sin(face); return { d: Math.round(Math.atan2(Math.abs(dx), dy) / (Math.PI / 4)), mirror: dx < -0.01 }; };
 const fract = v => v - Math.floor(v);
 
+// щепки, камень и пыль от удара по воротам, стене или зданию; летят от атакующего
+function spawnChips(at, ax, ay, t) {
+  const stone = at.kind === 'keep', base = Math.atan2(at.y - ay, at.x - ax);
+  for (let q = 0; q < 7 && fxp.length < 300; q++) {
+    const a = base + (Math.random() - 0.5) * 2.4, v = 30 + Math.random() * 55;
+    fxp.push({ x: at.x, y: at.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 25, g: 150, t0: t, life: 0.45 + Math.random() * 0.3, col: stone ? '142,140,134' : q % 2 ? '154,106,58' : '110,71,38', r: 1.3 + Math.random() * 0.9 });
+  }
+  for (let q = 0; q < 2 && fxp.length < 300; q++) fxp.push({ x: at.x + (Math.random() - 0.5) * 8, y: at.y + (Math.random() - 0.5) * 4, vx: (Math.random() - 0.5) * 14, vy: -12 - Math.random() * 10, g: 0, t0: t, life: 0.7, col: '185,178,162', r: 3, grow: 5 });
+}
+
 function spawnCorpses(s0, n, t) {
   for (let k = 0; k < n && corpses.length < 160; k++) {
     const a = Math.random() * TAU, r = Math.random() * radiusWorld(s0) * 0.7;
@@ -378,12 +397,34 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     const [bx, by] = S(d0.x, d0.y);
     ctx.fillStyle = `rgba(140,20,20,${0.85 * (1 - u)})`; ctx.beginPath(); ctx.ellipse(bx, by, 1.6 * k + 0.4, 1.1 * k + 0.3, 0, 0, TAU); ctx.fill();
   }
+  curT = t;
+  // подготовка бойцов: состояния, штурмовые размахи, физика тел (расталкивание, дистанция оружия, выпады, отбрасывание)
+  const prep = new Map(), bodies = [];
+  for (const s of W.squads) {
+    const sw = s.swing || 0, fresh = sw > 0 && swingSeen.get(s.id) !== sw;
+    if (fresh) { swingSeen.set(s.id, sw); swingTime.set(s.id, t); }
+    const [sx, sy] = S(s.x, s.y), R = squadRadiusPx(s, cam);
+    if (far || sx < -R - 60 || sy < -R - 80 || sx > cam.viewW + R + 60 || sy > cam.viewH + R + 60) continue;
+    const figs = figsOf(s);
+    prep.set(s.id, figs);
+    const at = s.swingAt;
+    if (fresh && at) spawnChips(at, s.x, s.y, t);
+    for (const f of figs) {
+      const st = figState(s, f, dtF, byId);
+      if (fresh && at && st.melee) { st.swingAng = Math.atan2(at.y - f.y, at.x - f.x); st.swingTtl = 0.8; st.pendLunge = (f.i % 5) * 0.06 + 0.001; }
+      bodies.push(st);
+    }
+  }
+  for (const e of stepBodies(bodyField, bodies, dtF)) {
+    if (e.type === 'block') for (let q = 0; q < 5 && fxp.length < 300; q++) { const a = Math.atan2(e.uy, e.ux) + Math.PI + (Math.random() - 0.5) * 2.2; fxp.push({ x: e.x, y: e.y, vx: Math.cos(a) * (40 + Math.random() * 40), vy: Math.sin(a) * (40 + Math.random() * 40), g: 0, t0: t, life: 0.25 + Math.random() * 0.15, col: '255,224,120', r: 1.2 }); }
+    else if (drops.length < 220) drops.push({ x: e.x + (Math.random() - 0.5) * 4, y: e.y + (Math.random() - 0.5) * 4, t0: t });
+  }
   const list = [...W.squads].sort((a, b) => a.y - b.y);
   for (const s of list) {
     const [sx, sy] = S(s.x, s.y), R = squadRadiusPx(s, cam);
     if (sx < -R - 60 || sy < -R - 80 || sx > cam.viewW + R + 60 || sy > cam.viewH + R + 60) continue;
     const mine = s.owner === 0, kindBase = SPRITE_KIND[s.type] || s.type, ranged = RANGED.has(s.type);
-    const moving = !!s.path && !s.fight, fighting = !!s.fight, isSel = sel.has(s.id);
+    const moving = !!s.path && !s.fight, fighting = !!s.fight || t - (swingTime.get(s.id) || -9) < 1.2, isSel = sel.has(s.id);
     if (isSel) {
       if (s.scattered && s.soldiers) {                                              // рассыпанный отряд: кольцо под каждым бойцом, без общего круга
         for (const i of (s.selSoldiers || [])) { const p = s.soldiers[i]; if (!p) continue; const [px, py] = S(p.x, p.y); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(px, py, 7 * k + 3, 0, TAU); ctx.stroke(); }
@@ -399,13 +440,13 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
         ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(dx, dy, 6, 0, TAU); ctx.stroke(); ctx.restore();
       }
     }
-    let figs = figsOf(s);
+    let figs = prep.get(s.id) || figsOf(s);
     if (far) figs = figs.slice(0, 3);
     const { d, mirror } = dirOf(s.face), cs = Math.cos(s.face), sn = Math.sin(s.face), spd = s.type === 'cavalry' ? 2.4 : 1.7;
     figs.sort((a, b) => a.y - b.y);
     for (const f of figs) {
-      const [px0, py0] = S(f.x, f.y);
       const fa = figState(s, f, dtF, byId);
+      const [px0, py0] = S(f.x + fa.ox, f.y + fa.oy);
       let pose = 0, fr = Math.floor(fract(t * 0.8 + f.i * 0.37) * 2), kind = f.kind === 'standard_bearer' ? 'standard_bearer' : (f.kind === 'crew' ? 'crew' : SPRITE_KIND[f.kind] || f.kind);
       if (f.kind === 'ram' || f.kind === 'crew') {
         if (fighting) { pose = f.kind === 'ram' ? 2 : 1; fr = Math.floor(fract(t * 1.1) * (pose === 2 ? 6 : 8)); }
@@ -415,7 +456,7 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
       const sk = f.kind === 'ram' ? 'ram' : kind, box = BOX[sk] || 40, variant = sk === 'cavalry' ? f.i % 3 : 0;
       const sp = sprite(sk, s.owner, sk === 'cavalry' || sk === 'ram' ? d : 0, pose, fr, tier, variant), size = box * k;
       const meleeFig = !far && fighting && !ranged && f.kind !== 'standard_bearer' && f.kind !== 'ram' && f.kind !== 'crew';
-      const lunge = meleeFig ? 3.5 * Math.pow(Math.max(0, Math.sin(Math.PI * fract(t * 1.3 + f.i * 0.21))), 3) : 0;   // выпад вперёд 0–3.5 px
+      const lunge = meleeFig ? fa.lunge * fa.lungeLen : 0;                                              // выпад вперёд 3.5–4.5 px, затухает за 0.18 с
       const px = px0 + Math.cos(fa.face) * lunge * k, py = py0 + Math.sin(fa.face) * lunge * k;
       if (!far && fa.speed > 22 && (sk === 'cavalry' || s.formation === 'wedge') && f.i % 2 === 0 && Math.random() < 0.35 && dust.length < 220) {
         dust.push({ x: f.x - Math.cos(fa.face) * 5 + (Math.random() - 0.5) * 3, y: f.y - Math.sin(fa.face) * 5 + (Math.random() - 0.5) * 3, t0: t });   // пыль из-под копыт и ног
@@ -426,19 +467,22 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
         ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.beginPath(); ctx.ellipse(px + 2.5 * k, py + 2.5 * k, 5.2 * k * SF, 3.2 * k * SF, 0, 0, TAU); ctx.fill();
         ctx.save(); ctx.translate(px, py); ctx.rotate(fa.face);
         ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
+        if (fa.hitFlash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, fa.hitFlash / 0.12) * 0.8; ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz); }
         ctx.restore();
       } else {
         ctx.save(); ctx.translate(px, py);
         if (mirror) ctx.scale(-1, 1);
         ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz);
+        if (fa.hitFlash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, fa.hitFlash / 0.12) * 0.8; ctx.drawImage(sp, -sz / 2, -sz * 0.74, sz, sz); }
         ctx.restore();
       }
       if (kind === 'standard_bearer') banner(ctx, px, py, k * SF * 1.15, s.owner, t, f.i);
-      if (fighting && !far && !ranged && f.i % 2 === 0) {                          // дуга удара и искры
-        const u = fract(t * 2 + f.i * 0.23);
-        if (u < 0.4) {
+      if (!far && !ranged && meleeFig && fa.lunge > 0.05) {                         // дуга удара и искры: только в момент выпада
+        const u = (1 - fa.lunge) * 0.4;
+        {
           ctx.strokeStyle = `rgba(255,255,255,${0.6 * (1 - u / 0.4)})`; ctx.lineWidth = Math.max(1, 1.4 * k); ctx.lineCap = 'round';
-          ctx.beginPath(); ctx.arc(px + cs * 7 * k, py - 9 * k + sn * 3 * k, 7 * k, s.face - 0.9, s.face + 0.9); ctx.stroke();
+          const fcs = Math.cos(fa.face), fsn = Math.sin(fa.face);
+          ctx.beginPath(); ctx.arc(px + fcs * 7 * k, py - 9 * k + fsn * 3 * k, 7 * k, fa.face - 0.9, fa.face + 0.9); ctx.stroke();
           ctx.fillStyle = `rgba(255,${236 + (f.i * 37) % 19},${150 + (f.i * 23) % 60},${0.95 - u})`;
           for (let q = 0; q < 3; q++) { ctx.beginPath(); ctx.arc(px + cs * (11 + q * 2) * k + (q - 1) * 2 * k, py - 8 * k + sn * 5 * k - q * 1.5 * k, Math.max(0.8, (1.1 - q * 0.2) * k), 0, TAU); ctx.fill(); }
         }
@@ -486,6 +530,13 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     if (u >= 1) { impacts.splice(i, 1); continue; }
     const [x, y] = S(im.x, im.y);
     ctx.strokeStyle = `rgba(255,246,200,${0.9 * (1 - u)})`; ctx.lineWidth = Math.max(1, 1.5 * k); ctx.beginPath(); ctx.arc(x, y, (3 + u * 6) * k, 0, TAU); ctx.stroke();
+  }
+  for (let i = fxp.length - 1; i >= 0; i--) {                                      // щепки, искры, пыль ударов
+    const q = fxp[i], a = t - q.t0, u = a / q.life;
+    if (u >= 1) { fxp.splice(i, 1); continue; }
+    const [qx, qy] = S(q.x + q.vx * a, q.y + q.vy * a + 0.5 * q.g * a * a);
+    ctx.fillStyle = `rgba(${q.col},${(q.grow ? 0.5 : 1) * (1 - u)})`;
+    ctx.beginPath(); ctx.arc(qx, qy, Math.max(0.7, (q.r + (q.grow || 0) * u) * k), 0, TAU); ctx.fill();
   }
   for (let i = dust.length - 1; i >= 0; i--) {                                    // пыль: растворяется за 0.5 с, пиксельными квадратами
     const d0 = dust[i], u = (t - d0.t0) / 0.5;
