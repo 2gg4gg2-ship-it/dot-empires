@@ -1,8 +1,8 @@
 // Дипломатия: отношения, статусы, казус белли, перемирия, альянсы, вассалы, передача земель. Без DOM.
 // Все таймеры идут в секундах реального времени, умноженных на скорость игры (tick(d, dt * speed)).
 // 1 игровой день = DAY_SEC секунд на скорости 1x (см. strategy.js).
-import { GRID } from './map.js?v=420';
-import { techAdd, techSet } from './tech.js?v=420';
+import { GRID } from './map.js?v=430';
+import { techAdd, techSet } from './tech.js?v=430';
 
 export const DAY_SEC = 3;
 export const CASUS_COST = 80;        // золота за обоснование войны

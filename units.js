@@ -1,8 +1,8 @@
 // Отряды на карте: детализированные бойцы вместо точек. Все фигуры рисуются процедурно один раз в кэш
 // (тип, цвет страны, 5 ракурсов + зеркало, кадр позы) и дальше только копируются на холст fx.
 // Динамика поверх кэша: штандарт, пыль, дуги ударов, искры, летящие стрелы, павшие бойцы.
-import { COLORS } from './strategy.js?v=420';
-import { TYPES, count } from './world.js?v=420';
+import { COLORS } from './strategy.js?v=430';
+import { TYPES, count } from './world.js?v=430';
 
 const TAU = Math.PI * 2, INK = '#1a1817';
 const C = {
@@ -13,7 +13,7 @@ const C = {
 const COATS = [['#6e4228', '#2d1a10'], ['#2a292b', '#121113'], ['#cfc9be', '#8d8679']];
 const BOX = { cavalry: 56, ram: 84 };                          // сторона кадра спрайта в единицах мира (по умолчанию 40)
 const RANGED = new Set(['archer', 'crossbowman', 'sniper']);
-import { M as PROP } from './proportions.js?v=420';
+import { M as PROP } from './proportions.js?v=430';
 const MAX_FIG = 10;
 const SF = PROP.SOLDIER / 16;                 // боец 7 м: прежний спрайт (≈16 м) уменьшен до соразмерного воротам 36 м и стене 18 м
 
@@ -359,7 +359,7 @@ export function drawSquads(ctx, cam, dpr, W, sel, sprites, t) {
     const moving = !!s.path && !s.fight, fighting = !!s.fight, isSel = sel.has(s.id);
     if (isSel) {
       if (s.scattered && s.soldiers) {                                              // рассыпанный отряд: кольцо под каждым бойцом, без общего круга
-        for (const p of s.soldiers) { const [px, py] = S(p.x, p.y); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(px, py, 7 * k + 3, 0, TAU); ctx.stroke(); }
+        for (const i of (s.selSoldiers || [])) { const p = s.soldiers[i]; if (!p) continue; const [px, py] = S(p.x, p.y); ctx.lineWidth = 2; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(px, py, 7 * k + 3, 0, TAU); ctx.stroke(); }
       } else {
         ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(30,20,0,.75)'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
         ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(sx, sy, R + 4, 0, TAU); ctx.stroke();
@@ -475,11 +475,22 @@ export function figureAt(W, cam, sx, sy, owner = 0) {
   let best = null, bd = 14;
   for (const s of W.squads) {
     if (s.owner !== owner) continue;
-    figsOf(s).forEach(f => {
+    figsOf(s).forEach((f, i) => {
       const px = (f.x - cam.x) * cam.scale + cam.viewW / 2, py = (f.y - cam.y) * cam.scale + cam.viewH / 2;
       const d = Math.hypot(px - sx, py - sy);
-      if (d < bd) { bd = d; best = { s, x: f.x, y: f.y }; }
+      if (d < bd) { bd = d; best = { s, x: f.x, y: f.y, i }; }
     });
   }
   return best;
+}
+// рассыпанный боец под точкой экрана (ближе 12 px): только у отрядов в режиме «По одному»
+export function soldierAt(W, cam, sx, sy, owner = 0) {
+  for (const s of W.squads) {
+    if (s.owner !== owner || !s.scattered || !s.soldiers) continue;
+    for (let i = 0; i < s.soldiers.length; i++) {
+      const p = s.soldiers[i], px = (p.x - cam.x) * cam.scale + cam.viewW / 2, py = (p.y - cam.y) * cam.scale + cam.viewH / 2;
+      if (Math.hypot(px - sx, py - sy) < 12) return { s, i };
+    }
+  }
+  return null;
 }

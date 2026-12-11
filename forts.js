@@ -1,16 +1,16 @@
 // Крепости (форты) и каменные стены между ними. Чистая логика, без DOM.
 // Форт — обычное здание страны (econ.buildings, kind 'fort'): HP, уровни, ремонт и снос работают как у остальных.
 // Стена — econ.walls[]: отрезок между двумя центрами (крепость/город), поделённый на сегменты по 30 px.
-import { WORLD_W, WORLD_H } from './map.js?v=420';
-import { MOUNT_H } from './mountains.js?v=420';
-import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js?v=420';
-import { drawBranch, TREE_GAP } from './roads.js?v=420';
-import { M } from './proportions.js?v=420';
-import { towerClash, wallBuildingClash, segDist } from './clash.js?v=420';
-import { ROAD_W } from './scale.js?v=420';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=420';
+import { WORLD_W, WORLD_H } from './map.js?v=430';
+import { MOUNT_H } from './mountains.js?v=430';
+import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js?v=430';
+import { drawBranch, TREE_GAP } from './roads.js?v=430';
+import { M } from './proportions.js?v=430';
+import { towerClash, wallBuildingClash, segDist } from './clash.js?v=430';
+import { ROAD_W } from './scale.js?v=430';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=430';
 const GATE_CLEAR = 62;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
-import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js?v=420';
+import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js?v=430';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 85, clear: 36, water: 38, hp: 1200, armor: 25 };
 export const WALL = { seg: 44, hp: 4500, armor: 20, gateHp: 6000, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 180, per: 10, rate: { wood: 1.7, iron: 1.1, gold: 0.7 } };   // +40% к прежней цене

@@ -1,6 +1,6 @@
 // Отрисовка боя и ТД: отряды точками из спрайтов, башни, база, полоски здоровья и морали.
-import { TYPES, TOWERS, count, foot, BASE_R } from './sim.js?v=420';
-import { SPRITE_SPAN } from './sprites.js?v=420';
+import { TYPES, TOWERS, count, foot, BASE_R } from './sim.js?v=430';
+import { SPRITE_SPAN } from './sprites.js?v=430';
 
 // радиус монеты в мире по роду войск: диаметр не меньше 30, то есть 18 px при масштабе 0.6
 export const COIN_R = { infantry: 15, sniper: 15, cavalry: 16, artillery: 18, tank: 20 };

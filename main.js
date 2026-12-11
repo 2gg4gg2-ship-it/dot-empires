@@ -1,36 +1,36 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=420';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=420';
-import { TECHS, BRANCHES, startResearch, techState, botResearch, tierRows, reqOf, affordable } from './tech.js?v=420';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=430';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=430';
+import { TECHS, BRANCHES, startResearch, techState, botResearch, tierRows, reqOf, affordable } from './tech.js?v=430';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
-} from './economy.js?v=420';
-import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=420';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherSquad, formGroup, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=420';
-import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=420';
-import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=420';
-import { calendarLabel, seasonOf } from './calendar.js?v=420';
-import { drawBuildings, buildingAtScreen } from './worldview.js?v=420';
-import { drawSquads, squadAtScreen, figurePositions, slotPositions, figureAt } from './units.js?v=420';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=420';
-import { stepSiege, drawHolds } from './siege.js?v=420';
-import { scrollNote } from './ui.js?v=420';
-import { drawBuildingState } from './buildings.js?v=420';
-import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=420';
-import { drawLabels } from './labels.js?v=420';
-import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=420';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=420';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=420';
-import { createCamera } from './camera.js?v=420';
-import { makeSprites } from './sprites.js?v=420';
-import { createWaterFx } from './waterfx.js?v=420';
-import { createFpsMeter } from './fps.js?v=420';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=420';
-import { createDipView } from './dipview.js?v=420';
+} from './economy.js?v=430';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=430';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherSquad, formGroup, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=430';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=430';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=430';
+import { calendarLabel, seasonOf } from './calendar.js?v=430';
+import { drawBuildings, buildingAtScreen } from './worldview.js?v=430';
+import { drawSquads, squadAtScreen, figurePositions, slotPositions, figureAt, soldierAt } from './units.js?v=430';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=430';
+import { stepSiege, drawHolds } from './siege.js?v=430';
+import { scrollNote } from './ui.js?v=430';
+import { drawBuildingState } from './buildings.js?v=430';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=430';
+import { drawLabels } from './labels.js?v=430';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=430';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=430';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=430';
+import { createCamera } from './camera.js?v=430';
+import { makeSprites } from './sprites.js?v=430';
+import { createWaterFx } from './waterfx.js?v=430';
+import { createFpsMeter } from './fps.js?v=430';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=430';
+import { createDipView } from './dipview.js?v=430';
 
 const $ = id => document.getElementById(id);
 { const s3 = document.createElement('style'); s3.textContent = `
@@ -86,10 +86,11 @@ const $ = id => document.getElementById(id);
 `; document.head.appendChild(s3); }
 // двойной тап по бойцу: выделить только его (отдельный отряд из одного бойца)
 let lastTapAt = null;
-function soloTap(sx, sy) {
+function soloTap(sx, sy) {                                                      // двойной тап: отряд переходит в режим «По одному»
   const f = figureAt(W, cam, sx, sy, 0);
   if (!f || f.s.type === 'battering_ram') return false;
   if (!f.s.scattered) { const k = scatterSquad(W, f.s, slotPositions(f.s)); if (k) toast(`${TYPES[f.s.type].name}: отряд рассыпан`); }
+  f.s.selSoldiers = [f.s.soldiers ? Math.min(f.i, f.s.soldiers.length - 1) : 0];
   sel = new Set([f.s.id]); selB = null; renderCard(); renderTools();
   return true;
 }
@@ -858,10 +859,14 @@ fx.addEventListener('pointerup', e => {
   pointers.delete(e.pointerId);
   if (box && single && tap && tap.moved) {
     const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1), y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
-    sel = new Set(W.squads.filter(s => s.owner === 0 && figurePositions(s).some(p => {
-      const px = (p.x - cam.x) * cam.scale + cam.viewW / 2, py = (p.y - cam.y) * cam.scale + cam.viewH / 2;
-      return px >= x0 && px <= x1 && py >= y0 && py <= y1;
-    })).map(s => s.id));
+    const picked = [];                                                           // рамка проверяет каждого бойца
+    for (const s of W.squads) {
+      if (s.owner !== 0) continue;
+      const inside = [];
+      figurePositions(s).forEach((p, i) => { const px = (p.x - cam.x) * cam.scale + cam.viewW / 2, py = (p.y - cam.y) * cam.scale + cam.viewH / 2; if (px >= x0 && px <= x1 && py >= y0 && py <= y1) inside.push(i); });
+      if (inside.length) { picked.push(s.id); if (s.scattered) s.selSoldiers = inside; }
+    }
+    sel = new Set(picked);
     toast(sel.size ? `Выбрано отрядов: ${sel.size}` : 'В рамке нет ваших отрядов');
     boxMode = false; renderTools();
   } else if (single && tap && !tap.moved && performance.now() - tap.t < 400) onTap(e.clientX, e.clientY);
@@ -897,6 +902,8 @@ function onTap(sx, sy) {
     saveGame();
     return;
   }
+  const sh = soldierAt(W, cam, sx, sy, 0);                                       // рассыпанный боец: выбрать его (приказы — только ему)
+  if (sh) { sh.s.selSoldiers = [sh.i]; sel = new Set([sh.s.id]); selB = null; renderCard(); if (tab === 'army') renderTools(); return; }
   const mineSq = squadAtScreen(W, cam, sx, sy, 0);
   if (mineSq) { sel = sel.has(mineSq.id) && sel.size === 1 ? new Set() : new Set([mineSq.id]); selB = null; renderCard(); if (tab === 'army') renderTools(); return; }
   const foe = squadAtScreen(W, cam, sx, sy);

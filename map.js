@@ -1,9 +1,9 @@
-import { makeTerrain, LV } from './terrain.js?v=420';
-import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js?v=420';
-import { buildMountains, drawMountains, drawScree, drawRock, MOUNT_H } from './mountains.js?v=420';
-import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js?v=420';
-import { CASTLE_WATER } from './scale.js?v=420';
-import { installDecorAtlas } from './spriteatlas.js?v=420';
+import { makeTerrain, LV } from './terrain.js?v=430';
+import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js?v=430';
+import { buildMountains, drawMountains, drawScree, drawRock, MOUNT_H } from './mountains.js?v=430';
+import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js?v=430';
+import { CASTLE_WATER } from './scale.js?v=430';
+import { installDecorAtlas } from './spriteatlas.js?v=430';
 // Мир 8192x8192. Данные (высоты, биомы, деревья) лёгкие и считаются по seed; картинка рисуется лениво:
 // мир режется на плитки CHUNK_SPAN x CHUNK_SPAN (16x16 = 256), каждая плитка рисуется на временном холсте
 // 1024x1024 только когда попала в камеру, запекается видеокартой и холст сразу освобождается (см. render.js, main.js).

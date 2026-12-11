@@ -1,20 +1,20 @@
 // Мир на общей карте: здания в любой точке своих земель, отряды точек, поиск пути по суше и дорогам,
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
-import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=420';
-import { claimAround } from './strategy.js?v=420';
-import { MOUNT_H } from './mountains.js?v=420';
-import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=420';
-import { planSpurs } from './spur.js?v=420';
-import { CITY_RATIO } from './proportions.js?v=420';
-import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=420';
-import { dropBank } from './water.js?v=420';
-import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=420';
-import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=420';
-import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=420';
+import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=430';
+import { claimAround } from './strategy.js?v=430';
+import { MOUNT_H } from './mountains.js?v=430';
+import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=430';
+import { planSpurs } from './spur.js?v=430';
+import { CITY_RATIO } from './proportions.js?v=430';
+import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=430';
+import { dropBank } from './water.js?v=430';
+import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=430';
+import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=430';
+import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=430';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY, troopLock, supplied,
-} from './economy.js?v=420';
+} from './economy.js?v=430';
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
@@ -257,7 +257,13 @@ export function orderMove(map, W, squads, x, y) {
   squads.forEach((s, i) => {
     const ring = i ? 10 * Math.sqrt(i) : 0, a = i * 2.4;
     const tx = x + Math.cos(a) * ring, ty = y + Math.sin(a) * ring;
-    if (s.soldiers) { moveGroup(s, tx, ty); ok++; return; }                           // бойцы отряда идут со сдвигом от центра
+    if (s.scattered && s.soldiers) {                                              // рассыпан: приказ получает только выбранный боец
+      const idx = s.selSoldiers && s.selSoldiers.length ? s.selSoldiers : [0];
+      idx.forEach((i, j) => { const p = s.soldiers[i]; if (p) p.soloTarget = { x: tx + (j - (idx.length - 1) / 2) * 9, y: ty }; });
+      ok++; return;
+    }
+    if (s.groupAnchor) { s.groupAnchor.x = x; s.groupAnchor.y = y; ok++; return; }  // общая формация: сдвигается якорь, строй сохраняется
+    if (s.soldiers) { moveGroup(s, tx, ty); ok++; return; }
     const p = findPath(map.nav, s.x, s.y, tx, ty);
     if (p) { s.path = p; s.pi = 0; s.dest = { x: p[p.length - 1][0], y: p[p.length - 1][1] }; ok++; }
   });
@@ -512,34 +518,49 @@ function moveGroup(s, x, y) {
 // шаг бойцов: каждый идёт к своей цели; формация держит центр по среднему положению
 function stepSoldiers(s, dt) {
   const sp = TYPES[s.type].speed * SPEED_K * dt;
-  for (const p of s.soldiers) {
-    const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
-    if (d > 0.3) { const st = Math.min(d, sp); p.x += dx / d * st; p.y += dy / d * st; }
+  const A = s.groupAnchor;
+  if (A && s.useGroupFormation) {                                                // общая формация: каждый держит место относительно якоря
+    const c = Math.cos(A.angle), sn = Math.sin(A.angle);
+    for (const p of s.soldiers) if (p.groupOffset) { const lx = p.groupOffset.lx, ly = p.groupOffset.ly; p.tx = A.x + lx * c - ly * sn; p.ty = A.y + lx * sn + ly * c; }
+  }
+  if (s.soldierMode === 'scatter') {                                             // рассыпан: двигается только боец со своим приказом
+    for (const p of s.soldiers) {
+      if (!p.soloTarget) continue;
+      const dx = p.soloTarget.x - p.x, dy = p.soloTarget.y - p.y, d = Math.hypot(dx, dy);
+      if (d > 0.3) { const st = Math.min(d, sp); p.x += dx / d * st; p.y += dy / d * st; } else p.soloTarget = null;
+    }
+  } else {
+    for (const p of s.soldiers) {
+      const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+      if (d > 0.3) { const st = Math.min(d, sp); p.x += dx / d * st; p.y += dy / d * st; }
+    }
   }
   const want = Math.max(1, Math.ceil(count(s) / 2));
-  if (s.soldiers.length > want) s.soldiers.length = want;                          // погибшие бойцы уходят из строя
+  if (s.soldiers.length > want) s.soldiers.length = want;                        // погибшие бойцы уходят из строя
+  if (s.selSoldiers) s.selSoldiers = s.selSoldiers.filter(i => i < s.soldiers.length);
   if (s.soldierMode === 'formation') {
     let sx = 0, sy = 0;
     for (const p of s.soldiers) { sx += p.x; sy += p.y; }
     s.x = sx / s.soldiers.length; s.y = sy / s.soldiers.length;
   }
   if (s.soldierMode === 'gather' && s.soldiers.every(p => Math.hypot(p.tx - p.x, p.ty - p.y) < 0.6)) {
-    s.soldiers = null; s.soldierMode = null;                                       // строй собран: снова обычный отряд
+    s.soldiers = null; s.soldierMode = null; s.selSoldiers = null; s.groupAnchor = null; s.useGroupFormation = false;
   }
 }
 // Роспуск «По одному»: бойцы остаются в отряде на своих местах, сам отряд не пересоздаётся
 export function scatterSquad(W, s, slots) {
   if (s.type === 'battering_ram' || s.soldiers || !slots.length) return 0;
-  s.soldiers = slots.map(p => ({ x: p.x, y: p.y, tx: p.x, ty: p.y }));
+  s.soldiers = slots.map(p => ({ x: p.x, y: p.y, tx: p.x, ty: p.y, soloTarget: null }));
   s.scattered = true; s.soldierMode = 'scatter'; s.path = null; s.dest = null;
+  s.selSoldiers = [0]; s.groupAnchor = null; s.useGroupFormation = false;
   return s.soldiers.length;
 }
 // Собрать в строй: бойцы бегут на строевые места вокруг командира и возвращаются в общий строй
 export function gatherSquad(map, W, s, slots) {
-  s.scattered = false;
+  s.scattered = false; s.groupAnchor = null; s.useGroupFormation = false; s.selSoldiers = null;
   if (!s.soldiers) return 0;
   s.soldierMode = 'gather';
-  s.soldiers.forEach((p, i) => { const q = slots[i] || slots[slots.length - 1] || p; p.tx = q.x; p.ty = q.y; });
+  s.soldiers.forEach((p, i) => { p.soloTarget = null; p.groupOffset = null; const q = slots[i] || slots[slots.length - 1] || p; p.tx = q.x; p.ty = q.y; });
   return s.soldiers.length;
 }
 // слоты общей формации для группы из N бойцов (локальные координаты: lx вперёд, ly поперёк)
@@ -568,16 +589,23 @@ export function formGroup(W, squads, kind, posOf) {
   const cx = all.reduce((a, b) => a + b.x, 0) / all.length, cy = all.reduce((a, b) => a + b.y, 0) / all.length;
   let fx = 0, fy = 0;
   for (const s of live) { fx += Math.cos(s.face); fy += Math.sin(s.face); }
-  const face = Math.atan2(fy, fx), cs = Math.cos(face), sn = Math.sin(face), gap = 15;
-  const slots = formSlots(kind, all.length, gap).map(([lx, ly]) => ({ lx, ly, x: cx + lx * cs - ly * sn, y: cy + lx * sn + ly * cs }));
+  const angle = Math.atan2(fy, fx), cs = Math.cos(angle), sn = Math.sin(angle), gap = 15;
+  const anchor = { x: cx, y: cy, angle };                                        // один якорь на всю группу
+  const slots = formSlots(kind, all.length, gap);                                // [lx вперёд, ly поперёк]
   const mine = all.map(a => { const dx = a.x - cx, dy = a.y - cy; return { a, lx: dx * cs + dy * sn, ly: -dx * sn + dy * cs }; });
   mine.sort((p, q) => (p.lx - q.lx) || (p.ly - q.ly));
-  slots.sort((p, q) => (p.lx - q.lx) || (p.ly - q.ly));
+  const order = slots.map(([lx, ly]) => ({ lx, ly })).sort((p, q) => (p.lx - q.lx) || (p.ly - q.ly));
   for (const s of live) s.soldiers = [];
-  mine.forEach((pm, i) => { const sl = slots[i] || slots[slots.length - 1], s = pm.a.s; s.soldiers.push({ x: pm.a.x, y: pm.a.y, tx: sl.x, ty: sl.y }); });
+  mine.forEach((pm, i) => {
+    const sl = order[i] || order[order.length - 1], s = pm.a.s;
+    const tx = anchor.x + sl.lx * cs - sl.ly * sn, ty = anchor.y + sl.lx * sn + sl.ly * cs;
+    s.soldiers.push({ x: pm.a.x, y: pm.a.y, tx, ty, groupOffset: { lx: sl.lx, ly: sl.ly }, soloTarget: null });
+  });
   for (const s of live) {
     if (!s.soldiers.length) { s.soldiers = null; continue; }
-    s.scattered = false; s.soldierMode = 'formation'; s.formation = kind; s.formChange = 2; s.path = null; s.dest = null;
+    s.scattered = false; s.soldierMode = 'formation'; s.formation = kind; s.formChange = 2;
+    s.path = null; s.dest = null; s.selSoldiers = null;
+    s.useGroupFormation = true; s.groupAnchor = anchor;
   }
   return all.length;
 }
