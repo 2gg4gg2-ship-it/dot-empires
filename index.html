@@ -114,6 +114,10 @@
   #stats th { text-align:left; color:var(--muted); font-weight:600; padding:4px 6px; }
   #stats td { padding:6px; border-top:1px solid var(--line); } #stats td:not(:first-child), #stats th:not(:first-child) { text-align:right; }
   #stats td i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:7px; vertical-align:-1px; }
+  #banner { position:fixed; left:50%; top:118px; transform:translateX(-50%); z-index:4; max-width:92vw; padding:10px 16px; border-radius:12px; background:rgba(20,26,20,.94); border:2px solid #c9a34a; color:#fff3c4; font-weight:700; font-size:14px; text-align:center; opacity:0; transition:opacity .25s; pointer-events:none; }
+  #banner.show { opacity:1; } #banner.warn { border-color:#e5484d; color:#ffd6d6; }
+  #victory { z-index:7; position:fixed; inset:0; align-items:center; justify-content:center; background:rgba(5,10,16,.7); }
+  #victory .card { width:min(400px,92vw); }
   #toast { position:fixed; left:50%; top:calc(var(--top) + 60px); transform:translateX(-50%); z-index:4; padding:8px 14px; border-radius:12px; background:rgba(0,0,0,.75); font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; }
   #toast.show { opacity:1; }
 
@@ -238,8 +242,17 @@
 
 <div id="cbs"></div>
 <section id="dip" class="ui"></section>
+<section id="victory" class="ui">
+  <div class="card">
+    <div class="logo" id="endTitle" style="font-size:22px">Победа!</div>
+    <div id="endBody"></div>
+    <button id="btnEndGo" class="primary">Продолжить игру</button>
+    <button id="btnEndNew" class="ghost">Новая карта</button>
+  </div>
+</section>
+<div id="banner"></div>
 <div id="toast"></div>
 <link rel="modulepreload" href="forts.js?v=250">
-<script type="module" src="main.js?v=250"></script>
+<script type="module" src="main.js?v=260"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@ export function layoutLabels(cam, st, measure, levels = null) {
   const size = labelSize(cam.scale), compact = cam.scale < 0.6;
   const lands = new Array(st.countries.length).fill(0);
   for (const o of st.owner) if (o >= 0) lands[o]++;
-  const order = [...st.countries].sort((a, b) => b.player - a.player || lands[b.id] - lands[a.id]);
+  const order = [...st.countries].filter(c => !c.out).sort((a, b) => b.player - a.player || lands[b.id] - lands[a.id]);
   const boxes = [];
   const hit = b => boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
   const out = [];

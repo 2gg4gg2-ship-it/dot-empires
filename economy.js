@@ -52,7 +52,7 @@ export const TROOPS = {
   crossbowman:   { name: 'Арбалетчики',  need: 1, cost: { food: 30, gold: 20 } },
   spearman:      { name: 'Копейщики',    need: 1, cost: { food: 30, gold: 20 } },
   scout:         { name: 'Разведчики',   need: 1, cost: { food: 30, gold: 20 } },
-  battering_ram: { name: 'Осадный таран', need: 1, cost: { food: 30, gold: 20 } },
+  battering_ram: { name: 'Осадный таран', need: 3, cost: { wood: 120, gold: 80, iron: 60 } },
 };
 export const TROOP_ORDER = ['infantry', 'shieldbearer', 'archer', 'crossbowman', 'spearman', 'cavalry', 'scout', 'battering_ram'];
 
@@ -160,7 +160,7 @@ export function demolish(econ, b) {
 }
 
 // ---------- доходы ----------
-export const maxManpower = econ => MANPOWER_BASE + MANPOWER_PER_BARRACKS * countKind(econ, 'barracks') + MANPOWER_PER_CITY * econ.cities.length;
+export const maxManpower = econ => MANPOWER_BASE + MANPOWER_PER_BARRACKS * countKind(econ, 'barracks') + MANPOWER_PER_CITY * econ.cities.length + CAPTURED_POP * econ.cities.filter(c => c.captured).length;
 
 // Чистый доход страны за день: столица + города + здания − расходы
 export function dailyIncome(econ) {
@@ -172,6 +172,7 @@ export function dailyIncome(econ) {
   add('castle', econ.castle);
   for (const c of econ.cities) add('city', c.lv);
   for (const b of econ.buildings) add(b.kind, b.lv);
+  for (const c of econ.cities) if (c.captured) { inc.gold += CAPTURED_GOLD; inc.food += CAPTURED_FOOD; }   // бывшая столица победителя
   inc.gold += econ.tribute || 0;           // дань вассала (−) или сюзерену (+), см. diplomacy.js
   return inc;
 }
@@ -200,3 +201,6 @@ export function baseIncome(econ) {
   for (const c of econ.cities) for (const [r, v] of Object.entries(zoneOutput('city', c.lv))) inc[r] += v;
   return inc;
 }
+
+// бонусы бывшей столицы у победителя (захваченный город с сохранённым восьмиугольником)
+export const CAPTURED_GOLD = 15, CAPTURED_FOOD = 10, CAPTURED_POP = 80;

@@ -12,6 +12,8 @@ import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, sq
 import { drawBuildings, buildingAtScreen } from './worldview.js';
 import { drawSquads, squadAtScreen } from './units.js';
 import { drawCastles, drawCities, castleSizePx } from './city.js?v=150';
+import { stepSiege, drawHolds } from './siege.js';
+import { botCampaign } from './ai.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=150';
@@ -238,7 +240,7 @@ document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => setS
 // доход идёт непрерывно в кадре (stepEconomy); раз в день только решения ботов
 function onNewDay(day) {
   if (!econs.length) return;
-  for (let i = 1; i < econs.length; i++) botDay(map, st, econs, W, i, botRand, day);
+  for (let i = 1; i < econs.length; i++) { botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day); }
   if (st.dip) dipDay(st.dip, dctx(), day);
 }
 const dctx = () => ({ st, econs, W, map });
@@ -846,6 +848,40 @@ function postFx(c, w, h) {
   c.fillStyle = g; c.fillRect(0, 0, w, h);
   c.restore();
 }
+// ---------- осада: баннеры, победа и поражение ----------
+let captures = 0, bannerT = 0;
+function banner(text, warn) {
+  const el = $('banner');
+  el.textContent = text;
+  el.classList.toggle('warn', !!warn);
+  el.classList.add('show');
+  clearTimeout(bannerT);
+  bannerT = setTimeout(() => el.classList.remove('show'), 4800);
+}
+function showEnd(won) {
+  setSpeed(st, 0);
+  $('endTitle').textContent = won ? 'Победа!' : 'Поражение';
+  $('endBody').innerHTML = `<p class="sub">Дней прошло: ${st.day}</p><p class="sub">Захвачено столиц и городов: ${captures}</p><p class="sub">Армия: ${squadCount(W, 0)} отрядов</p>`;
+  $('victory').classList.add('show');
+}
+function onSiege(ev) {
+  const nm = id => st.countries[id].name;
+  if (ev.type === 'gate') {
+    if (ev.owner === 0) banner('Ворота вашей столицы пали! Враг у донжона', true);
+    else toast(`Ворота страны ${nm(ev.owner)} пали`);
+  } else if (ev.type === 'city') {
+    if (ev.winner === 0) captures++;
+    banner(`${nm(ev.winner)} захватил город королевства ${nm(ev.loser)}`, ev.loser === 0);
+  } else if (ev.type === 'capital') {
+    if (ev.winner === 0) captures++;
+    if (ev.out) banner(`Королевство ${nm(ev.loser)} пало! Столица захвачена, трофеи +${ev.trophy} золота`, ev.loser === 0);
+    else banner(`Столица ${nm(ev.loser)} захвачена! Двор переехал в другой город`, ev.loser === 0);
+  } else if (ev.type === 'victory') showEnd(true);
+  else if (ev.type === 'defeat') showEnd(false);
+}
+$('btnEndGo').onclick = () => { $('victory').classList.remove('show'); setSpeed(st, 1); };
+$('btnEndNew').onclick = () => { $('victory').classList.remove('show'); $('seed').value = randomSeed(); showScreen('newgame'); };
+
 function frame(now) {
   fpsMeter.begin(now);
   try { frameBody(now); } catch (err) { reportErr(err); }
@@ -867,13 +903,16 @@ function frameBody(now) {
   }
   if (W && screen === 'play' && st.speed > 0) {
     const secs = real * st.speed, days = secs / DAY_LENGTH;      // непрерывно: ratePerDay / 5.0 * dt * gameSpeed
-    for (const e of econs) stepEconomy(e, days, secs);
+    for (const e of econs) if (!e.out) stepEconomy(e, days, secs);
     W.morale = econs.map(e => e.morale / 100);
     acc += real * st.speed;
     let guard = 40;
     while (acc >= STEP && guard--) {
       const dead = stepWorld(map, W, STEP);
       if (dead.length) for (const id of dead) sel.delete(id);
+      const sg = stepSiege(map, st, econs, W, STEP, st.dip);
+      for (const id of sg.dead) sel.delete(id);
+      for (const ev of sg.events) onSiege(ev);
       acc -= STEP;
     }
     if (guard <= 0) acc = 0;
@@ -892,6 +931,7 @@ function frameBody(now) {
     drawWalls(fxc, cam, dpr, econs, t, W);
     drawCastles(fxc, cam, dpr, st, econs.map(e => e.castle), t);
     drawCities(fxc, cam, dpr, st, econs, t);
+    drawHolds(fxc, cam, dpr, econs, W, t);
     if (foundMode) drawFoundZone();
     // форты рисует render.js (drawWalls) сам; здесь их тень легла бы поверх корпуса башни, поэтому отдаём без фортов
     drawBuildings(fxc, cam, dpr, econs.map(e => ({ ...e, buildings: e.buildings.filter(b => b.kind !== 'fort') })), selB && selB.kind !== 'castle' && selB.kind !== 'fort' ? selB : null, t, flash);

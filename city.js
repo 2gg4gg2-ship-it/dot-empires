@@ -395,7 +395,7 @@ export function castleSprite(color, px = 512) {
 export function drawCastles(ctx, cam, dpr, st, levels, t) {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (const c of st.countries) drawOne(ctx, cam, dpr, c, (levels && levels[c.id]) || 1, t, 1);
+  for (const c of st.countries) if (!c.out) drawOne(ctx, cam, dpr, c, (levels && levels[c.id]) || 1, t, 1);
   ctx.restore();
 }
 
@@ -404,14 +404,15 @@ export function drawCities(ctx, cam, dpr, st, econs, t, kk = 0.75) {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   for (const e of econs) {
+    if (e.out) continue;
     const col = st.countries[e.id].color;
     e.cities.forEach((city, i) => {
-      drawOne(ctx, cam, dpr, { x: city.x, y: city.y, color: col, id: e.id + i + 1 }, city.lv, t, kk);
+      drawOne(ctx, cam, dpr, { x: city.x, y: city.y, color: col, id: e.id + i + 1 }, city.lv, t, city.captured ? 1 : kk);
       const S = 120 * cam.scale, sx = (city.x - cam.x) * cam.scale + cam.viewW / 2, sy = (city.y - cam.y) * cam.scale + cam.viewH / 2;
       if (S < 20 || sx < -S || sy < -S || sx > cam.viewW + S || sy > cam.viewH + S) return;
       const f = Math.max(9, Math.min(13, S / 8)), top = sy - S * CASTLE_TOP - Math.max(3, S * 0.03);
       ctx.font = `700 ${f}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const name = `Город ${i + 1}`, tw = ctx.measureText(name).width;
+      const name = city.captured ? 'Бывшая столица' : `Город ${i + 1}`, tw = ctx.measureText(name).width;
       ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = '#0a0c12'; ctx.strokeText(name, sx, top - f * 1.6);
       ctx.fillStyle = '#fff'; ctx.fillText(name, sx, top - f * 1.6);
       const ph = f + 3, pw = ctx.measureText('Ур. ' + city.lv).width + 10, py = top - f * 0.4;

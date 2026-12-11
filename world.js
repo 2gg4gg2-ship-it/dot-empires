@@ -44,7 +44,7 @@ export const TYPES = {
   crossbowman:   { name: 'Арбалетчики',   n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
   spearman:      { name: 'Копейщики',     n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
   scout:         { name: 'Разведчики',    n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
-  battering_ram: { name: 'Осадный таран', n: 20, hp: 10, dps: 2.2, range: 70, speed: 45, armor: 0, dot: 7 },
+  battering_ram: { name: 'Осадный таран', n: 2, hp: 60, dps: 2.5, range: 30, speed: 30, armor: 0.2, dot: 12 },
 };
 export const count = s => (s.hp > 0 ? Math.max(1, Math.ceil(s.hp / TYPES[s.type].hp)) : 0);
 const SPEED_K = 1.5;   // карта большая: отряды идут быстрее, чем в тестовом бою
@@ -325,6 +325,7 @@ export function botBuildSpot(map, st, econs, W, owner, rand) {
 
 // Один день бота: доход, строительство (редко и с лимитом) или улучшение, найм, изредка поход на соседа
 export function botDay(map, st, econs, W, owner, rand, day) {
+  if (econs[owner].out) return;
   const econ = econs[owner];             // доход идёт непрерывно (stepEconomy в кадре), здесь только решения
   if (rand() < 0.4) return;
   const plan = BOT_PLANS[owner % BOT_PLANS.length];
@@ -349,13 +350,6 @@ export function botDay(map, st, econs, W, owner, rand, day) {
   if (barracksLevel(econ) >= 1 && rand() < 0.7) {
     const opts = TROOP_ORDER.filter(t => hireCheck(map, econs, W, owner, t).ok);
     if (opts.length) hireSquad(map, econs, W, owner, rand() < 0.55 ? opts[0] : opts[Math.floor(rand() * opts.length)]);
-  }
-  const idle = W.squads.filter(s => s.owner === owner && !s.path && !s.fight);
-  if (day >= 14 && idle.length >= 2 && rand() < 0.25) {
-    const me = W.caps[owner];
-    let best = -1, bd = Infinity;
-    W.caps.forEach((c, i) => { const d = Math.hypot(c.x - me.x, c.y - me.y); if (i !== owner && (!W.hostile || W.hostile(owner, i)) && d < bd) { bd = d; best = i; } });
-    if (best >= 0) orderMove(map, W, idle, W.caps[best].x, W.caps[best].y);
   }
 }
 

@@ -883,3 +883,5 @@ export function drawCitySprite(ctx, cam, dpr, x, y, color, lv = 1, kk = 0.75) {
 }
 export const CAPITAL_RADIUS = R * K;
 
+// геометрия восьмиугольника для осады (siege.js): мир px на метр, радиусы стены
+export const GEOM = { K, APO, WALL_R, CITY_K: M.TOWN / M.CAPITAL };
