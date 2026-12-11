@@ -1,35 +1,36 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=350';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=350';
+import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=350';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
-} from './economy.js';
-import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
-import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js';
-import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js';
-import { calendarLabel, seasonOf } from './calendar.js';
-import { drawBuildings, buildingAtScreen } from './worldview.js';
-import { drawSquads, squadAtScreen } from './units.js';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=340';
-import { stepSiege, drawHolds } from './siege.js';
-import { scrollNote } from './ui.js';
-import { drawBuildingState } from './buildings.js';
-import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js';
-import { drawLabels } from './labels.js';
-import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=340';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=340';
-import { createCamera } from './camera.js';
-import { makeSprites } from './sprites.js';
-import { createWaterFx } from './waterfx.js';
-import { createFpsMeter } from './fps.js';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js';
-import { createDipView } from './dipview.js';
+} from './economy.js?v=350';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=350';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=350';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=350';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=350';
+import { calendarLabel, seasonOf } from './calendar.js?v=350';
+import { drawBuildings, buildingAtScreen } from './worldview.js?v=350';
+import { drawSquads, squadAtScreen } from './units.js?v=350';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=350';
+import { stepSiege, drawHolds } from './siege.js?v=350';
+import { scrollNote } from './ui.js?v=350';
+import { drawBuildingState } from './buildings.js?v=350';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=350';
+import { drawLabels } from './labels.js?v=350';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=350';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=350';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=350';
+import { createCamera } from './camera.js?v=350';
+import { makeSprites } from './sprites.js?v=350';
+import { createWaterFx } from './waterfx.js?v=350';
+import { createFpsMeter } from './fps.js?v=350';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=350';
+import { createDipView } from './dipview.js?v=350';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -86,7 +87,7 @@ let gateMode = false;                // режим «Ворота»: тап по
 let wallMode = false, wallA = null;     // режим «Стена»: первая башня и выбор второй
 let selW = null;                     // выбранная стена: для кнопки «Ворота посередине»
 let foundMode = false;     // кнопка «Основать город»: на карте зелёное кольцо допустимой зоны
-let lastSave = 0;
+let techViewKey = '';                    // ключ состояния древа «Наука»: при смене — перерисовка вкладки
 
 // ---------- экраны ----------
 function showScreen(name) {
@@ -146,7 +147,7 @@ $('btnContinue').onclick = () => {
   const btn = $('btnContinue'); btn.disabled = true; btn.textContent = 'Загрузка…';
   setTimeout(() => {
     try { loadGame(data); } catch (err) { toast('Не удалось загрузить: ' + err.message, true); }
-    btn.disabled = false; btn.textContent = 'Продолжить';
+    btn.disabled = false; btn.textContent = 'Продолжить сохранённую игру';
   }, 40);
 };
 $('btnBack').onclick = () => showScreen(st ? (st.phase === 'pick' ? 'pick' : 'play') : 'menu');
@@ -241,15 +242,17 @@ function makeRand(seed) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => setSpeed(st, Number(b.dataset.speed)); });
+// пауза сохраняет игру; ▶▶▶ — скорость 3 (игровой день за 1 секунду)
+document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => { setSpeed(st, Number(b.dataset.speed)); if (b.dataset.speed === '0') saveGame(); }; });
 
 // доход идёт непрерывно в кадре (stepEconomy); раз в день только решения ботов
 function onNewDay(day) {
   if (!econs.length) return;
   const wch = tickWeather(W, 1, seasonOf(day));                                  // погода: смена каждые 8–14 дней
   if (wch) toast(`Погода: ${WEATHER_NAME[wch]}`, wch !== 'clear');
-  for (let i = 1; i < econs.length; i++) { botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day, st.dip); botFinance(econs, i); }
+  for (let i = 1; i < econs.length; i++) { if (!econs[i].out) botResearch(econs[i], botRand); botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day, st.dip); botFinance(econs, i); }
   if (st.dip) dipDay(st.dip, dctx(), day);
+  if (day % 30 === 0) saveGame();                                                // автосохранение каждые 30 игровых дней
 }
 const dctx = () => ({ st, econs, W, map });
 
@@ -257,6 +260,7 @@ const dctx = () => ({ st, econs, W, map });
 const ICONS = {
   farm: '<path d="M12 3v18M12 8c-3-1-4-3-4-5 3 0 4 2 4 5zm0 0c3-1 4-3 4-5-3 0-4 2-4 5zm0 6c-3-1-4-3-4-5 3 0 4 2 4 5zm0 0c3-1 4-3 4-5-3 0-4 2-4 5z" fill="currentColor" stroke="currentColor" stroke-width="1.2"/>',
   barracks: '<path d="M3 20V10l9-6 9 6v10zM9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  tech: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 15h9" stroke="currentColor" stroke-width="1.5"/>',
   infantry: '<path d="M4 20L19 5M17 4l3 0 0 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4 20l3-3" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
   sniper: '<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
   cavalry: '<path d="M8 21c0-5 2-8 0-11l3-6 1 3c3 0 7 3 7 8l-3 1c0-2-1-3-3-3l-1 8z" fill="currentColor"/>',
@@ -302,7 +306,7 @@ const me = () => econs[0];
 const posOf = b => (b.kind === 'castle' && W ? W.caps[b.owner] : undefined);   // точка столицы: проверка построек на её земле
 
 // ---------- нижняя панель: СТРОЙКА / АРМИЯ / МЕНЮ ----------
-const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['city', 'Город'], ['menu', 'Меню']];
+const TABS = [['build', 'Стройка'], ['army', 'Армия'], ['dip', 'Дипломатия'], ['tech', 'Наука'], ['city', 'Город'], ['menu', 'Меню']];
 function renderBar() {
   $('bar').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k || (k === 'city' && foundMode) ? 'on' : ''}">${svg(k)}<span>${n}</span></button>`).join('');
   $('bar').querySelectorAll('button').forEach(b => { b.onclick = () => onTab(b.dataset.tab); });
@@ -377,6 +381,42 @@ function setFormation(list, k) {
   for (const s of list) { s.formation = k; s.formChange = 2; }
   toast(`Строй: ${FORMS[k].name} · отрядов ${list.length}`);
 }
+// ---------- вкладка «Наука»: древо технологий, исследование в игровых днях за казну ----------
+function renderTechTools(tools, block) {
+  const e = me(), cur = e.tech && e.tech.cur;
+  tools.appendChild(el('div', 'tech-head', cur
+    ? `<div class="tech-title">Исследуется: ${TECHS[cur.id].name}</div><div class="tech-left">ещё ${Math.ceil(cur.left)} д. из ${cur.total}</div><div class="tech-bar"><i style="width:${((1 - cur.left / cur.total) * 100).toFixed(1)}%"></i></div>`
+    : '<div class="tech-title">Исследований нет</div><div class="tech-left">В каждой ветке открыта только следующая технология. Тап — изучить.</div>'));
+  for (const br of BRANCHES) {
+    const cards = br.techs.map(id => {
+      const t = TECHS[id], s = techState(e, id);
+      const tag = { done: 'изучено', cur: 'идёт', locked: 'закрыто', open: '' }[s];
+      const c = el('button', 'tc' + (s === 'done' || s === 'cur' ? ' sel' : s === 'locked' ? ' lock' : ''),
+        `<span>${t.name}</span><span class="price">${chips(t.cost)}</span><span class="price">${t.days} д.${tag ? ' · ' + tag : ''}</span>`);
+      c.onclick = () => {
+        const r = startResearch(e, id);
+        if (!r.ok) { toast(`${t.name}: ${r.reason}`, true); return; }
+        toast(`${t.name}: ${t.days} д. — ${t.desc}`);
+        resKey = ''; renderTools(); saveGame();
+      };
+      return c;
+    });
+    tools.appendChild(block(br.name, cards));
+  }
+}
+// каждый кадр: сообщение о завершении, живой прогресс; перерисовка панели только при смене состояния древа
+function techFrame() {
+  const T = me() && me().tech;
+  if (!T) return;
+  if (T.fresh) { toast(`Изучено: ${TECHS[T.fresh].name}`); T.fresh = null; }
+  const key = T.done.join() + '|' + (T.cur ? T.cur.id : '');
+  if (key !== techViewKey) { techViewKey = key; if (tab === 'tech') renderTools(); }
+  if (tab === 'tech' && T.cur) {
+    const bar = document.querySelector('#tools .tech-bar i'), left = document.querySelector('#tools .tech-left');
+    if (bar) bar.style.width = ((1 - T.cur.left / T.cur.total) * 100).toFixed(1) + '%';
+    if (left) left.textContent = `ещё ${Math.ceil(T.cur.left)} д. из ${T.cur.total}`;
+  }
+}
 function renderTools() {
   const tools = $('tools');
   tools.innerHTML = '';
@@ -405,6 +445,8 @@ function renderTools() {
     cards.push(gb);
     tools.appendChild(block(placeKind === 'fort' ? 'Крепость · вторая соединится стеной сама' : placeKind ? `${BUILDINGS[placeKind].name} · тапни по своей земле` : 'Стройка: выбери здание', cards));
 
+  } else if (tab === 'tech') {
+    renderTechTools(tools, block);
   } else if (tab === 'city') {
     renderCityTools(tools, block);
   } else {
@@ -1045,7 +1087,7 @@ function frameBody(now) {
   if (W && screen === 'play') { stepWeatherFx(W, real); drawWeather(fxc, W, now / 1000, fx.width, fx.height, dpr); }
   hudUpdate();
   updateRes();
-  if (W && screen === 'play' && now - lastSave > 4000) { lastSave = now; saveGame(); }
+  if (W && screen === 'play') techFrame();
   dipFrame(now);
 }
 
@@ -1124,7 +1166,7 @@ function loadGame(d) {
   createWorldMap(d.seed);
   st.countries = d.st.countries;
   st.owner = Int16Array.from(d.st.owner);
-  st.day = d.st.day; st.acc = d.st.acc || 0; st.phase = 'play'; st.speed = d.st.speed; st.version++;
+  st.day = d.st.day; st.acc = d.st.acc || 0; st.phase = 'play'; st.speed = Math.min(3, d.st.speed ?? 1); st.version++;   // старые сохранения ×10 → ×3
   st.rand = makeRand(st.seed + 7 + st.day);
   st.dip = unpackDip(d.st.dip, st.countries.length, st.seed);
   econs = d.econs.map((e, i) => ({ cities: [], capHp: 1500, morale: 100, ...e, res: { manpower: 0, ...e.res } }));

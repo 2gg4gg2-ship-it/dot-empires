@@ -2,22 +2,22 @@
 // приграничные форты, подготовка войны со стягиванием армии, походы только при проверке силы,
 // отступление разбитых отрядов. Вызывается раз в день из main.js после botDay.
 // Гарнизон при тревоге ставит осада (siege.js); отступление — botRetreat, раз в секунду.
-import { orderMove, hireCheck, hireSquad } from './world.js';
-import { holdsOf, gateOut, ALARM_R } from './siege.js';
-import { placeFort } from './forts.js';
-import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade, maxManpower } from './economy.js';
-import { EARLY_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js';
-import { initTactics } from './tactics.js';
-import { SHOOTERS } from './weather.js';
+import { orderMove, hireCheck, hireSquad } from './world.js?v=350';
+import { holdsOf, gateOut, ALARM_R } from './siege.js?v=350';
+import { placeFort } from './forts.js?v=350';
+import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade, maxManpower } from './economy.js?v=350';
+import { EARLY_DAYS, FULL_WAR_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js?v=350';
+import { initTactics } from './tactics.js?v=350';
+import { SHOOTERS } from './weather.js?v=350';
 
-const CAMPAIGN_FROM_DAY = 250;   // фаза 2 (локальные конфликты): с 250 дня      // первые походы — не раньше этого дня (раньше бьют только в ответ на войну)
+const CAMPAIGN_FROM_DAY = 1800;   // фаза 2 (редкие пограничные стычки): с 1800 дня; раньше бьют только в ответ на войну
 const CAMPAIGN_CHANCE = 0.35;     // шанс похода в день, если армия готова
 const ROLE_CAMPAIGN = { trader: 0, builder: 0, conqueror: 1.6, opportunist: 0.7 };   // множитель шанса по характеру
-const campaignChance = day => (day < 900 ? CAMPAIGN_CHANCE * 0.6 : CAMPAIGN_CHANCE * 1.6);   // фаза 3 (гегемония, с 900 дня) — походы чаще
-const armyMaxOf = day => (day < 900 ? 4 : ARMY_MAX);                                               // в фазе 3 ударные группы крупнее
+const campaignChance = day => (day < FULL_WAR_DAYS ? CAMPAIGN_CHANCE * 0.2 : CAMPAIGN_CHANCE * 1.6);   // фаза 2 — редко; с 3200 дня (полные войны) — походы чаще
+const armyMaxOf = day => (day < FULL_WAR_DAYS ? 4 : ARMY_MAX);                                         // с полными войнами ударные группы крупнее
 const ARMY_MIN = 3;               // ударная группа: минимум отрядов
 const ARMY_MAX = 6;               // и максимум (тараны идут первыми)
-const FORT_FROM_DAY = 250;         // приграничные форты — с этого дня
+const FORT_FROM_DAY = 1800;        // приграничные форты — с фазы 2 (1800 дня)
 const FORT_CHANCE = 0.08;         // шанс ставить форт в день
 const FORTS_MAX = 2;              // фортов на бота
 const RAM_SHARE = 0.2;            // доля таранов в армии, когда открыта казарма 3 уровня

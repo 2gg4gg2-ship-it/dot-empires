@@ -1,12 +1,13 @@
 // Осада столиц и городов: ворота и донжон, тревога, гарнизон, стрелы со стен, захват и судьба побеждённого королевства.
 // Восьмиугольник, ворота и донжон рисует capital-town.js (спрайт кэшируется по цвету и уровню). Здесь: прочность,
 // бой у ворот, переход земель и построек победителю, руины ворот, полоски HP и тревожное кольцо.
-import { TYPES, count, orderMove } from './world.js';
-import { GEOM } from './capital-town.js?v=340';
-import { maxHpOf, maxHpFor, BUILDINGS, TROOPS, canPay, pay } from './economy.js';
+import { TYPES, count, orderMove } from './world.js?v=350';
+import { GEOM } from './capital-town.js?v=350';
+import { maxHpOf, maxHpFor, BUILDINGS, TROOPS, canPay, pay } from './economy.js?v=350';
+import { techMod } from './tech.js?v=350';
 
 const TAU = Math.PI * 2;
-export const GATE_BASE = 600, GATE_STEP = 300;     // прочность ворот: 600 на ур. 1, +300 за уровень
+export const GATE_BASE = 1500, GATE_STEP = 750;    // прочность ворот: 1500 на ур. 1, +750 за уровень (×2.5)
 export const ALARM_R = 220;                        // тревога: враг ближе этого к центру столицы или города
 export const ALARM_HOLD = 20;                      // сек тревоги после ухода последнего врага
 export const GATE_HIT_R = 46;                      // ворота бьют отряды на таком расстоянии от проёма
@@ -19,14 +20,16 @@ export const TOWERS_BASE = 4;                      // башен на стене
 export const GUARD_BASE = 3, GUARD_PER_LV = 1, GUARD_COOL = 6;   // защитники: лимит и пауза между наймами, сек
 export const REGEN = { gate: 1.2, keep: 0.6 };                   // HP/сек, пока вокруг нет врага
 export const REGEN_CAPTURED = { gate: 4, keep: 2 };              // у захваченной столицы ремонт быстрее
+export const REGEN_SIEGE = { gate: 0.3, keep: 0.15 };            // под осадой, пока кольцо не замкнуто: медленное восстановление гарнизоном
+export const BLOCKADE_N = 4;                                     // врагов рядом, при которых осада полная (кольцо замкнуто)
 const CAPTURE_R = 360;                                           // земли и постройки в этом радиусе переходят победителю
 
 export const gateMaxOf = lv => GATE_BASE + GATE_STEP * (Math.min(5, Math.max(1, lv)) - 1);
 
 // Укрепление (столица или город): объект хранит gateHp/gateMax/capHp/alarmT/hitT/attacker прямо на себе (сохраняется с сейвом)
-function holdOf(obj, owner, x, y, lv, isCap, captured) {
+function holdOf(obj, owner, x, y, lv, isCap, captured, econ) {
   const L = Math.min(5, Math.max(1, lv || 1));
-  const gm = gateMaxOf(L);
+  const gm = gateMaxOf(L) * techMod(econ, 'gate');        // «Земляные валы» и «Каменные бастионы»
   if (obj.gateMax !== gm) {                                  // при прокачке прибавляем разницу к текущей прочности
     obj.gateHp = obj.gateMax == null ? gm : Math.min(gm, Math.max(0, obj.gateHp) + gm - obj.gateMax);
     obj.gateMax = gm;
@@ -39,7 +42,7 @@ function holdOf(obj, owner, x, y, lv, isCap, captured) {
     rin: GEOM.APO * GEOM.K * sc,                             // радиус вписанной окружности (внутри стены никого чужого)
     wallR: GEOM.WALL_R * GEOM.K * sc,                        // радиус по вершинам восьмиугольника
     gateHalf: 9 * GEOM.K * sc,                               // полуширина проёма ворот
-    gateMax: gm, keepMax: maxHpOf('castle', L),
+    gateMax: gm, keepMax: maxHpOf('castle', L) * techMod(econ, 'keep'),
   };
 }
 
@@ -49,8 +52,8 @@ export function holdsOf(econs, W) {
   for (const e of econs) {
     if (e.out) continue;
     const cap = W.caps[e.id];
-    if (cap) out.push(holdOf(e, e.id, cap.x, cap.y, e.castle, true, false));
-    for (const c of e.cities) out.push(holdOf(c, e.id, c.x, c.y, c.lv, false, !!c.captured));
+    if (cap) out.push(holdOf(e, e.id, cap.x, cap.y, e.castle, true, false, e));
+    for (const c of e.cities) out.push(holdOf(c, e.id, c.x, c.y, c.lv, false, !!c.captured, e));
   }
   return out;
 }
@@ -169,13 +172,15 @@ export function stepSiege(map, st, econs, W, dt, dip) {
     const [gx, gy] = gateIn(h);
     const gateUp = obj.gateHp > 0;
     // 1. тревога и стрелы со стен: по ближайшему врагу в радиусе
-    let near = null, bd = Infinity;
+    let near = null, bd = Infinity, nEnemy = 0;
     for (const s of sq) {
       if (s.hp <= 0 || !hostile(s.owner, owner)) continue;
       const d = Math.hypot(s.x - h.x, s.y - h.y);
+      if (d < ALARM_R) nEnemy++;
       if (d < ALARM_R && d < bd) { bd = d; near = s; }
     }
     const alarm = !!near;
+    const blockaded = nEnemy >= BLOCKADE_N;                   // кольцо замкнуто: гарнизон не латает стены
     obj.alarmT = alarm ? ALARM_HOLD : Math.max(0, (obj.alarmT || 0) - dt);
     obj.cool = Math.max(0, (obj.cool || 0) - dt);
     obj.shotT = Math.max(0, (obj.shotT || 0) - dt);
@@ -200,7 +205,8 @@ export function stepSiege(map, st, econs, W, dt, dip) {
       if (s.hp <= 0 || !hostile(s.owner, owner)) continue;
       const T = TYPES[s.type];
       if (!T) continue;
-      const dmg = T.dps * count(s) * dt * 0.5 * (s.type === 'battering_ram' ? RAM_SIEGE : INFANTRY_SIEGE);
+      const atk = econs[s.owner];                              // «Осадные инженеры» и «Тяжёлые тараны» — у атакующего
+      const dmg = T.dps * count(s) * dt * 0.5 * (s.type === 'battering_ram' ? RAM_SIEGE * techMod(atk, 'ram') : INFANTRY_SIEGE) * techMod(atk, 'siege');
       if (gateUp) {
         if (Math.hypot(s.x - gx, s.y - gy) < GATE_HIT_R) { obj.gateHp -= dmg; hit = true; }
       } else if (Math.hypot(s.x - h.x, s.y - h.y) < KEEP_HIT_R) {
@@ -215,6 +221,9 @@ export function stepSiege(map, st, econs, W, dt, dip) {
       const r = h.captured ? REGEN_CAPTURED : REGEN;
       obj.gateHp = Math.min(h.gateMax, obj.gateHp + r.gate * dt);
       obj.capHp = Math.min(h.keepMax, obj.capHp + r.keep * dt);
+    } else if (!blockaded) {                                   // осада не полная: гарнизон медленно латает ворота и донжон
+      obj.gateHp = Math.min(h.gateMax, obj.gateHp + REGEN_SIEGE.gate * dt);
+      obj.capHp = Math.min(h.keepMax, obj.capHp + REGEN_SIEGE.keep * dt);
     }
     // 5. враги у стены: внутрь не пускаем, пока ворота целы; подводим их к воротам или к донжону
     const [tx, ty] = gateUp ? gateOut(h) : [h.x, h.y];

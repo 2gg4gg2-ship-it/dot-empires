@@ -193,6 +193,11 @@
   .act .pc { flex:none; min-width:40px; text-align:right; font-weight:800; font-size:13px; color:#e8c970; } .act .pc.hi { color:#8fe08f; } .act .pc.lo { color:#ff8a7a; }
   .act button { flex:none; padding:9px 12px; border-radius:4px; font-family:var(--serif); font-weight:700; font-size:13px; background:linear-gradient(#a8844c,#6e522b); color:#14100a; }
   .act button:disabled { background:#3a3d3f; color:#7d7a6e; opacity:1; }
+  #tools .tech-head { flex:none; min-width:250px; max-width:300px; display:flex; flex-direction:column; gap:3px; padding:6px 8px; border:2px solid #8C6D3F; border-radius:4px; background:rgba(20,22,25,.9); font-size:11px; color:var(--beige); }
+  #tools .tech-title { font-size:12px; color:#f0e4c4; }
+  #tools .tech-left { font-size:10px; color:#a3a593; }
+  #tools .tech-bar { height:6px; border-radius:3px; background:#2a2d31; overflow:hidden; }
+  #tools .tech-bar i { display:block; height:100%; background:linear-gradient(#bfe3ff,#4aa8ff); }
 </style>
 </head>
 <body>
@@ -203,9 +208,9 @@
   <div class="card">
     <div class="logo"><i></i>Dot Empires</div>
     <p class="sub">Стратегия о странах и армиях точек. Создай мир, выбери столицу и смотри, как растут государства.</p>
-    <button id="btnNew" class="primary">Новая игра</button>
+    <button id="btnNew" class="primary">Новая кампания</button>
     <button id="btnFps" class="fpsToggle">Счётчик FPS: выкл</button>
-    <button id="btnContinue" class="ghost" disabled>Продолжить</button>
+    <button id="btnContinue" class="ghost" disabled>Продолжить сохранённую игру</button>
   </div>
 </section>
 
@@ -223,7 +228,7 @@
 <div id="hud" class="ui"><b id="hudTitle">—</b><span id="hudSub">—</span></div>
 
 <div id="speed" class="ui">
-  <button data-speed="0">❚❚</button><button data-speed="1">▶</button><button data-speed="2">▶▶</button><button data-speed="10">▶▶▶</button>
+  <button data-speed="0">❚❚</button><button data-speed="1">▶</button><button data-speed="2">▶▶</button><button data-speed="3">▶▶▶</button>
 </div>
 
 <div id="pick" class="ui">
@@ -262,7 +267,7 @@
 <div id="scrolls"></div>
 <div id="banner"></div>
 <div id="toast"></div>
-<link rel="modulepreload" href="forts.js?v=340">
-<script type="module" src="main.js?v=340"></script>
+<link rel="modulepreload" href="forts.js?v=350">
+<script type="module" src="main.js?v=350"></script>
 </body>
 </html>

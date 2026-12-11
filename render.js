@@ -3,12 +3,12 @@
 //  — при zoom >= LOD_ZOOM рисуются только видимые плитки (отсечение по камере), остальные освобождаются из кэша.
 // Плитка = текстура 1024x1024 (запечённые земля, море и деревья); 2D-холст плитки живёт только на время запекания.
 // Всё динамическое (флаги, лопасти, дым, подписи) рисуется на холсте fx.
-import { borderWidth } from './overlay.js';
-import { SpatialGrid } from './spatial.js';
-import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=340';
-import { COLORS } from './strategy.js';
-import { maxHpOf } from './economy.js';
-import { ROAD_W } from './scale.js';
+import { borderWidth } from './overlay.js?v=350';
+import { SpatialGrid } from './spatial.js?v=350';
+import { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, GATE_HALF } from './fortart.js?v=350';
+import { COLORS } from './strategy.js?v=350';
+import { maxHpOf } from './economy.js?v=350';
+import { ROAD_W } from './scale.js?v=350';
 
 export const LOD_ZOOM = 0.35;     // ниже: только общий вид, границы, столицы и подписи
 const MAX_DETAIL_TILES = 64;      // больше видимых плиток (огромный экран при малом зуме) — снова общий вид: защита видеопамяти
@@ -600,7 +600,7 @@ function fortSprite(lv, col) {
   }
   return cv;
 }
-import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=340';
+import { drawWall as drawWallArt, drawBarbican, CONFIG as WALL_ART } from './wall.js?v=350';
 const WALL_SCALE = 1.27, wallFx = new WeakMap();   // стена рисуется из wall.js: U = 48 * 1.27 = 61 ед. мира
 export function drawWalls(ctx, cam, dpr, econs, t, W) {
   const sc = cam.scale;

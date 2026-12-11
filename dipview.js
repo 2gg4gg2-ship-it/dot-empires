@@ -1,12 +1,12 @@
 // Интерфейс дипломатии: окно страны (герб, сила, казна, шкала отношений, 6 действий) и компактные плашки
 // обоснования войны сверху экрана. Логика — в diplomacy.js. Окно обновляется на месте, поэтому списки не сбрасываются.
-import { COLORS } from './strategy.js';
+import { COLORS } from './strategy.js?v=350';
 import {
   statusOf, relOf, casusOf, truceLeft, warTime, cooldownLeft, strength, ratio, borderCities, cityName, fmtTime,
   chancePeace, chanceAlliance, chanceVassal, chanceTerritory, chanceTrade,
   startCasus, declareWar, proposePeace, proposeAlliance, breakAlliance, sendAid, demandVassal, demandTerritory, giveTerritory, proposeTrade, breakTrade,
-  STATUS_NAME, CASUS_COST, CASUS_TIME, PEACE_AFTER, ALLY_MIN_REL, VASSAL_RATIO, TRIBUTE, AID_GOLD, AID_RES, AID_REL, GIVE_REL, DAY_SEC, TRADE_GOLD, TRADE_REL, ROLE_NAME, ROLE_DESC, THREAT_LIM,
-} from './diplomacy.js';
+  STATUS_NAME, CASUS_COST, CASUS_TIME, PEACE_AFTER, allyMinRel, vassalNeed, TRIBUTE, AID_GOLD, AID_RES, AID_REL, GIVE_REL, DAY_SEC, TRADE_GOLD, TRADE_REL, ROLE_NAME, ROLE_DESC, THREAT_LIM,
+} from './diplomacy.js?v=350';
 
 const rgb = id => `rgb(${COLORS[id % COLORS.length].join(',')})`;
 // как бот видит отношения: Враг / Нейтралитет / Торговый партнёр / Союзник / Вассал
@@ -101,7 +101,7 @@ export function createDipView({ $, ctx, toast, onChange }) {
     el.sg.textContent = `Казна: ${Math.floor(e.res.gold)} зол · ${Math.floor(e.res.food)} еды · ${Math.floor(e.res.wood)} дер · ${Math.floor(e.res.iron)} жел`;
     el.pt.style.left = (rel + 100) / 2 + '%';
     el.rn.textContent = (rel > 0 ? '+' : rel < 0 ? '−' : '') + Math.abs(rel);
-    el.pt.className = 'pt ' + (rel >= ALLY_MIN_REL ? 'good' : rel <= -30 ? 'bad' : '');
+    el.pt.className = 'pt ' + (rel >= allyMinRel(d, 0, t) ? 'good' : rel <= -30 ? 'bad' : '');
     const cdl = k => cooldownLeft(d, k, 0, t);
     const offer = type => d.offers.some(o => o.type === type && o.from === t && o.to === 0);
 
@@ -120,9 +120,9 @@ export function createDipView({ $, ctx, toast, onChange }) {
     // 2. альянс
     if (s === 'alliance') set(el.ally, 'Расторгнуть альянс', 'Отношения −15', null, 'Разорвать', true);
     else {
-      const ca = chanceAlliance(d, c, 0, t), ok = rel >= ALLY_MIN_REL && s !== 'war' && s !== 'vassal' && cdl('ally') <= 0;
+      const ca = chanceAlliance(d, c, 0, t), minRel = allyMinRel(d, 0, t), ok = rel >= minRel && s !== 'war' && s !== 'vassal' && cdl('ally') <= 0;
       set(el.ally, offer('alliance') ? 'Предложить альянс (они просят)' : 'Предложить альянс',
-        rel < ALLY_MIN_REL ? `Нужны отношения ≥ +${ALLY_MIN_REL}` : s === 'war' ? 'Сначала мир' : cdl('ally') > 0 ? 'Повтор через ' + fmtTime(cdl('ally')) : 'Союзники вступают в ваши войны',
+        rel < minRel ? `Нужны отношения ≥ +${minRel}` : s === 'war' ? 'Сначала мир' : cdl('ally') > 0 ? 'Повтор через ' + fmtTime(cdl('ally')) : 'Союзники вступают в ваши войны',
         ca, 'Предложить', ok || offer('alliance') && s !== 'war');
     }
 
@@ -140,8 +140,8 @@ export function createDipView({ $, ctx, toast, onChange }) {
     const r = ratio(c, 0, t);
     if (d.vassalOf[t] === 0) set(el.vas, 'Ваш вассал', `Платит +${TRIBUTE} золота в день`, null, 'Вассал', false);
     else if (d.vassalOf[t] > 0) set(el.vas, 'Чей-то вассал', 'Недоступно', null, 'Потребовать', false);
-    else set(el.vas, 'Потребовать дань / вассализацию', `Нужна сила ×${VASSAL_RATIO} (сейчас ×${r.toFixed(1)}) · +${TRIBUTE} зол/д`,
-      chanceVassal(d, c, 0, t), 'Потребовать', r >= VASSAL_RATIO && s !== 'alliance' && cdl('vassal') <= 0);
+    else set(el.vas, 'Потребовать дань / вассализацию', `Нужна сила ×${vassalNeed(c, 0)} (сейчас ×${r.toFixed(1)}) · +${TRIBUTE} зол/д`,
+      chanceVassal(d, c, 0, t), 'Потребовать', r >= vassalNeed(c, 0) && s !== 'alliance' && cdl('vassal') <= 0);
 
     // 5. забрать город
     const terr = borderCities(st, 0, t);

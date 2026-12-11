@@ -1,8 +1,8 @@
 // Отряды на карте: детализированные бойцы вместо точек. Все фигуры рисуются процедурно один раз в кэш
 // (тип, цвет страны, 5 ракурсов + зеркало, кадр позы) и дальше только копируются на холст fx.
 // Динамика поверх кэша: штандарт, пыль, дуги ударов, искры, летящие стрелы, павшие бойцы.
-import { COLORS } from './strategy.js';
-import { TYPES, count } from './world.js';
+import { COLORS } from './strategy.js?v=350';
+import { TYPES, count } from './world.js?v=350';
 
 const TAU = Math.PI * 2, INK = '#1a1817';
 const C = {
@@ -13,7 +13,7 @@ const C = {
 const COATS = [['#6e4228', '#2d1a10'], ['#2a292b', '#121113'], ['#cfc9be', '#8d8679']];
 const BOX = { cavalry: 56, ram: 84 };                          // сторона кадра спрайта в единицах мира (по умолчанию 40)
 const RANGED = new Set(['archer', 'crossbowman', 'sniper']);
-import { M as PROP } from './proportions.js';
+import { M as PROP } from './proportions.js?v=350';
 const MAX_FIG = 10;
 const SF = PROP.SOLDIER / 16;                 // боец 7 м: прежний спрайт (≈16 м) уменьшен до соразмерного воротам 36 м и стене 18 м
 

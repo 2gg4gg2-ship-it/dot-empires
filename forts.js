@@ -1,19 +1,19 @@
 // Крепости (форты) и каменные стены между ними. Чистая логика, без DOM.
 // Форт — обычное здание страны (econ.buildings, kind 'fort'): HP, уровни, ремонт и снос работают как у остальных.
 // Стена — econ.walls[]: отрезок между двумя центрами (крепость/город), поделённый на сегменты по 30 px.
-import { WORLD_W, WORLD_H } from './map.js';
-import { MOUNT_H } from './mountains.js';
-import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js';
-import { drawBranch, TREE_GAP } from './roads.js';
-import { M } from './proportions.js';
-import { towerClash, wallBuildingClash, segDist } from './clash.js';
-import { ROAD_W } from './scale.js';
-export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=340';
+import { WORLD_W, WORLD_H } from './map.js?v=350';
+import { MOUNT_H } from './mountains.js?v=350';
+import { placeCheck, siteBuilding, gateRoad, TYPES, count } from './world.js?v=350';
+import { drawBranch, TREE_GAP } from './roads.js?v=350';
+import { M } from './proportions.js?v=350';
+import { towerClash, wallBuildingClash, segDist } from './clash.js?v=350';
+import { ROAD_W } from './scale.js?v=350';
+export { drawFortStatic, drawFortLive, drawFortRuins, drawWallRun, drawWallTower, drawGateTop, drawWallRubble, wallShadow, WALL_W, TOWER_R, GATE_HALF } from './fortart.js?v=350';
 const GATE_CLEAR = 62;                                  // ворота не ближе к башенкам стены (половина ворот 16 + башня 8.5 + зазор)
-import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js';
+import { BUILDINGS, ORDER, addBuilding, buildCost, canPay, pay, lacking, REPAIR_STEP } from './economy.js?v=350';
 
 export const FORT = { range: 165, dmg: 18, every: 1.5, gap: 85, clear: 36, water: 38, hp: 1200, armor: 25 };
-export const WALL = { seg: 44, hp: 1800, armor: 20, gateHp: 2400, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 180, per: 10, rate: { wood: 1.7, iron: 1.1, gold: 0.7 } };   // +40% к прежней цене
+export const WALL = { seg: 44, hp: 4500, armor: 20, gateHp: 6000, maxLen: 520, autoLen: 420, autoMax: 2, w: M.WALL_W, tower: 180, per: 10, rate: { wood: 1.7, iron: 1.1, gold: 0.7 } };   // +40% к прежней цене
 // 5 уровней форта: HP, броня, радиус и урон выстрела; cost — цена постройки (ур. 1) или улучшения до этого уровня
 export const FORT_LV = [null,
   { hp: 1200, armor: 25, range: 165, dmg: 18, cost: { wood: 90, iron: 60, gold: 75 } },
@@ -21,9 +21,10 @@ export const FORT_LV = [null,
   { hp: 2100, armor: 35, range: 195, dmg: 32, cost: { wood: 110, iron: 80, gold: 90 } },
   { hp: 2700, armor: 42, range: 215, dmg: 42, cost: { wood: 150, iron: 120, gold: 130 } },
   { hp: 3500, armor: 50, range: 240, dmg: 55, cost: { wood: 200, iron: 175, gold: 190 } }];
-// 5 уровней стены: HP сегмента, броня, доля цены стены за улучшение; HP ворот по уровню 800–3200
-export const WALL_LV = [null, { hp: 1800, armor: 20, up: 0 }, { hp: 2700, armor: 26, up: 0.4 }, { hp: 3900, armor: 32, up: 0.6 }, { hp: 5400, armor: 38, up: 0.9 }, { hp: 7500, armor: 45, up: 1.3 }];   // HP ×3 к прежним значениям (осады длятся десятки дней)
-export const GATE_HP = [0, 900, 1350, 1950, 2700, 3750];   // ворота HP ×3      // ворота вдвое слабее стены того же уровня (600, 900, 1300, 1800, 2500)
+// 5 уровней стены: HP сегмента, броня, доля цены стены за улучшение; HP ворот по уровню
+// HP ×2.5 к прежним значениям (осады длятся сотни дней)
+export const WALL_LV = [null, { hp: 4500, armor: 20, up: 0 }, { hp: 6750, armor: 26, up: 0.4 }, { hp: 9750, armor: 32, up: 0.6 }, { hp: 13500, armor: 38, up: 0.9 }, { hp: 18750, armor: 45, up: 1.3 }];
+export const GATE_HP = [0, 2250, 3375, 4875, 6750, 9375];   // ворота вдвое слабее стены того же уровня
 export const GATE_COST = { wood: 40, iron: 30, gold: 25 };  // кнопка «Ворота» в «Стройке»
 let capRef = null;                                          // столицы для проверки стен (задаётся в attachForts)
 export const fortLv = b => FORT_LV[Math.min(5, Math.max(1, (b && b.lv) || 1))];

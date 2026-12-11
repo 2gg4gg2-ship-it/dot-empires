@@ -1,16 +1,17 @@
 // Дипломатия: отношения, статусы, казус белли, перемирия, альянсы, вассалы, передача земель. Без DOM.
 // Все таймеры идут в секундах реального времени, умноженных на скорость игры (tick(d, dt * speed)).
 // 1 игровой день = DAY_SEC секунд на скорости 1x (см. strategy.js).
-import { GRID } from './map.js';
+import { GRID } from './map.js?v=350';
+import { techAdd, techSet } from './tech.js?v=350';
 
 export const DAY_SEC = 3;
 export const CASUS_COST = 80;        // золота за обоснование войны
 export const CASUS_TIME = 60;       // сек (20 дн.)
 export const WAR_WINDOW = 90;       // сек, сколько можно объявить войну после обоснования
 export const PEACE_AFTER = 45;       // сек (15 дн.) войны до предложения мира
-export const TRUCE_TIME = 1512;   // перемирие ≈ 504 игровых дня (1.4 года)       // сек (30 дн.)
+export const TRUCE_DAYS = [720, 1080];   // перемирие: случайно от 720 до 1080 игровых дней
 export const ALLY_MIN_REL = 40;
-export const VASSAL_RATIO = 2.5;
+export const VASSAL_RATIO = 2.5;         // сила, с которой можно требовать дань (до «Вассального права»)
 export const TRIBUTE = 15;           // золота в день
 export const AID_GOLD = 100, AID_RES = 150, AID_REL = 12, GIVE_REL = 45;
 export const COOLDOWN = 18;          // сек между повторными просьбами одного вида
@@ -19,7 +20,10 @@ export const TRADE_GOLD = 5, TRADE_REL = 5;     // торговый догово
 export const PEACE_TRIBUTE = 60;                // контрибуция, если мир просит сильнейший       // сек живёт предложение бота
 
 // ---------- характер ИИ, фазы и опасение экспансии (логика ботов — здесь и в ai.js) ----------
-export const EARLY_DAYS = 250;   // фаза 1 (становление): до 250 дня ИИ не объявляет войн            // первые игровые дни: ИИ не объявляет войн (кроме ответа на агрессию)
+// фаза 1 (мир): до 1800 дня ИИ не объявляет войн, не требует дань и не ставит союзы без угрозы;
+// фаза 2 (форты, вассалы, оборонительные союзы, редкие стычки): до 3200 дня; с 3200 — полные войны
+export const EARLY_DAYS = 1800;
+export const FULL_WAR_DAYS = 3200;
 export const PREP_DAYS = [2, 3];         // за сколько дней до объявления войны бот стягивает армии и предупреждает
 export const THREAT_LIM = 40;            // опасение экспансии игрока, с которого соседи не воюют друг с другом
 export const ROLES = ['trader', 'builder', 'conqueror', 'opportunist'];
@@ -123,13 +127,15 @@ export function chanceAlliance(d, ctx, a, b) {
   if (relOf(d, a, b) < allyMinRel(d, a, b)) return 0;
   let common = 0;
   for (const x of warsOf(d, a)) if (hostile(d, b, x)) common++;
-  return Math.round(clamp(relOf(d, a, b) * 0.9 - 12 + common * 15 + (bothThreat(d, a, b) ? 25 : 0), 0, 95));
+  return Math.round(clamp(relOf(d, a, b) * 0.9 - 12 + common * 15 + (bothThreat(d, a, b) ? 25 : 0) + techAdd(ctx.econs[a], 'allyChance'), 0, 95));
 }
 export const ratio = (ctx, a, b) => strength(ctx, a) / (strength(ctx, b) + 1);
+// сила, с которой a может требовать дань у b: 2.5, с «Вассальным правом» — 2.0
+export const vassalNeed = (ctx, a) => techSet(ctx.econs[a], 'vassalRatio', VASSAL_RATIO);
 export function chanceVassal(d, ctx, a, b) {
-  const r = ratio(ctx, a, b);
-  if (r < VASSAL_RATIO) return 0;
-  return Math.round(clamp(55 + (r - VASSAL_RATIO) * 12 - relOf(d, a, b) * 0.1 + (hostile(d, a, b) ? 20 : 0), 5, 95));
+  const r = ratio(ctx, a, b), need = vassalNeed(ctx, a);
+  if (r < need) return 0;
+  return Math.round(clamp(55 + (r - need) * 12 - relOf(d, a, b) * 0.1 + (hostile(d, a, b) ? 20 : 0), 5, 95));
 }
 export function chanceTerritory(d, ctx, a, b) {
   const r = ratio(ctx, a, b), l = lead(d, a, b);
@@ -193,10 +199,14 @@ function say_war(d, ctx, a, b) {
   else if (a === 0) say(d, `Вы объявили войну: ${nm(ctx, b)}`, false);
   else if (alliesOf(d, 0).some(x => x === a || x === b)) say(d, `${nm(ctx, a)} объявила войну ${nm(ctx, b)} (ваш союзник втянут)`, false);
 }
+// длина перемирия в секундах: случайно от TRUCE_DAYS[0] до TRUCE_DAYS[1] игровых дней
+const truceLen = d => (TRUCE_DAYS[0] + Math.floor(d.rand() * (TRUCE_DAYS[1] - TRUCE_DAYS[0] + 1))) * DAY_SEC;
 function makeTruce(d, a, b) {
   setStatus(d, a, b, 'truce');
-  d.until[a * d.n + b] = d.until[b * d.n + a] = d.t + TRUCE_TIME;
+  const len = truceLen(d);
+  d.until[a * d.n + b] = d.until[b * d.n + a] = d.t + len;
   d.wars.delete(pk(d, a, b));
+  return len;
 }
 
 export function startCasus(d, ctx, a, b) {
@@ -244,10 +254,10 @@ function peaceDeal(d, ctx, a, b, payerIsA = false) {
       if (ea.res.gold < PEACE_TRIBUTE) return fail(`${nm(ctx, b)} просит ${PEACE_TRIBUTE} золота контрибуции: не хватает`);
       ea.res.gold -= PEACE_TRIBUTE; ctx.econs[b].res.gold += PEACE_TRIBUTE;
     }
-    makeTruce(d, a, b);
+    const len = makeTruce(d, a, b);
     d.rel[a * d.n + b] = d.rel[b * d.n + a] = Math.max(relOf(d, a, b), -30);
     d.offers = d.offers.filter(o => !(o.type === 'peace' && ((o.from === a && o.to === b) || (o.from === b && o.to === a))));
-    return done(`Мир с ${nm(ctx, b)}. Перемирие ${fmtTime(TRUCE_TIME)}`);
+    return done(`Мир с ${nm(ctx, b)}. Перемирие ${fmtTime(len)}`);
   }
   setCd(d, 'peace', a, b); addRel(d, a, b, -3);
   return fail(`${nm(ctx, b)} отвергла мир`);
@@ -259,7 +269,7 @@ export function proposeAlliance(d, ctx, a, b) {
   if (s === 'war') return fail('Сначала закончите войну');
   if (s === 'alliance') return fail('Уже союзники');
   if (s === 'vassal') return fail('Вассал и сюзерен не заключают альянс');
-  if (relOf(d, a, b) < allyMinRel(d, a, b)) return fail(`Нужны отношения от +${allyMinRel(d, a, b)}`);
+  if (relOf(d, a, b) < allyMinRel(d, a, b)) return fail(`Нужны отношения от +${allyMinRel(d, a, b)}`);   // порог учитывает «Посольский приказ»
   if (cdLeft(d, 'ally', a, b) > 0) return fail('Повторить можно через ' + fmtTime(cdLeft(d, 'ally', a, b)));
   if (d.rand() * 100 < chanceAlliance(d, ctx, a, b)) {
     setStatus(d, a, b, 'alliance'); addRel(d, a, b, 10);
@@ -334,8 +344,8 @@ export function demandVassal(d, ctx, a, b) {
   if (s === 'alliance') return fail('Союзника нельзя сделать вассалом');
   if (s === 'vassal') return fail('Уже вассал');
   if (d.vassalOf[b] >= 0 || d.vassalOf[a] >= 0) return fail('Эта страна уже связана вассальной клятвой');
-  const r = ratio(ctx, a, b);
-  if (r < VASSAL_RATIO) return fail(`Нужна армия сильнее в ${VASSAL_RATIO} раза (сейчас ×${r.toFixed(1)})`);
+  const r = ratio(ctx, a, b), need = vassalNeed(ctx, a);
+  if (r < need) return fail(`Нужна армия сильнее в ${need} раза (сейчас ×${r.toFixed(1)})`);
   if (cdLeft(d, 'vassal', a, b) > 0) return fail('Повторить можно через ' + fmtTime(cdLeft(d, 'vassal', a, b)));
   if (d.rand() * 100 < chanceVassal(d, ctx, a, b)) {
     d.wars.delete(pk(d, a, b));
@@ -374,9 +384,10 @@ export function giveTerritory(d, ctx, a, b, idx) {
   transfer(ctx, idx, b);
   addRel(d, a, b, GIVE_REL);
   const s = statusOf(d, a, b);
-  if (s === 'neutral' || s === 'war') makeTruce(d, a, b);
-  else if (s === 'truce') d.until[a * d.n + b] = d.until[b * d.n + a] = d.t + TRUCE_TIME;
-  return done(`${cityName(ctx.st, idx)} передан: отношения +${GIVE_REL}${s === 'alliance' || s === 'vassal' ? '' : ', перемирие ' + fmtTime(TRUCE_TIME)}`);
+  let len = 0;                                                  // перемирие: 0 — если союз или вассалитет
+  if (s === 'neutral' || s === 'war') len = makeTruce(d, a, b);
+  else if (s === 'truce') { len = truceLen(d); d.until[a * d.n + b] = d.until[b * d.n + a] = d.t + len; }
+  return done(`${cityName(ctx.st, idx)} передан: отношения +${GIVE_REL}${len ? ', перемирие ' + fmtTime(len) : ''}`);
 }
 
 // ---------- время ----------
@@ -400,6 +411,7 @@ export function tick(d, dt) {
 // раз в игровой день: отношения, дань, действия ботов
 export function dayTick(d, ctx, day) {
   syncTrade(d, ctx);
+  d.allyAdj = ctx.econs.map(e => techAdd(e, 'allyRel'));       // поправка порога союза по технологиям (Посольский приказ)
   updateThreat(d, ctx);
   const n = d.n, R = d.rand;
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
@@ -429,7 +441,11 @@ export const hasRam = (ctx, id) => !!ctx.W && ctx.W.squads.some(q => q.owner ===
 export const canStrike = (ctx, a, b) => armyPower(ctx, a) >= defensePower(ctx, b);
 export const threatened = (d, a) => d.threat[a] >= THREAT_LIM;
 export function bothThreat(d, a, b) { return threatened(d, a) && threatened(d, b); }
-export function allyMinRel(d, a, b) { return bothThreat(d, a, b) ? 15 : ALLY_MIN_REL; }
+// порог отношений для союза: 40 (15 при общей угрозе); «Посольский приказ» у любой из сторон снижает на 10
+export function allyMinRel(d, a, b) {
+  const adj = x => (d.allyAdj && d.allyAdj[x]) || 0;
+  return (bothThreat(d, a, b) ? 15 : ALLY_MIN_REL) + Math.min(adj(a), adj(b));
+}
 
 // проиграла: пала столица, потерян город или армия упала ниже 40% от начала войны
 export function defeated(d, ctx, a, b) {
@@ -501,7 +517,7 @@ function bot(d, ctx, a, day) {
     if (b !== a && statusOf(d, a, b) === 'neutral' && relOf(d, a, b) >= 10) proposeTrade(d, ctx, a, b);
   }
   // 4. альянсы: под угрозой игрока соседи объединяются оборонительно
-  if (R() < (threatened(d, a) ? 0.06 : 0.02)) {
+  if ((!early || threatened(d, a)) && R() < (threatened(d, a) ? 0.06 : 0.02)) {   // в фазе 1 — только под угрозой игрока
     const b = Math.floor(R() * n);
     if (b !== a && statusOf(d, a, b) === 'neutral' && relOf(d, a, b) >= allyMinRel(d, a, b)) {
       if (b === 0) { if (!hasOffer(d, 'alliance', a, 0)) { d.offers.push({ type: 'alliance', from: a, to: 0, until: d.t + OFFER_TIME }); say(d, `${nm(ctx, a)} предлагает альянс`, false); } }
@@ -510,14 +526,15 @@ function bot(d, ctx, a, day) {
   }
   if (d.vassalOf[a] >= 0) return;
   // 5. вассалитет: оппортунист требует дань только от воюющих
-  if (R() < 0.01 && !threatened(d, a)) {
+  if (!early && R() < 0.01 && !threatened(d, a)) {                 // дань — с фазы 2
     const b = 1 + Math.floor(R() * (n - 1));
-    if (b !== a && ratio(ctx, a, b) >= VASSAL_RATIO && d.vassalOf[b] < 0 && (role !== 'opportunist' || warsOf(d, b).length > 0)) demandVassal(d, ctx, a, b);
+    if (b !== a && ratio(ctx, a, b) >= vassalNeed(ctx, a) && d.vassalOf[b] < 0 && (role !== 'opportunist' || warsOf(d, b).length > 0)) demandVassal(d, ctx, a, b);
   }
   // 6. обоснование войны: только после ранней фазы; шанс зависит от характера
   if (early) return;
   const mine = d.cb.some(c => c.from === a) || d.ready.some(c => c.from === a);
-  const chance = { trader: 0, builder: 0.02, conqueror: 0.1, opportunist: 0.05 }[role] ?? 0.04;
+  // в фазе 2 стычки редки (×0.2); с FULL_WAR_DAYS — полные войны
+  const chance = ({ trader: 0, builder: 0.02, conqueror: 0.1, opportunist: 0.05 }[role] ?? 0.04) * (day < FULL_WAR_DAYS ? 0.2 : 1);
   if (chance === 0 || mine || warsOf(d, a).length || ctx.econs[a].res.gold < CASUS_COST + 40 || R() > chance) return;
   const cap = ctx.st.countries[a];
   const cand = [];
