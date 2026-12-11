@@ -1,6 +1,6 @@
 // Стратегический слой: страны, столицы, владельцы провинций, время и расширение. Без DOM.
-import { GRID } from './map.js?v=400';
-import { createDiplomacy, tick as tickDiplomacy, DAY_SEC } from './diplomacy.js?v=400';
+import { GRID } from './map.js?v=410';
+import { createDiplomacy, tick as tickDiplomacy, DAY_SEC } from './diplomacy.js?v=410';
 
 export const DAY_LENGTH = DAY_SEC;    // реальных секунд на игровой день при скорости 1 (3.0; 1.5 на 2x, 0.3 на ×10)
 export const EXPAND_EVERY = 2;        // раз в столько дней страны занимают соседние земли

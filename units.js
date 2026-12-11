@@ -1,8 +1,8 @@
 // Отряды на карте: детализированные бойцы вместо точек. Все фигуры рисуются процедурно один раз в кэш
 // (тип, цвет страны, 5 ракурсов + зеркало, кадр позы) и дальше только копируются на холст fx.
 // Динамика поверх кэша: штандарт, пыль, дуги ударов, искры, летящие стрелы, павшие бойцы.
-import { COLORS } from './strategy.js?v=400';
-import { TYPES, count } from './world.js?v=400';
+import { COLORS } from './strategy.js?v=410';
+import { TYPES, count } from './world.js?v=410';
 
 const TAU = Math.PI * 2, INK = '#1a1817';
 const C = {
@@ -13,7 +13,7 @@ const C = {
 const COATS = [['#6e4228', '#2d1a10'], ['#2a292b', '#121113'], ['#cfc9be', '#8d8679']];
 const BOX = { cavalry: 56, ram: 84 };                          // сторона кадра спрайта в единицах мира (по умолчанию 40)
 const RANGED = new Set(['archer', 'crossbowman', 'sniper']);
-import { M as PROP } from './proportions.js?v=400';
+import { M as PROP } from './proportions.js?v=410';
 const MAX_FIG = 10;
 const SF = PROP.SOLDIER / 16;                 // боец 7 м: прежний спрайт (≈16 м) уменьшен до соразмерного воротам 36 м и стене 18 м
 
@@ -269,6 +269,26 @@ const figCount = s => {
 const radiusWorld = s => 2 * (s.type === 'battering_ram' ? 26 : Math.max(22, Math.ceil(Math.sqrt(figCount(s) * 1.4)) * (s.type === 'cavalry' ? 9 : 6.5) + 7));   // ×2 вместе с бойцами
 export const squadRadiusPx = (s, cam) => Math.max(10, radiusWorld(s) * cam.scale);
 
+// слоты строя (условные единицы: lx — вперёд, ly — вбок): line — две шеренги, wedge — треугольник остриём вперёд, square — плотный квадрат
+function slotsOf(s, n, gap) {
+  const out = [];
+  if (s.formation === 'wedge') {
+    const rowsW = [];
+    for (let left = n, k = 0; left > 0; k++) { const m = Math.min(left, k + 1); rowsW.push(m); left -= m; }
+    const R = rowsW.length;
+    rowsW.forEach((m, k) => { for (let c = 0; c < m; c++) out.push({ lx: ((R - 1) / 2 - k) * gap * 0.95, ly: (c - (m - 1) / 2) * gap }); });
+    return out;
+  }
+  const sq = s.formation === 'square';
+  const per = sq ? Math.ceil(Math.sqrt(n)) : Math.max(2, Math.ceil(n / 2)), rows = Math.ceil(n / per);
+  for (let i = 0; i < n; i++) {
+    const row = Math.floor(i / per), col = i % per, inRow = row === rows - 1 ? n - row * per : per;
+    const lx = -(row - (rows - 1) / 2) * gap * (sq ? 0.95 : 0.9);
+    const ly = (col - (inRow - 1) / 2) * gap * (sq ? 0.9 : 1) + (!sq && row % 2 ? gap * 0.2 : 0);
+    out.push({ lx, ly });
+  }
+  return out;
+}
 function layout(s) {                                                               // позиции фигур в мире, строй повёрнут по направлению
   const n = figCount(s), gap = (s.type === 'cavalry' ? 21 : 15) * SF * 1.1, cs = Math.cos(s.face), sn = Math.sin(s.face), out = [];
   if (s.type === 'battering_ram') {
@@ -279,14 +299,11 @@ function layout(s) {                                                            
     }
     return out;
   }
-  const per = Math.max(1, Math.round(Math.sqrt(n * 1.4))), rows = Math.ceil(n / per), bearer = n >= 3 ? Math.floor(n / 2) : -1;
-  for (let i = 0; i < n; i++) {
-    const row = Math.floor(i / per), col = i % per, inRow = row === rows - 1 ? n - row * per : per;
-    const lx = -(row - (rows - 1) / 2) * gap * 0.9, ly = (col - (inRow - 1) / 2) * gap + (row % 2 ? gap * 0.2 : 0);
-    out.push({ x: s.x + lx * cs - ly * sn, y: s.y + lx * sn + ly * cs, kind: i === bearer ? 'standard_bearer' : s.type, i });
-  }
+  const bearer = n >= 3 ? Math.floor(n / 2) : -1;
+  slotsOf(s, n, gap).forEach((p, i) => out.push({ x: s.x + p.lx * cs - p.ly * sn, y: s.y + p.lx * sn + p.ly * cs, kind: i === bearer ? 'standard_bearer' : s.type, i }));
   return out;
 }
+
 const SPRITE_KIND = { sniper: 'archer', artillery: 'infantry', tank: 'infantry' };    // старые типы из сохранений
 const dirOf = face => { const dx = Math.cos(face), dy = Math.sin(face); return { d: Math.round(Math.atan2(Math.abs(dx), dy) / (Math.PI / 4)), mirror: dx < -0.01 }; };
 const fract = v => v - Math.floor(v);

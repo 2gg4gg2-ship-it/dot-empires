@@ -1,20 +1,20 @@
 // Мир на общей карте: здания в любой точке своих земель, отряды точек, поиск пути по суше и дорогам,
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
-import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=400';
-import { claimAround } from './strategy.js?v=400';
-import { MOUNT_H } from './mountains.js?v=400';
-import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=400';
-import { planSpurs } from './spur.js?v=400';
-import { CITY_RATIO } from './proportions.js?v=400';
-import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=400';
-import { dropBank } from './water.js?v=400';
-import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=400';
-import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=400';
-import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=400';
+import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=410';
+import { claimAround } from './strategy.js?v=410';
+import { MOUNT_H } from './mountains.js?v=410';
+import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=410';
+import { planSpurs } from './spur.js?v=410';
+import { CITY_RATIO } from './proportions.js?v=410';
+import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=410';
+import { dropBank } from './water.js?v=410';
+import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=410';
+import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=410';
+import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=410';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY, troopLock, supplied,
-} from './economy.js?v=400';
+} from './economy.js?v=410';
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)
@@ -350,16 +350,25 @@ export function stepWorld(map, W, dt) {
     if (!s.solo || s.fight || s.hp <= 0) continue;
     const p = sq.find(q => q.id === s.solo && q.owner === s.owner && q.hp > 0);
     if (!p) { s.solo = null; continue; }
-    if (Math.hypot(p.x - s.x, p.y - s.y) < 16) { p.hp = Math.min(p.maxHp + s.maxHp, p.hp + s.hp); p.maxHp += s.maxHp; s.hp = 0; }
+    if (Math.hypot(p.x - s.x, p.y - s.y) < 16) { p.hp = Math.min(p.maxHp + s.maxHp, p.hp + s.hp); p.maxHp += s.maxHp; s.merged = true; }
   }
+  for (const s of sq) {                                            // боец из роспуска дошёл до точки сбора: вливается в ядро отряда
+    if (!s.grp || s.lead || s.fight || s.hp <= 0 || s.panic) continue;
+    if (Math.hypot(s.rally.x - s.x, s.rally.y - s.y) > 40) continue;
+    const core = sq.find(q => q.grp === s.grp && q.lead && q.hp > 0 && !q.merged);
+    if (core) { core.hp += s.hp; core.maxHp += s.maxHp; s.merged = true; }
+    else s.lead = true;                                            // первый пришедший становится ядром
+  }
+  for (const s of sq) if (s.lead && !sq.some(q => q !== s && q.grp === s.grp && q.hp > 0 && !q.merged)) { s.grp = null; s.lead = false; s.rally = null; }
   const dead = [];
   for (const s of sq) {
+    if (s.merged) continue;                                       // влитый в отряд боец не считается потерей
     s.morale -= s.pendMor;
     if (!s.bannerDown && s.hp - s.pend <= s.maxHp * 0.5) { s.bannerDown = true; s.morale -= 12; }   // знаменосец пал
     s.hp -= s.pend;
     if (s.hp <= 0) dead.push(s.id);
   }
-  if (dead.length) { if (W.onLost) for (const s of sq) if (s.hp <= 0) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0); }
+  if (dead.length || sq.some(s => s.merged)) { if (W.onLost) for (const s of sq) if (s.hp <= 0 && !s.merged) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0 && !s.merged); }
   for (const s of W.squads) {
     updateMorale(s, dt, hubNear(W, s));
     if (!s.panic && s.morale <= PANIC_AT) startPanic(map, W, s);
@@ -482,6 +491,31 @@ export function restoreSites(map, econs, W) {
       if (w.segs[i] && w.segs[i].gate) gateRoad(map, econs, W, w.ax + (w.bx - w.ax) * (i + 0.5) / n, w.ay + (w.by - w.ay) * (i + 0.5) / n);
     }
   });
+}
+
+// Полный роспуск: каждый боец отряда становится отдельным отрядом; все держат точку сбора (место отряда)
+export function scatterSquad(W, parent) {
+  if (parent.type === 'battering_ram' || parent.hp <= 0) return null;
+  const n = count(parent);
+  if (n < 2) return null;
+  initTactics(parent);
+  const grp = parent.id, rally = { x: parent.x, y: parent.y }, r = 10 + 4 * Math.sqrt(n), out = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU;
+    const s = { id: W.nextSquad++, owner: parent.owner, type: parent.type, hp: parent.hp / n, maxHp: parent.maxHp / n,
+      x: parent.x + Math.cos(a) * r, y: parent.y + Math.sin(a) * r, path: null, pi: 0, face: parent.face, fight: 0, pend: 0, chase: 0, dest: null,
+      grp, rally, morale: parent.morale, formation: parent.formation, bannerDown: parent.bannerDown };
+    initTactics(s);
+    out.push(s);
+  }
+  W.squads = W.squads.filter(q => q !== parent).concat(out);
+  return out;
+}
+// «В строй»: рассеянные бойцы группы идут к точке сбора и сливаются в ядро (слияние — в stepWorld)
+export function gatherGroup(map, W, grp) {
+  const members = W.squads.filter(q => q.grp === grp && !q.lead && !q.merged && q.hp > 0);
+  if (!members.length) return 0;
+  return orderMove(map, W, members, members[0].rally.x, members[0].rally.y);
 }
 
 // Микроконтроль: отделить одного бойца от отряда (он становится отдельным отрядом из 1 бойца)

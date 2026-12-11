@@ -2,13 +2,13 @@
 // приграничные форты, подготовка войны со стягиванием армии, походы только при проверке силы,
 // отступление разбитых отрядов. Вызывается раз в день из main.js после botDay.
 // Гарнизон при тревоге ставит осада (siege.js); отступление — botRetreat, раз в секунду.
-import { orderMove, hireCheck, hireSquad } from './world.js?v=400';
-import { holdsOf, gateOut, ALARM_R } from './siege.js?v=400';
-import { placeFort } from './forts.js?v=400';
-import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade, maxManpower } from './economy.js?v=400';
-import { EARLY_DAYS, FULL_WAR_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js?v=400';
-import { initTactics } from './tactics.js?v=400';
-import { SHOOTERS } from './weather.js?v=400';
+import { orderMove, hireCheck, hireSquad } from './world.js?v=410';
+import { holdsOf, gateOut, ALARM_R } from './siege.js?v=410';
+import { placeFort } from './forts.js?v=410';
+import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade, maxManpower } from './economy.js?v=410';
+import { EARLY_DAYS, FULL_WAR_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js?v=410';
+import { initTactics } from './tactics.js?v=410';
+import { SHOOTERS } from './weather.js?v=410';
 
 const CAMPAIGN_FROM_DAY = 1800;   // фаза 2 (редкие пограничные стычки): с 1800 дня; раньше бьют только в ответ на войну
 const CAMPAIGN_CHANCE = 0.35;     // шанс похода в день, если армия готова
@@ -217,31 +217,62 @@ export function botRetreat(map, st, econs, W, dt) {
   }
 }
 
-// тактика ботов: строй по составу врага рядом, раз в секунду игрового времени
+// тактика ботов: эшелоны у врага. Авангард (щиты, копья, пехота) — в 70 px от врага; стрелки и артиллерия —
+// в 170–210 px за ним; конница обходит с фланга на ±130 px клином. Мораль ниже 40 — отход под форт или стену;
+// стрелки, к которым пехота врага подошла вплотную, отступают назад. Раз в секунду игрового времени.
+const FRONT_AT = 70, FLANK_SIDE = 130, ENGAGE_R = 360, NEAR_R = 220, OVERRUN_R = 80;
 let tacT = 0;
-export function botTactics(W, dt) {
+const centroid = list => { let x = 0, y = 0; for (const q of list) { x += q.x; y += q.y; } return { x: x / list.length, y: y / list.length }; };
+const distOf = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export function botTactics(map, econs, W, dt) {
   tacT += dt;
   if (tacT < 1) return;
   tacT = 0;
-  for (const s of W.squads) {
-    if (s.owner <= 0 || s.hp <= 0 || s.panic || s.retreat) continue;
-    initTactics(s);
-    s.formLock = Math.max(0, s.formLock - 1);
-    let n = 0, ranged = 0, cav = 0;
-    for (const e of W.squads) {
-      if (e === s || e.hp <= 0) continue;
-      const foe = W.hostile ? W.hostile(s.owner, e.owner) : e.owner !== s.owner;
-      if (!foe || Math.hypot(e.x - s.x, e.y - s.y) > 220) continue;
-      n++;
-      if (SHOOTERS.has(e.type)) ranged++;
-      if (e.type === 'cavalry') cav++;
+  for (const s of W.squads) { initTactics(s); s.formLock = Math.max(0, (s.formLock || 0) - 1); }
+  const holds = holdsOf(econs, W);
+  const owners = [...new Set(W.squads.filter(s => s.owner > 0 && s.hp > 0).map(s => s.owner))];
+  for (const o of owners) {
+    const mine = W.squads.filter(s => s.owner === o && s.hp > 0 && !s.panic && !s.retreat);
+    if (!mine.length) continue;
+    const A = centroid(mine);
+    const foes = W.squads.filter(e => e.hp > 0 && e.owner !== o && (W.hostile ? W.hostile(o, e.owner) : true) && distOf(e, A) <= ENGAGE_R);
+    if (!foes.length) {                                            // враг далеко: обычный строй, без приказов
+      for (const s of mine) if (s.formation !== 'line' && s.formLock <= 0) { s.formation = 'line'; s.formChange = 2; s.formLock = 4; }
+      continue;
     }
-    let want = 'line';
-    if (n) {
-      if (cav / n >= 0.35 || ranged / n >= 0.4) want = 'square';        // обстрел или конница врага: каре
-      else if (s.type === 'cavalry' && s.fight) want = 'wedge';        // своя конница в атаке: клин
-    }
-    if (want !== s.formation && s.formLock <= 0) { s.formation = want; s.formChange = 2; s.formLock = 4; }
+    const E = centroid(foes);
+    let ux = A.x - E.x, uy = A.y - E.y;
+    const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;        // ось атаки: от врага к своим
+    const px = -uy, py = ux;                                       // перпендикуляр — «вбок» строя
+    mine.forEach((s, i) => {
+      const near = foes.filter(e => distOf(e, s) <= NEAR_R);
+      const cav = near.filter(e => e.type === 'cavalry').length;
+      const ranged = near.filter(e => SHOOTERS.has(e.type)).length;
+      const role = SHOOTERS.has(s.type) ? 'shot' : s.type === 'cavalry' ? 'cav' : 'front';
+      const lat = ((i % 5) - 2) * 26;                              // разброс по ширине строя
+      if (s.morale < 40) {                                         // дух упал: под форт или стену
+        let c = null, cd = Infinity;
+        for (const h of holds) if (h.owner === o) { const d = distOf(h, s); if (d < cd) { cd = d; c = h; } }
+        for (const b of econs[o] ? econs[o].buildings : []) if (b.kind === 'fort' && !b.ruined) { const d = distOf(b, s); if (d < cd) { cd = d; c = b; } }
+        if (c) { orderMove(map, W, [s], c.x, c.y); s.retreat = true; return; }
+      }
+      let tx, ty, want = 'line';
+      if (role === 'cav') {                                        // конница: обход с фланга клином
+        const sg = i % 2 ? 1 : -1;
+        tx = E.x + ux * 40 + px * sg * FLANK_SIDE; ty = E.y + uy * 40 + py * sg * FLANK_SIDE;
+        want = 'wedge';
+      } else if (role === 'shot') {                                // стрелки: за щитами, 170–210 px от врага
+        const overrun = foes.some(e => distOf(e, s) <= OVERRUN_R && !SHOOTERS.has(e.type) && e.type !== 'cavalry');
+        const back = overrun ? FRONT_AT + 170 : 170 + (i % 3) * 20;
+        tx = E.x + ux * back + px * lat; ty = E.y + uy * back + py * lat;
+      } else {                                                     // авангард: щиты и копья прикрывают стрелков
+        tx = E.x + ux * FRONT_AT + px * lat; ty = E.y + uy * FRONT_AT + py * lat;
+        if (cav >= 1 || ranged >= 3) want = 'square';
+      }
+      const cur = s.path ? s.path[s.path.length - 1] : null;
+      if (!cur || Math.hypot(cur[0] - tx, cur[1] - ty) > 30) orderMove(map, W, [s], tx, ty);
+      if (want !== s.formation && s.formLock <= 0) { s.formation = want; s.formChange = 2; s.formLock = 4; }
+    });
   }
 }
 
