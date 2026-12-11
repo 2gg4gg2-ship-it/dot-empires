@@ -171,14 +171,15 @@ export function dailyIncome(econ) {
   };
   add('castle', econ.castle);
   for (const c of econ.cities) add('city', c.lv);
-  for (const b of econ.buildings) add(b.kind, b.lv);
+  for (const b of econ.buildings) if (!b.ruined) add(b.kind, b.lv);
   for (const c of econ.cities) if (c.captured) { inc.gold += CAPTURED_GOLD; inc.food += CAPTURED_FOOD; }   // бывшая столица победителя
-  inc.gold += econ.tribute || 0;           // дань вассала (−) или сюзерену (+), см. diplomacy.js
+  inc.gold += econ.tribute || 0;
+  inc.gold += econ.trade || 0;            // торговые договоры: +5 в день каждому партнёру           // дань вассала (−) или сюзерену (+), см. diplomacy.js
   return inc;
 }
 
-export const barracksLevel = econ => econ.buildings.reduce((a, b) => (b.kind === 'barracks' ? Math.max(a, b.lv) : a), 0);
-export const armyCap = econ => 3 + 3 * econ.buildings.reduce((a, b) => a + (b.kind === 'barracks' ? b.lv : 0), 0);   // отрядов
+export const barracksLevel = econ => econ.buildings.reduce((a, b) => (b.kind === 'barracks' && !b.ruined ? Math.max(a, b.lv) : a), 0);
+export const armyCap = econ => 3 + 3 * econ.buildings.reduce((a, b) => a + (b.kind === 'barracks' && !b.ruined ? b.lv : 0), 0);   // отрядов
 
 // Непрерывный шаг: days — игровых дней за тик (dt * скорость / DAY_SECONDS), secs — игровых секунд (dt * скорость)
 export function stepEconomy(econ, days, secs = days * DAY_SECONDS) {
@@ -204,3 +205,24 @@ export function baseIncome(econ) {
 
 // бонусы бывшей столицы у победителя (захваченный город с сохранённым восьмиугольником)
 export const CAPTURED_GOLD = 15, CAPTURED_FOOD = 10, CAPTURED_POP = 80;
+
+// ---------- быстрый ремонт построек (после разрушений в бою) ----------
+export const QUICK_PCT = 0.16;                       // полное восстановление за 16% базовой стоимости постройки
+export function quickRepairCost(b) {
+  const base = (specOf(b.kind) || {}).cost || { wood: 60, gold: 40 };
+  return { wood: Math.max(3, Math.round((base.wood || 0) * QUICK_PCT)), gold: Math.max(3, Math.round((base.gold || 0) * QUICK_PCT)) };
+}
+export function quickRepairInfo(econ, b) {
+  const need = !!b.ruined || (b.hp ?? maxHpFor(econ, b)) < maxHpFor(econ, b);
+  const cost = quickRepairCost(b);
+  return { need, ok: need && canPay(econ, cost), cost, pct: Math.round(QUICK_PCT * 100) };
+}
+export function quickRepair(econ, b) {
+  const q = quickRepairInfo(econ, b);
+  if (!q.need) return { ok: false, reason: 'здание цело' };
+  if (!canPay(econ, q.cost)) return { ok: false, reason: 'не хватает дерева или золота' };
+  pay(econ, q.cost);
+  b.hp = maxHpFor(econ, b); b.ruined = false;
+  return { ok: true, cost: q.cost };
+}
+

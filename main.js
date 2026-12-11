@@ -6,13 +6,15 @@ import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
-  levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP,
+  levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
 } from './economy.js';
 import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
 import { drawBuildings, buildingAtScreen } from './worldview.js';
 import { drawSquads, squadAtScreen } from './units.js';
 import { drawCastles, drawCities, castleSizePx } from './city.js?v=150';
 import { stepSiege, drawHolds } from './siege.js';
+import { scrollNote } from './ui.js';
+import { drawBuildingState } from './buildings.js';
 import { botCampaign } from './ai.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
@@ -428,7 +430,8 @@ function renderCard(force) {
   const lv = levelOf(econ, b), hp = Math.round(hpOf(econ, b)), mhp = maxHpFor(econ, b);
   const chk = mineB ? canUpgrade(econ, b) : { ok: false, reason: '' };
   const rp = mineB ? repairInfo(econ, b) : null;
-  const key = [b.kind, b.id, lv, hp, chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
+  const qr = mineB && !castle && b.kind !== 'city' ? quickRepairInfo(econ, b) : null;
+  const key = [b.kind, b.id, lv, hp, !!b.ruined, qr ? qr.ok : '', chk.ok, chk.reason, Object.values(econ.res).map(v => Math.floor(v)).join(',')].join('|');
   if (!force && key === cardKey && box.classList.contains('show')) return;
   cardKey = key;
   const done = lv >= MAX_LV;
@@ -437,16 +440,16 @@ function renderCard(force) {
   const pct = Math.max(0, Math.min(100, hp / mhp * 100));
   box.innerHTML =
     `<button class="x" aria-label="Закрыть">✕</button>` +
-    `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${nameOf(econ, b)}</b><small>Ур. ${lv} / ${MAX_LV}</small></div></div>` +
+    `<div class="hd">${svg(KIND_ICON[b.kind])}<div><b>${nameOf(econ, b)}</b><small>Ур. ${lv} / ${MAX_LV}${b.ruined ? ' · разрушено' : ''}</small></div></div>` +
     `<div class="hp"><div class="bar"><i class="${pct < 35 ? 'low' : ''}" style="width:${pct}%"></i></div><span>${hp} / ${mhp} HP</span></div>` +
     (b.kind === 'fort' ? `<div class="ln st"><span>${svg('shield')}Броня</span><b>${fortLv(b).armor}</b></div><div class="ln st"><span>${svg('sword')}Урон</span><b>${fortLv(b).dmg} / ${FORT.every} с</b></div>` : '') +
     `<div class="ln"><span>Прирост</span><b>${netText(b.kind, lv)}</b></div>` +
     (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${netText(b.kind, lv + 1)} · ${mhp + (maxHpOf(b.kind, lv + 1) - maxHpOf(b.kind, lv))} HP</b></div>` : '') +
     (mineB ? `<div class="act"><div class="chips">${done ? '' : chipsHtml(cost)}</div><div class="btns">` +
       (big ? '' : `<button class="rm">Снести</button>`) +
-      `<button class="rp" ${rp.missing > 0 && rp.units > 0 ? '' : 'disabled'}>Починить</button>` +
+      `<button class="rp" ${qr ? (qr.need && qr.ok ? '' : 'disabled') : (rp.missing > 0 && rp.units > 0 ? '' : 'disabled')}>${qr ? 'Починить · ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : 'Починить'}</button>` +
       `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : 'Улучшить'}</button></div></div>` +
-      (rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
+      (qr ? (qr.need ? `<div class="why rpc">Быстрый ремонт за ${qr.pct}% стоимости: полное восстановление</div>` : '') : rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
       (!chk.ok && !done ? `<div class="why">${cap1(chk.reason)}</div>` : '') : `<div class="why" style="color:#a3a593">Чужая страна</div>`);
   box.classList.add('show');
   box.querySelector('.x').onclick = () => { selB = null; renderCard(); };
@@ -459,9 +462,10 @@ function renderCard(force) {
   };
   const rpb = box.querySelector('.rp');
   if (rpb) rpb.onclick = () => {
-    const r = repair(econ, b);
+    const r = qr ? quickRepair(econ, b) : repair(econ, b);
+    if (r.ok && qr) b.fixT = performance.now() / 1000;
     if (!r.ok) { toast(cap1(r.reason), true); return; }
-    toast(r.full ? 'Отремонтировано' : `Отремонтировано частично: +${r.hp} HP`);
+    toast(qr ? 'Здание восстановлено: ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : r.full ? 'Отремонтировано' : `Отремонтировано частично: +${r.hp} HP`);
     resKey = ''; renderCard(true); saveGame();
   };
   const rm = box.querySelector('.rm');
@@ -866,6 +870,7 @@ function showEnd(won) {
 }
 function onSiege(ev) {
   const nm = id => st.countries[id].name;
+  if (ev.type === 'ruin') { if (ev.owner === 0) scrollNote(`Разрушено: ${ev.name}`, true); return; }
   if (ev.type === 'gate') {
     if (ev.owner === 0) banner('Ворота вашей столицы пали! Враг у донжона', true);
     else toast(`Ворота страны ${nm(ev.owner)} пали`);
@@ -934,7 +939,8 @@ function frameBody(now) {
     drawHolds(fxc, cam, dpr, econs, W, t);
     if (foundMode) drawFoundZone();
     // форты рисует render.js (drawWalls) сам; здесь их тень легла бы поверх корпуса башни, поэтому отдаём без фортов
-    drawBuildings(fxc, cam, dpr, econs.map(e => ({ ...e, buildings: e.buildings.filter(b => b.kind !== 'fort') })), selB && selB.kind !== 'castle' && selB.kind !== 'fort' ? selB : null, t, flash);
+    drawBuildings(fxc, cam, dpr, econs.map(e => ({ ...e, buildings: e.buildings.filter(b => b.kind !== 'fort' && !b.ruined) })), selB && selB.kind !== 'castle' && selB.kind !== 'fort' ? selB : null, t, flash);
+    drawBuildingState(fxc, cam, dpr, econs, t);
     if (wallA && (wallMode || placeKind === 'fort')) {                     // золотое кольцо: от какой башни пойдёт следующая стена
       const gx = (wallA.x - cam.x) * cam.scale + cam.viewW / 2, gy = (wallA.y - cam.y) * cam.scale + cam.viewH / 2;
       fxc.save(); fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -961,13 +967,13 @@ function frameBody(now) {
   dipFrame(now);
 }
 
-dipView = createDipView({ $, ctx: dctx, toast, onChange: () => { selB = null; renderCard(); resKey = ''; } });
+dipView = createDipView({ $, ctx: dctx, toast: scrollNote, onChange: () => { selB = null; renderCard(); resKey = ''; } });
 let evtNext = 0;
 function dipFrame(now) {
   const play = screen === 'play' && st && st.dip;
   dipView.tick(now, !!play);
   if (!play && dipView.isOpen) dipView.close();
-  if (play && st.dip.events.length && now > evtNext) { const e = st.dip.events.shift(); toast(e.text, e.bad); evtNext = now + 2600; }
+  if (play && st.dip.events.length && now > evtNext) { const e = st.dip.events.shift(); scrollNote(e.text, e.bad); evtNext = now + 2600; }
 }
 renderBar();
 showScreen('menu');

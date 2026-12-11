@@ -347,10 +347,6 @@ export function botDay(map, st, econs, W, owner, rand, day) {
     for (const b of list) if (upgrade(econ, b).ok) { acted = true; break; }
     if (!acted) upgrade(econ, { kind: 'castle' });
   }
-  if (barracksLevel(econ) >= 1 && rand() < 0.7) {
-    const opts = TROOP_ORDER.filter(t => hireCheck(map, econs, W, owner, t).ok);
-    if (opts.length) hireSquad(map, econs, W, owner, rand() < 0.55 ? opts[0] : opts[Math.floor(rand() * opts.length)]);
-  }
 }
 
 // ---------- основание городов ----------

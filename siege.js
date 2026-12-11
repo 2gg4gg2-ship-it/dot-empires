@@ -3,7 +3,7 @@
 // бой у ворот, переход земель и построек победителю, руины ворот, полоски HP и тревожное кольцо.
 import { TYPES, count, orderMove } from './world.js';
 import { GEOM } from './capital-town.js?v=150';
-import { maxHpOf, TROOPS, canPay, pay } from './economy.js';
+import { maxHpOf, maxHpFor, BUILDINGS, TROOPS, canPay, pay } from './economy.js';
 
 const TAU = Math.PI * 2;
 export const GATE_BASE = 600, GATE_STEP = 300;     // прочность ворот: 600 на ур. 1, +300 за уровень
@@ -125,6 +125,38 @@ function captureHold(h, map, st, econs, W, dip, events) {
   st.version++;
 }
 
+// Разрушение построек: вражеские отряды рядом (при проходе или у цели) крушат здания; у HP <= 0 — руины.
+const BUILD_HIT_R = 34;                            // дистанция до здания, с которой отряд его бьёт
+const BUILD_MUL = { battering_ram: 5, cavalry: 1.2 };   // тараны и конница крушат сильнее пехоты (по умолчанию 0.6)
+export function buildingRuins(econs, W, dt) {
+  W.ruinT = (W.ruinT || 0) + dt;
+  if (W.ruinT < 0.5) return [];                    // считаем раз в полсекунды, этого достаточно
+  const step = W.ruinT; W.ruinT = 0;
+  const hostile = W.hostile || ((a, b) => a !== b);
+  const events = [];
+  for (const e of econs) {
+    if (e.out) continue;
+    for (const b of e.buildings) {
+      if (b.ruined) continue;
+      if (b.hp == null) b.hp = maxHpFor(e, b);
+      let dmg = 0;
+      for (const s of W.squads) {
+        if (s.hp <= 0 || !hostile(s.owner, e.id)) continue;
+        if (Math.hypot(s.x - b.x, s.y - b.y) > BUILD_HIT_R) continue;
+        const T = TYPES[s.type];
+        if (T) dmg += T.dps * count(s) * step * 0.5 * (BUILD_MUL[s.type] || 0.6);
+      }
+      if (dmg > 0) { b.hp -= dmg; b.hitT = 0.4; }
+      else b.hitT = Math.max(0, (b.hitT || 0) - step);
+      if (b.hp <= 0) {
+        b.hp = 0; b.ruined = true; b.hitT = 0;
+        events.push({ type: 'ruin', owner: e.id, kind: b.kind, name: (BUILDINGS[b.kind] || {}).name || 'Постройка' });
+      }
+    }
+  }
+  return events;
+}
+
 // Один шаг осады (вызывается после stepWorld). Возвращает { dead: id погибших, events: баннеры и победа }
 export function stepSiege(map, st, econs, W, dt, dip) {
   const events = [], fallen = [];
@@ -209,6 +241,7 @@ export function stepSiege(map, st, econs, W, dt, dip) {
     if (econs.every((e, i) => i === 0 || e.out)) events.push({ type: 'victory' });
     if (econs[0].out) events.push({ type: 'defeat' });
   }
+  events.push(...buildingRuins(econs, W, dt));
   const dead = [];
   for (const s of sq) if (s.hp <= 0) dead.push(s.id);
   if (dead.length) {

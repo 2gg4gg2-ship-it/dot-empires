@@ -3,18 +3,20 @@
 import { COLORS } from './strategy.js';
 import {
   statusOf, relOf, casusOf, truceLeft, warTime, cooldownLeft, strength, ratio, borderCities, cityName, fmtTime,
-  chancePeace, chanceAlliance, chanceVassal, chanceTerritory,
-  startCasus, declareWar, proposePeace, proposeAlliance, breakAlliance, sendAid, demandVassal, demandTerritory, giveTerritory,
-  STATUS_NAME, CASUS_COST, CASUS_TIME, PEACE_AFTER, ALLY_MIN_REL, VASSAL_RATIO, TRIBUTE, AID_GOLD, AID_RES, AID_REL, GIVE_REL, DAY_SEC,
+  chancePeace, chanceAlliance, chanceVassal, chanceTerritory, chanceTrade,
+  startCasus, declareWar, proposePeace, proposeAlliance, breakAlliance, sendAid, demandVassal, demandTerritory, giveTerritory, proposeTrade, breakTrade,
+  STATUS_NAME, CASUS_COST, CASUS_TIME, PEACE_AFTER, ALLY_MIN_REL, VASSAL_RATIO, TRIBUTE, AID_GOLD, AID_RES, AID_REL, GIVE_REL, DAY_SEC, TRADE_GOLD, TRADE_REL,
 } from './diplomacy.js';
 
 const rgb = id => `rgb(${COLORS[id % COLORS.length].join(',')})`;
+// как бот видит отношения: Враг / Нейтралитет / Торговый партнёр / Союзник / Вассал
+const relWord = (s, rel) => s === 'war' ? 'Враг' : s === 'alliance' ? 'Союзник' : s === 'trade' ? 'Торговый партнёр' : s === 'vassal' ? 'Вассал' : rel <= -30 ? 'Враг' : 'Нейтралитет';
 export const flag = (id, w = 22) =>
   `<svg class="flag" width="${w}" height="${Math.round(w * 0.82)}" viewBox="0 0 22 18" aria-hidden="true"><path d="M3 17V1" stroke="#d9cfb8" stroke-width="2" stroke-linecap="round"/><path d="M3 2h17l-3.5 4.5L20 11H3z" fill="${rgb(id)}" stroke="#0c0d0f" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
 const shield = id =>
   `<svg viewBox="0 0 48 56" width="48" height="56" aria-hidden="true"><path d="M4 4h40v26c0 12-10 20-20 24C14 50 4 42 4 30z" fill="${rgb(id)}" stroke="#b8955a" stroke-width="3" stroke-linejoin="round"/><path d="M24 8v42M8 22h32" stroke="rgba(255,243,196,.55)" stroke-width="3"/><circle cx="24" cy="22" r="5" fill="#d9cfb8" stroke="#0c0d0f" stroke-width="1.5"/></svg>`;
 
-const ROWS = [['war', 'Война'], ['ally', 'Альянс'], ['aid', 'Помощь'], ['vas', 'Дань'], ['terr', 'Территория'], ['give', 'Передача']];
+const ROWS = [['war', 'Война'], ['ally', 'Альянс'], ['trade', 'Торговля'], ['aid', 'Помощь'], ['vas', 'Дань'], ['terr', 'Территория'], ['give', 'Передача']];
 
 export function createDipView({ $, ctx, toast, onChange }) {
   const root = $('dip'), chips = $('cbs');
@@ -24,12 +26,12 @@ export function createDipView({ $, ctx, toast, onChange }) {
   root.innerHTML = `<div class="card dipcard">
     <button class="x" aria-label="Закрыть">✕</button>
     <div class="dh"><div class="coa"></div><div class="dn"><select class="dsel"></select><span class="dst"></span></div></div>
-    <div class="dstats"><span class="sa"></span><span class="sg"></span></div>
+    <div class="dstats"><span class="sa"></span><span class="sg"></span></div><div class="pw" title="Военная мощь: синяя — ваша, красная — их"><i class="me"></i><i class="them"></i></div>
     <div class="rel"><div class="rbar"><i class="mid"></i><b class="pt"></b></div><div class="rv"><span>−100</span><b class="rn"></b><span>+100</span></div></div>
     <div class="acts">${ROWS.map(([k]) => `<div class="act" data-k="${k}"><div class="at"><b></b><small></small><span class="pick"></span></div><span class="pc"></span><button></button></div>`).join('')}</div>
   </div>`;
   const q = s => root.querySelector(s);
-  Object.assign(el, { coa: q('.coa'), sel: q('.dsel'), st: q('.dst'), sa: q('.sa'), sg: q('.sg'), pt: q('.pt'), rn: q('.rn') });
+  Object.assign(el, { coa: q('.coa'), sel: q('.dsel'), st: q('.dst'), sa: q('.sa'), sg: q('.sg'), pt: q('.pt'), rn: q('.rn'), pwMe: q('.pw .me'), pwThem: q('.pw .them') });
   for (const [k] of ROWS) {
     const r = root.querySelector(`.act[data-k="${k}"]`);
     el[k] = { row: r, t: r.querySelector('b'), h: r.querySelector('small'), p: r.querySelector('.pc'), b: r.querySelector('button'), pick: r.querySelector('.pick') };
@@ -52,6 +54,7 @@ export function createDipView({ $, ctx, toast, onChange }) {
     else run(startCasus(d, C(), 0, target));
   };
   el.ally.b.onclick = () => { const { st } = C(), d = st.dip; run(statusOf(d, 0, target) === 'alliance' ? breakAlliance(d, C(), 0, target) : proposeAlliance(d, C(), 0, target)); };
+  el.trade.b.onclick = () => { const { st } = C(), d = st.dip; run(statusOf(d, 0, target) === 'trade' ? breakTrade(d, C(), 0, target) : proposeTrade(d, C(), 0, target)); };
   el.aid.b.onclick = () => run(sendAid(C().st.dip, C(), 0, target, aidMode));
   el.vas.b.onclick = () => run(demandVassal(C().st.dip, C(), 0, target));
   el.terr.b.onclick = () => { if (terrSel.value) run(demandTerritory(C().st.dip, C(), 0, target, Number(terrSel.value))); };
@@ -86,10 +89,11 @@ export function createDipView({ $, ctx, toast, onChange }) {
     el.sel.value = String(t);
     if (el.coa.dataset.id !== String(t)) { el.coa.dataset.id = String(t); el.coa.innerHTML = shield(t); }
     const s = statusOf(d, 0, t), rel = Math.round(relOf(d, 0, t));
-    el.st.textContent = STATUS_NAME[s] + (s === 'truce' ? ' · ' + fmtTime(truceLeft(d, 0, t)) : s === 'war' ? ' · ' + fmtTime(warTime(d, 0, t)) : '') + (d.vassalOf[t] === 0 ? ' (ваш)' : '');
+    el.st.textContent = (relWord(s, rel) === STATUS_NAME[s] ? STATUS_NAME[s] : relWord(s, rel) + ' · ' + STATUS_NAME[s]) + (s === 'truce' ? ' · ' + fmtTime(truceLeft(d, 0, t)) : s === 'war' ? ' · ' + fmtTime(warTime(d, 0, t)) : '') + (d.vassalOf[t] === 0 ? ' (ваш)' : '');
     el.st.className = 'dst s-' + s;
     const sa = strength(c, t), sm = strength(c, 0), sq = c.W ? c.W.squads.filter(x => x.owner === t).length : 0;
     el.sa.textContent = `Армия ${sa} · отрядов ${sq} · ×${(sa / sm).toFixed(1)} от вашей`;
+    const share = sm / ((sa + sm) || 1) * 100; el.pwMe.style.flexBasis = share.toFixed(0) + '%'; el.pwThem.style.flexBasis = (100 - share).toFixed(0) + '%';
     el.sg.textContent = `Казна: ${Math.floor(e.res.gold)} зол · ${Math.floor(e.res.food)} еды · ${Math.floor(e.res.wood)} дер · ${Math.floor(e.res.iron)} жел`;
     el.pt.style.left = (rel + 100) / 2 + '%';
     el.rn.textContent = (rel > 0 ? '+' : rel < 0 ? '−' : '') + Math.abs(rel);
@@ -117,6 +121,12 @@ export function createDipView({ $, ctx, toast, onChange }) {
         rel < ALLY_MIN_REL ? `Нужны отношения ≥ +${ALLY_MIN_REL}` : s === 'war' ? 'Сначала мир' : cdl('ally') > 0 ? 'Повтор через ' + fmtTime(cdl('ally')) : 'Союзники вступают в ваши войны',
         ca, 'Предложить', ok || offer('alliance') && s !== 'war');
     }
+
+    // 2б. торговый договор: +5 золота в день каждой стороне
+    const tr = cdl('trade');
+    if (s === 'trade') set(el.trade, 'Разорвать торговлю', `+${TRADE_GOLD} золота в день каждой стороне`, null, 'Разорвать', true);
+    else set(el.trade, 'Торговый договор', s === 'neutral' ? (tr > 0 ? 'Повтор через ' + fmtTime(tr) : `+${TRADE_GOLD} золота в день · отношения +${TRADE_REL}`) : s === 'war' ? 'Сначала мир' : 'Сейчас недоступно',
+      chanceTrade(d, c, 0, t), 'Заключить', s === 'neutral' && tr <= 0);
 
     // 3. помощь
     set(el.aid, 'Отправить помощь', `Отношения +${AID_REL}`, 100, 'Отправить',

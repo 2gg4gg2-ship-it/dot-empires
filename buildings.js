@@ -1,3 +1,4 @@
+import { maxHpFor } from './economy.js';
 // Спрайты зданий для общей карты в 2.5D: фундамент-двор, падающая тень 45°, фасад, боковая грань, объёмная крыша.
 // Каждое здание рисуется один раз в кэш (worldview.js), каждый кадр рисуются только анимации (лопасти, огонь, дым, флаги).
 // Система координат спрайта: ±100 единиц, (0,0) = центр двора; свет сверху-слева, тень вправо-вниз.
@@ -397,4 +398,67 @@ export const KINDS = {
 // Кузница для столицы: тот же рисунок, что у кузницы на карте (печь, горн, наковальня, бочка), без двора; дым и огонь запечены
 export function drawForgeSprite(c, lv = 3, t = 0.6) {
   c.save(); c.translate(0, SHIFT); forge(c, lv); forgeAnim(c, lv, t); c.restore();
+}
+
+// ---------- состояние построек: полоска HP, щепки и дым при ударе, руины, пыль стройки после починки ----------
+// Форты и их руины рисует render.js (drawWalls). Здесь — обычные постройки; экранные размеры, мировые координаты.
+const TAU2 = Math.PI * 2;
+const hh = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+function bar(ctx, x, y, w, f) {
+  f = Math.max(0, Math.min(1, f));
+  ctx.fillStyle = 'rgba(8,10,6,0.78)'; ctx.fillRect(x - w / 2, y, w, 6);
+  ctx.fillStyle = f > 0.5 ? '#5fd35f' : f > 0.25 ? '#f0c443' : '#e5484d';
+  ctx.fillRect(x - w / 2 + 1, y + 1, Math.max(0, (w - 2) * f), 4);
+  ctx.strokeStyle = 'rgba(235,225,190,0.75)'; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, 5);
+}
+function ruinAt(ctx, x, y, sc, t, seed) {
+  const R = 24 * sc;
+  ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(x + 3 * sc, y + 4 * sc, R, R * 0.55, 0, 0, TAU2); ctx.fill();
+  ctx.fillStyle = '#2b241d'; ctx.beginPath(); ctx.ellipse(x, y, R * 0.9, R * 0.55, 0, 0, TAU2); ctx.fill();
+  for (let i = 0; i < 7; i++) {
+    const a = hh(seed + i) * TAU2, d = R * (0.15 + hh(seed * 3 + i) * 0.6), s = (2 + hh(seed + i * 5) * 3) * sc;
+    ctx.fillStyle = i % 2 ? '#6f6a62' : '#4a4640';
+    ctx.fillRect(x + Math.cos(a) * d - s / 2, y + Math.sin(a) * d * 0.55 - s / 2, s, s * 0.7);
+  }
+  for (let k = 0; k < 3; k++) {
+    const u = (t * 0.2 + k / 3 + hh(seed + k)) % 1;
+    ctx.fillStyle = 'rgba(80,78,74,' + ((1 - u) * 0.5).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(x + Math.sin(u * 4 + k) * 3 * sc + u * 5 * sc, y - u * 24 * sc - 4 * sc, (2 + u * 5) * sc, 0, TAU2); ctx.fill();
+  }
+}
+function chipsAt(ctx, x, y, sc, t, seed, k) {
+  for (let i = 0; i < 6; i++) {
+    const p = (t * 2.2 + i / 6 + hh(seed + i)) % 1, a = hh(seed * 7 + i) * TAU2;
+    const px = x + Math.cos(a) * 14 * sc * (0.5 + p), py = y - 8 * sc - p * 18 * sc;
+    ctx.fillStyle = 'rgba(138,90,50,' + (k * (1 - p)).toFixed(3) + ')';
+    ctx.fillRect(px, py, 2.2 * sc, 1.2 * sc);
+  }
+}
+function dustAt(ctx, x, y, sc, age, seed) {
+  const p = Math.min(1, age / 1.2);
+  ctx.fillStyle = 'rgba(232,220,190,' + ((1 - p) * 0.55).toFixed(3) + ')';
+  for (let i = 0; i < 5; i++) {
+    const a = hh(seed + i) * TAU2, d = (10 + p * 22) * sc;
+    ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.5, (2 + p * 3) * sc, 0, TAU2); ctx.fill();
+  }
+}
+export function drawBuildingState(ctx, cam, dpr, econs, t) {
+  const sc = Math.max(0.6, cam.scale);
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const e of econs) {
+    if (e.out) continue;
+    for (const b of e.buildings) {
+      if (b.kind === 'fort') continue;
+      const x = (b.x - cam.x) * cam.scale + cam.viewW / 2, y = (b.y - cam.y) * cam.scale + cam.viewH / 2;
+      if (x < -90 || y < -90 || x > cam.viewW + 90 || y > cam.viewH + 90) continue;
+      const seed = (b.id || 0) * 37 + e.id * 1009;
+      if (b.ruined) ruinAt(ctx, x, y, sc, t, seed);
+      else if (b.hitT > 0) chipsAt(ctx, x, y, sc, t, seed, Math.min(1, b.hitT / 0.4));
+      if (b.fixT != null && t - b.fixT < 1.2) dustAt(ctx, x, y, sc, t - b.fixT, seed);
+      const mh = maxHpFor(e, b), hp = b.ruined ? 0 : (b.hp ?? mh);
+      if (hp < mh) bar(ctx, x, y - 30 * sc - 12, 40, hp / mh);
+    }
+  }
+  ctx.restore();
 }

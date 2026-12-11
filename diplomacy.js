@@ -14,9 +14,11 @@ export const VASSAL_RATIO = 2.5;
 export const TRIBUTE = 15;           // золота в день
 export const AID_GOLD = 100, AID_RES = 150, AID_REL = 12, GIVE_REL = 45;
 export const COOLDOWN = 30;          // сек между повторными просьбами одного вида
-export const OFFER_TIME = 150;       // сек живёт предложение бота
+export const OFFER_TIME = 150;
+export const TRADE_GOLD = 5, TRADE_REL = 5;     // торговый договор: +5 золота в день каждой стороне, отношения +5
+export const PEACE_TRIBUTE = 60;                // контрибуция, если мир просит сильнейший       // сек живёт предложение бота
 
-export const STATUS_NAME = { neutral: 'Нейтралитет', war: 'Война', alliance: 'Альянс', truce: 'Перемирие', vassal: 'Вассал' };
+export const STATUS_NAME = { neutral: 'Нейтралитет', war: 'Война', alliance: 'Альянс', truce: 'Перемирие', vassal: 'Вассал', trade: 'Торговый партнёр' };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function rng(seed) {
@@ -205,6 +207,11 @@ export function proposePeace(d, ctx, a, b) {
   if (cdLeft(d, 'peace', a, b) > 0) return fail('Повторить можно через ' + fmtTime(cdLeft(d, 'peace', a, b)));
   const chance = chancePeace(d, ctx, a, b);
   if (d.rand() * 100 < chance) {
+    if (strength(ctx, b) > strength(ctx, a)) {          // сильнее нас: просит контрибуцию (бесплатно, если проигрывает)
+      const ea = ctx.econs[a];
+      if (ea.res.gold < PEACE_TRIBUTE) return fail(`${nm(ctx, b)} просит ${PEACE_TRIBUTE} золота контрибуции: не хватает`);
+      ea.res.gold -= PEACE_TRIBUTE; ctx.econs[b].res.gold += PEACE_TRIBUTE;
+    }
     makeTruce(d, a, b);
     d.rel[a * d.n + b] = d.rel[b * d.n + a] = Math.max(relOf(d, a, b), -30);
     d.offers = d.offers.filter(o => !(o.type === 'peace' && ((o.from === a && o.to === b) || (o.from === b && o.to === a))));
@@ -235,6 +242,39 @@ export function breakAlliance(d, ctx, a, b) {
   setStatus(d, a, b, 'neutral'); addRel(d, a, b, -15);
   if (b === 0) say(d, `${nm(ctx, a)} разорвала альянс с вами`, true);
   return done(`Альянс расторгнут: ${nm(ctx, b)}`);
+}
+
+// ---------- торговый договор ----------
+export const chanceTrade = (d, ctx, a, b) => {
+  const s = statusOf(d, a, b);
+  if (s === 'trade') return 100;
+  if (s !== 'neutral') return 0;
+  return Math.round(clamp(45 + relOf(d, a, b) * 0.4, 5, 95));
+};
+export function proposeTrade(d, ctx, a, b) {
+  const s = statusOf(d, a, b);
+  if (s === 'trade') return fail('Торговый договор уже действует');
+  if (s !== 'neutral') return fail(s === 'war' ? 'Сначала мир' : 'Сейчас торговля невозможна');
+  if (cdLeft(d, 'trade', a, b) > 0) return fail('Повторить можно через ' + fmtTime(cdLeft(d, 'trade', a, b)));
+  if (d.rand() * 100 < chanceTrade(d, ctx, a, b)) {
+    setStatus(d, a, b, 'trade'); addRel(d, a, b, TRADE_REL);
+    syncTrade(d, ctx);
+    return done(`Торговый договор с ${nm(ctx, b)}: +${TRADE_GOLD} золота в день каждой стороне`);
+  }
+  setCd(d, 'trade', a, b); addRel(d, a, b, -2);
+  return fail(`${nm(ctx, b)} отказалась от торгового договора`);
+}
+export function breakTrade(d, ctx, a, b) {
+  if (statusOf(d, a, b) !== 'trade') return fail('Нет торгового договора');
+  setStatus(d, a, b, 'neutral'); addRel(d, a, b, -5); syncTrade(d, ctx);
+  return done(`Торговля с ${nm(ctx, b)} прекращена`);
+}
+// доход торговли каждой стране: пересчитывается раз в день и при смене договора
+export function syncTrade(d, ctx) {
+  for (const e of ctx.econs) e.trade = 0;
+  for (let a = 0; a < d.n; a++) for (let b = a + 1; b < d.n; b++) {
+    if (d.status[a * d.n + b] === 'trade') { ctx.econs[a].trade += TRADE_GOLD; ctx.econs[b].trade += TRADE_GOLD; }
+  }
 }
 
 // ---------- помощь ----------
@@ -275,7 +315,13 @@ export function demandVassal(d, ctx, a, b) {
     if (b === 0) say(d, `${nm(ctx, a)} сделала вас вассалом: дань ${TRIBUTE} золота в день`, true);
     return done(`${nm(ctx, b)} стала вассалом: +${TRIBUTE} золота в день`);
   }
-  setCd(d, 'vassal', a, b); addRel(d, a, b, -15);
+  setCd(d, 'vassal', a, b);
+  const eb = ctx.econs[b], bribe = Math.min(200, Math.floor(eb.res.gold * 0.35));
+  if (bribe >= 60 && (a === 0 || b !== 0)) {            // слабый откупается золотом, чтобы не воевать (бот не грабит игрока)
+    eb.res.gold -= bribe; ctx.econs[a].res.gold += bribe; addRel(d, a, b, -4);
+    return done(`${nm(ctx, b)} откупилась: ${bribe} золота, чтобы не воевать`);
+  }
+  addRel(d, a, b, -15);
   return fail(`${nm(ctx, b)} отвергла требование`);
 }
 
@@ -321,6 +367,7 @@ export function tick(d, dt) {
 
 // раз в игровой день: отношения, дань, действия ботов
 export function dayTick(d, ctx, day) {
+  syncTrade(d, ctx);
   const n = d.n, R = d.rand;
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
     const s = d.status[a * n + b], r = d.rel[a * n + b];
@@ -344,6 +391,10 @@ function bot(d, ctx, a, day) {
         say(d, `${nm(ctx, a)} предлагает мир (откройте дипломатию)`, false);
       }
     } else if (a < b && R() < 0.12) proposePeace(d, ctx, a, b);
+  }
+  if (R() < 0.03) {                                     // бот предлагает торговлю соседу в мире
+    const b = 1 + Math.floor(R() * (n - 1));
+    if (b !== a && statusOf(d, a, b) === 'neutral' && relOf(d, a, b) >= 10) proposeTrade(d, ctx, a, b);
   }
   if (R() < 0.02) {
     const b = Math.floor(R() * n);
