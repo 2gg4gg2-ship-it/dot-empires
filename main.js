@@ -10,7 +10,7 @@ import {
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
 } from './economy.js?v=410';
 import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=410';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherGroup, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=410';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, detachFigure, recallSolo, scatterSquad, gatherSquad, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=410';
 import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=410';
 import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=410';
 import { calendarLabel, seasonOf } from './calendar.js?v=410';
@@ -41,25 +41,23 @@ const $ = id => document.getElementById(id);
 #techwin .tt-prog{font-size:11px;margin-bottom:6px;color:#c9b98f}
 #techwin .tt-bar,#techcard .tt-bar{height:6px;border-radius:3px;background:#2a2d31;overflow:hidden;margin-top:3px}
 #techwin .tt-bar i,#techcard .tt-bar i{display:block;height:100%;background:linear-gradient(#f3dc8c,#b8955a)}
-#techwin .tt-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;margin-bottom:8px}
-#techwin .tt-tabs button{flex:none;min-width:0;width:100%;white-space:normal;line-height:1.2;padding:7px 6px;border-radius:6px;border:1px solid #8c6d3f;background:#1c1f22;color:#c9b98f;font-size:12px;font-family:inherit}
+#techwin .tt-tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}
+#techwin .tt-tabs button{flex:none;padding:6px 10px;border-radius:6px;border:1px solid #8c6d3f;background:#1c1f22;color:#c9b98f;font-size:12px;font-family:inherit}
 #techwin .tt-tabs button.on{background:linear-gradient(#a8844c,#6e522b);color:#14100a}
 #techwin .tt-scroll{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:6px 4px 30px}
-#techwin .tt-row{display:flex;justify-content:center;align-items:flex-start;gap:6px}
+#techwin .tt-row{display:flex;justify-content:center;align-items:flex-start;gap:14px}
 #techwin .tt-link{width:2px;height:22px;margin:0 auto;background:#8c6d3f}
-#techwin .tt-sep{align-self:flex-start;margin-top:24px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;line-height:1;color:#e8c970;padding:0}
-#techwin .tt-sep::before,#techwin .tt-sep::after{content:'';width:8px;border-top:1px dashed #8c6d3f}
-#techwin .tt-node{display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;padding:0;width:100px;color:inherit;font-family:inherit}
+#techwin .tt-sep{align-self:center;font-size:12px;color:#e8c970;border-top:1px dashed #8c6d3f;padding:0 2px;min-width:28px;text-align:center}
+#techwin .tt-node{display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;padding:0;width:96px;color:inherit;font-family:inherit}
 #techwin .tt-medal{width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #8c6d3f;background:radial-gradient(#2c2a24,#121210);box-shadow:0 0 0 2px #1b1a16,0 2px 6px rgba(0,0,0,.6)}
 #techwin .tt-medal svg{width:30px;height:30px;color:#c9a34a}
-#techwin .tt-plate{font-size:10px;line-height:1.15;word-break:break-word;max-width:108px;white-space:normal;padding:3px 5px;border-radius:4px;background:#14130f;border:1px solid #8c6d3f;text-align:center;min-height:26px;display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box}
+#techwin .tt-plate{font-size:10px;line-height:1.1;padding:3px 5px;border-radius:4px;background:#14130f;border:1px solid #8c6d3f;text-align:center;min-height:26px;display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box}
 #techwin .st-done .tt-medal{border-color:#f3dc8c;box-shadow:0 0 12px rgba(243,220,140,.55),0 0 0 2px #1b1a16}
 #techwin .st-done .tt-plate{color:#f3dc8c;border-color:#f3dc8c}
 #techwin .st-cur .tt-medal{border-color:#4aa8ff;box-shadow:0 0 10px rgba(74,168,255,.6)}
 #techwin .st-open .tt-medal{border-color:#b8955a}
 #techwin .st-locked,#techwin .st-excl{opacity:.45;filter:grayscale(1)}
 #techwin .st-locked .tt-medal,#techwin .st-excl .tt-medal{border-color:#3a3d3f}
-#tools .tc.tech-open{width:100%;min-width:0;max-width:none;white-space:normal;justify-content:center;text-align:center}
 #techcard{position:fixed;inset:0;z-index:13;background:rgba(0,0,0,.66);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;box-sizing:border-box;font-family:Georgia,serif}
 #techcard .tc-wrap{perspective:900px;width:min(280px,80vw);height:300px}
 #techcard .tc-flip{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .45s;cursor:pointer}
@@ -78,13 +76,20 @@ const $ = id => document.getElementById(id);
 #techcard .tc-st{text-align:center;font-size:13px;color:#c9b98f;padding:8px;border:1px solid #8c6d3f;border-radius:6px}
 #techcard .tc-prog{font-size:12px;color:#c9b98f;text-align:center}
 #techcard .tc-why{font-size:11px;color:#ff9b92;text-align:center}
+#techwin .tt-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;overflow:visible}
+#techwin .tt-tabs button{white-space:normal;text-align:center;font-size:12px;line-height:1.2;padding:7px 6px}
+#techwin .tt-node{width:112px}
+#techwin .tt-plate{max-width:108px;white-space:normal;word-break:break-word;font-size:10px;line-height:1.15;text-align:center;padding:3px 4px;overflow:visible}
+#techwin .tt-sep{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;align-self:center;font-size:12px;color:#e8c970;border-top:none;padding:0;min-width:0}
+#techwin .tt-sep::before,#techwin .tt-sep::after{content:'';display:block;width:14px;border-top:1px dashed #8c6d3f}
+#tools .tc.tech-open{width:100%;min-width:100%;height:auto;min-height:58px;white-space:normal}
 `; document.head.appendChild(s3); }
 // двойной тап по бойцу: выделить только его (отдельный отряд из одного бойца)
 let lastTapAt = null;
 function soloTap(sx, sy) {
   const f = figureAt(W, cam, sx, sy, 0);
   if (!f || f.s.type === 'battering_ram') return false;
-  if (f.s.solo || f.s.grp) { sel = new Set([f.s.id]); selB = null; renderCard(); renderTools(); toast(`Боец: ${TYPES[f.s.type].name}`); return true; }
+  if (f.s.solo) { sel = new Set([f.s.id]); selB = null; renderCard(); renderTools(); toast(`Боец: ${TYPES[f.s.type].name}`); return true; }
   const ns = detachFigure(W, f.s, f.x, f.y);
   if (!ns) { toast('В отряде должен остаться хотя бы один боец', true); return true; }
   sel = new Set([ns.id]); selB = null; renderCard(); renderTools();
@@ -462,10 +467,7 @@ function renderCityTools(tools, block) {
 let towerBtns = [];
 function el(tag, cls, html = '') { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; }
 function setFormation(list, k) {
-  const all = new Set(list);
-  const grps = new Set(list.filter(s => s.grp).map(s => s.grp));
-  for (const g of grps) { for (const q of W.squads) if (q.grp === g) all.add(q); gatherGroup(map, W, g); }   // роспуск выключается: группа собирается в строй
-  for (const s of all) { s.formation = k; s.formChange = 2; }
+  for (const s of list) { if (s.scattered) gatherSquad(map, W, s); s.formation = k; s.formChange = 2; }
   toast(`Строй: ${FORMS[k].name} · отрядов ${list.length}`);
 }
 // ---------- вкладка «Наука»: древо технологий, исследование в игровых днях за казну ----------
@@ -493,24 +495,23 @@ function closeTechWin() {
   if (c) c.remove();
   if (tab === 'tech') { tab = null; renderBar(); renderTools(); }
 }
-function renderTechWin() {
+function renderTechWin(keepScroll = false) {
   if (!techWinOn || !econs.length) return;
   let w = document.getElementById('techwin');
   if (!w) {
     w = document.createElement('div'); w.id = 'techwin';
-    w.innerHTML = '<div class="tt-head"><b>Древо фокусов</b><button data-act="close" class="tt-x-btn">✕</button></div><div class="tt-prog"></div><div class="tt-tabs"></div><div class="tt-scroll"></div>';
     w.addEventListener('click', ev => {
       const t = ev.target.closest('[data-act]'); if (!t) return;
       const a = t.dataset.act;
       if (a === 'close') closeTechWin();
-      else if (a === 'br') { techWinBr = t.dataset.id; w.querySelector('.tt-scroll').scrollTop = 0; renderTechWin(); }
+      else if (a === 'br') { techWinBr = t.dataset.id; renderTechWin(); }
       else if (a === 'node') openTechCard(t.dataset.id);
     });
     document.body.appendChild(w);
   }
-  const e = me();
-  w.querySelector('.tt-tabs').innerHTML = BRANCHES.map(b => `<button data-act="br" data-id="${b.id}" class="${b.id === techWinBr ? 'on' : ''}">${b.name}</button>`).join('');
-  w.querySelector('.tt-scroll').innerHTML = tierRows(techWinBr).map(r => {
+  const e = me(), cur = e.tech && e.tech.cur;
+  const tabs = BRANCHES.map(b => `<button data-act="br" data-id="${b.id}" class="${b.id === techWinBr ? 'on' : ''}">${b.name}</button>`).join('');
+  const tree = tierRows(techWinBr).map(r => {
     let html = '';
     r.forEach((id, j) => {
       const t = TECHS[id], s = techState(e, id);
@@ -519,17 +520,28 @@ function renderTechWin() {
     });
     return `<div class="tt-row">${html}</div>`;
   }).join('<div class="tt-link"></div>');
-  updateTechProg();
+  const prog = cur
+    ? `<div class="tt-prog"><span>Изучается: ${TECHS[cur.id].name} · ${Math.ceil(cur.left)} д. / ${cur.total} д.</span><div class="tt-bar"><i style="width:${((1 - cur.left / cur.total) * 100).toFixed(1)}%"></i></div></div>`
+    : '<div class="tt-prog"><span>Исследований нет · тап по узлу откроет карточку</span></div>';
+  const sc0 = w.querySelector('.tt-scroll'), top0 = keepScroll && sc0 ? sc0.scrollTop : 0;
+  w.innerHTML = `<div class="tt-head"><b>Древо фокусов</b><button data-act="close" class="tt-x-btn">✕</button></div>${prog}<div class="tt-tabs">${tabs}</div><div class="tt-scroll">${tree}</div>`;
+  const sc1 = w.querySelector('.tt-scroll'); if (sc1) sc1.scrollTop = top0;
+  techWinKey = techKey();
 }
-// прогресс исследования: только текст и полоска в шапке; дерево и его прокрутка не перерисовываются
-function updateTechProg() {
-  const w = document.getElementById('techwin'), p = w && w.querySelector('.tt-prog');
-  if (!p || !econs.length) return;
+let techWinKey = '';
+const techKey = () => { const e = me(), cur = e.tech && e.tech.cur; return (cur ? cur.id : '-') + ':' + e.tech.done.length + ':' + techWinBr; };
+// древо не перерисовывается каждый кадр: полная сборка только при смене состояния; прогресс обновляется на месте
+function updateTechWin() {
+  const w = document.getElementById('techwin');
+  if (!w) return;
   const cur = me().tech && me().tech.cur;
-  const html = cur
-    ? `<span>Изучается: ${TECHS[cur.id].name} · ${Math.ceil(cur.left)} д. / ${cur.total} д.</span><div class="tt-bar"><i style="width:${((1 - cur.left / cur.total) * 100).toFixed(1)}%"></i></div>`
-    : '<span>Исследований нет · тап по узлу откроет карточку</span>';
-  if (p.dataset.k !== html) { p.dataset.k = html; p.innerHTML = html; }
+  if (techKey() !== techWinKey) renderTechWin(true);
+  else if (cur) {
+    const sp = w.querySelector('.tt-prog span'), bi = w.querySelector('.tt-prog .tt-bar i');
+    if (sp) sp.textContent = `Изучается: ${TECHS[cur.id].name} · ${Math.ceil(cur.left)} д. / ${cur.total} д.`;
+    if (bi) bi.style.width = `${((1 - cur.left / cur.total) * 100).toFixed(1)}%`;
+  }
+  renderTechCard();
 }
 function openTechCard(id) {
   techCardId = id; techCardKey = ''; renderTechCard(true);
@@ -554,7 +566,7 @@ function renderTechCard(force) {
         const r = startResearch(me(), techCardId);
         if (!r.ok) { toast(`${TECHS[techCardId].name}: ${r.reason}`, true); return; }
         toast(`${TECHS[techCardId].name}: ${TECHS[techCardId].days} д.`);
-        resKey = ''; techCardKey = ''; renderTools(); saveGame(); renderTechWin(); renderTechCard(true);
+        resKey = ''; techCardKey = ''; renderTools(); saveGame(); renderTechWin(true); renderTechCard(true);
       }
     });
     document.body.appendChild(c);
@@ -577,12 +589,12 @@ function renderTechCard(force) {
 }
 // каждый кадр: сообщение о завершении, живой прогресс; перерисовка панели только при смене состояния древа
 function techFrame() {
-  if (techWinOn) { updateTechProg(); renderTechCard(); }
+  if (techWinOn && performance.now() - techWinT > 200) { techWinT = performance.now(); updateTechWin(); }
   const T = me() && me().tech;
   if (!T) return;
-  if (T.fresh) { toast(`Изучено: ${TECHS[T.fresh].name}`); T.fresh = null; if (techWinOn) renderTechWin(); }
+  if (T.fresh) { toast(`Изучено: ${TECHS[T.fresh].name}`); T.fresh = null; }
   const key = T.done.join() + '|' + (T.cur ? T.cur.id : '');
-  if (key !== techViewKey) { techViewKey = key; if (tab === 'tech') renderTools(); if (techWinOn) renderTechWin(); }
+  if (key !== techViewKey) { techViewKey = key; if (tab === 'tech') renderTools(); }
   if (tab === 'tech' && T.cur) {
     const bar = document.querySelector('#tools .tech-bar i'), left = document.querySelector('#tools .tech-left');
     if (bar) bar.style.width = ((1 - T.cur.left / T.cur.total) * 100).toFixed(1) + '%';
@@ -630,14 +642,12 @@ function renderTools() {
     tools.appendChild(block('Управление', ctl));
     const one = sel.size === 1 ? W.squads.find(q => sel.has(q.id)) : null;
     if (one && one.owner === 0 && one.type !== 'battering_ram') {
-      const grouped = !!one.grp, solo = !!one.solo;
-      const bcards = [grouped
-        ? ['army', 'Собрать в строй', () => { const n = gatherGroup(map, W, one.grp); toast(n ? 'Бойцы собираются в строй' : 'Некуда собираться', !n); }]
-        : solo
-          ? ['army', 'В строй', () => { const ok = recallSolo(map, W, one); toast(ok ? 'Боец возвращается в строй' : 'Некуда вернуться', !ok); }]
-          : ['infantry', 'По одному', () => { const ps = scatterSquad(W, one); if (!ps) { toast('Роспуск нужен отряду из двух и более бойцов', true); return; } sel = new Set(ps.map(q => q.id)); selB = null; toast(`Роспуск: ${ps.length} бойцов · тап по бойцу выделит его`); renderCard(); renderTools(); }]
+      const solo = !!one.solo;
+      const bcards = [solo
+        ? ['army', 'В строй', () => { const ok = recallSolo(map, W, one); toast(ok ? 'Боец возвращается в строй' : 'Некуда вернуться', !ok); }]
+        : ['infantry', one.scattered ? 'Собрать в строй' : 'По одному', () => { if (one.scattered) { const k = gatherSquad(map, W, one); toast(k ? `Собираем бойцов: ${k}` : 'Все в строю'); renderTools(); return; } const P = figurePositions(one); const k = scatterSquad(W, one, i => { const b = P[i % P.length], j = i < P.length ? 0 : 9; return { x: b.x + (Math.random() - 0.5) * j, y: b.y + (Math.random() - 0.5) * j }; }); if (!k) { toast('В отряде должен остаться боец', true); return; } sel = new Set([one.id]); toast(`${TYPES[one.type].name}: отряд рассыпан на ${k} бойцов`); renderTools(); }]
       ].map(([i, n, f]) => { const c = el('button', 'tc', `${svg(i)}<span>${n}</span>`); c.onclick = f; return c; });
-      tools.appendChild(block(grouped ? 'Рассеянный боец' : solo ? 'Отдельный боец' : 'Отряд', bcards));
+      tools.appendChild(block(solo ? 'Отдельный боец' : 'Отряд', bcards));
     }
     const mineSel = W.squads.filter(q => sel.has(q.id) && q.owner === 0);
     const fm = FORM_KEYS.map(k => {

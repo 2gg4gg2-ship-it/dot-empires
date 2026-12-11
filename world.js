@@ -350,25 +350,16 @@ export function stepWorld(map, W, dt) {
     if (!s.solo || s.fight || s.hp <= 0) continue;
     const p = sq.find(q => q.id === s.solo && q.owner === s.owner && q.hp > 0);
     if (!p) { s.solo = null; continue; }
-    if (Math.hypot(p.x - s.x, p.y - s.y) < 16) { p.hp = Math.min(p.maxHp + s.maxHp, p.hp + s.hp); p.maxHp += s.maxHp; s.merged = true; }
+    if (Math.hypot(p.x - s.x, p.y - s.y) < 16) { p.hp = Math.min(p.maxHp + s.maxHp, p.hp + s.hp); p.maxHp += s.maxHp; s.hp = 0; }
   }
-  for (const s of sq) {                                            // боец из роспуска дошёл до точки сбора: вливается в ядро отряда
-    if (!s.grp || s.lead || s.fight || s.hp <= 0 || s.panic) continue;
-    if (Math.hypot(s.rally.x - s.x, s.rally.y - s.y) > 40) continue;
-    const core = sq.find(q => q.grp === s.grp && q.lead && q.hp > 0 && !q.merged);
-    if (core) { core.hp += s.hp; core.maxHp += s.maxHp; s.merged = true; }
-    else s.lead = true;                                            // первый пришедший становится ядром
-  }
-  for (const s of sq) if (s.lead && !sq.some(q => q !== s && q.grp === s.grp && q.hp > 0 && !q.merged)) { s.grp = null; s.lead = false; s.rally = null; }
   const dead = [];
   for (const s of sq) {
-    if (s.merged) continue;                                       // влитый в отряд боец не считается потерей
     s.morale -= s.pendMor;
     if (!s.bannerDown && s.hp - s.pend <= s.maxHp * 0.5) { s.bannerDown = true; s.morale -= 12; }   // знаменосец пал
     s.hp -= s.pend;
     if (s.hp <= 0) dead.push(s.id);
   }
-  if (dead.length || sq.some(s => s.merged)) { if (W.onLost) for (const s of sq) if (s.hp <= 0 && !s.merged) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0 && !s.merged); }
+  if (dead.length) { if (W.onLost) for (const s of sq) if (s.hp <= 0) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0); }
   for (const s of W.squads) {
     updateMorale(s, dt, hubNear(W, s));
     if (!s.panic && s.morale <= PANIC_AT) startPanic(map, W, s);
@@ -493,31 +484,6 @@ export function restoreSites(map, econs, W) {
   });
 }
 
-// Полный роспуск: каждый боец отряда становится отдельным отрядом; все держат точку сбора (место отряда)
-export function scatterSquad(W, parent) {
-  if (parent.type === 'battering_ram' || parent.hp <= 0) return null;
-  const n = count(parent);
-  if (n < 2) return null;
-  initTactics(parent);
-  const grp = parent.id, rally = { x: parent.x, y: parent.y }, r = 10 + 4 * Math.sqrt(n), out = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU;
-    const s = { id: W.nextSquad++, owner: parent.owner, type: parent.type, hp: parent.hp / n, maxHp: parent.maxHp / n,
-      x: parent.x + Math.cos(a) * r, y: parent.y + Math.sin(a) * r, path: null, pi: 0, face: parent.face, fight: 0, pend: 0, chase: 0, dest: null,
-      grp, rally, morale: parent.morale, formation: parent.formation, bannerDown: parent.bannerDown };
-    initTactics(s);
-    out.push(s);
-  }
-  W.squads = W.squads.filter(q => q !== parent).concat(out);
-  return out;
-}
-// «В строй»: рассеянные бойцы группы идут к точке сбора и сливаются в ядро (слияние — в stepWorld)
-export function gatherGroup(map, W, grp) {
-  const members = W.squads.filter(q => q.grp === grp && !q.lead && !q.merged && q.hp > 0);
-  if (!members.length) return 0;
-  return orderMove(map, W, members, members[0].rally.x, members[0].rally.y);
-}
-
 // Микроконтроль: отделить одного бойца от отряда (он становится отдельным отрядом из 1 бойца)
 export function detachFigure(W, parent, fx, fy) {
   if (parent.type === 'battering_ram' || count(parent) <= 1) return null;
@@ -532,4 +498,20 @@ export function recallSolo(map, W, s) {
   const p = W.squads.find(q => q.id === s.solo);
   if (!p) { s.solo = null; return false; }
   return orderMove(map, W, [s], p.x, p.y) > 0;
+}
+
+// Роспуск «По одному»: отряд разбегается на отдельных бойцов, командир (первый боец) остаётся на месте
+export function scatterSquad(W, parent, posAt) {
+  if (parent.type === 'battering_ram' || count(parent) <= 1) return 0;
+  let k = 0, guard = 60;
+  while (count(parent) > 1 && guard-- > 0) { const p = posAt(k++); if (!detachFigure(W, parent, p.x, p.y)) break; }
+  parent.scattered = true;
+  return k;
+}
+// Собрать в строй: все рассеянные бойцы бегут к командиру и вливаются обратно (слияние — в stepWorld)
+export function gatherSquad(map, W, parent) {
+  parent.scattered = false;
+  let n = 0;
+  for (const s of W.squads) if (s.solo === parent.id && s.owner === parent.owner && s.hp > 0 && orderMove(map, W, [s], parent.x, parent.y) > 0) n++;
+  return n;
 }
