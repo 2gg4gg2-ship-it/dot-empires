@@ -15,7 +15,7 @@ import { drawCastles, drawCities, castleSizePx } from './city.js?v=150';
 import { stepSiege, drawHolds } from './siege.js';
 import { scrollNote } from './ui.js';
 import { drawBuildingState } from './buildings.js';
-import { botCampaign } from './ai.js';
+import { botCampaign, botRetreat } from './ai.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
 import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=150';
@@ -242,7 +242,7 @@ document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => setS
 // доход идёт непрерывно в кадре (stepEconomy); раз в день только решения ботов
 function onNewDay(day) {
   if (!econs.length) return;
-  for (let i = 1; i < econs.length; i++) { botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day); }
+  for (let i = 1; i < econs.length; i++) { botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day, st.dip); }
   if (st.dip) dipDay(st.dip, dctx(), day);
 }
 const dctx = () => ({ st, econs, W, map });
@@ -914,6 +914,7 @@ function frameBody(now) {
     let guard = 40;
     while (acc >= STEP && guard--) {
       const dead = stepWorld(map, W, STEP);
+      botRetreat(map, st, econs, W, STEP);
       if (dead.length) for (const id of dead) sel.delete(id);
       const sg = stepSiege(map, st, econs, W, STEP, st.dip);
       for (const id of sg.dead) sel.delete(id);
@@ -973,7 +974,7 @@ function dipFrame(now) {
   const play = screen === 'play' && st && st.dip;
   dipView.tick(now, !!play);
   if (!play && dipView.isOpen) dipView.close();
-  if (play && st.dip.events.length && now > evtNext) { const e = st.dip.events.shift(); scrollNote(e.text, e.bad); evtNext = now + 2600; }
+  if (play && st.dip.events.length && now > evtNext) { const e = st.dip.events.shift(); scrollNote(e.text, e.bad, undefined, e.warn); evtNext = now + 2600; }
 }
 renderBar();
 showScreen('menu');
@@ -1025,7 +1026,7 @@ function saveGame() {
 // дипломатия: типизированные массивы и Map превращаем в обычные структуры
 function packDip(d) {
   if (!d) return null;
-  return { n: d.n, t: d.t, rel: Array.from(d.rel), status: d.status, until: Array.from(d.until), wars: [...d.wars], cb: d.cb, ready: d.ready, offers: d.offers, cd: [...d.cd], vassalOf: Array.from(d.vassalOf), lost: d.lost };
+  return { n: d.n, t: d.t, rel: Array.from(d.rel), status: d.status, until: Array.from(d.until), wars: [...d.wars], cb: d.cb, ready: d.ready, offers: d.offers, cd: [...d.cd], vassalOf: Array.from(d.vassalOf), lost: d.lost, role: d.role, threat: Array.from(d.threat), prep: d.prep };
 }
 function unpackDip(p, n, seed) {
   const d = createDiplomacy(n, seed);
@@ -1033,6 +1034,9 @@ function unpackDip(p, n, seed) {
   d.t = p.t; d.rel = Float32Array.from(p.rel); d.status = p.status; d.until = Float32Array.from(p.until);
   d.wars = new Map(p.wars); d.cb = p.cb; d.ready = p.ready; d.offers = p.offers; d.cd = new Map(p.cd);
   d.vassalOf = Int16Array.from(p.vassalOf); d.lost = p.lost;
+  if (p.role) d.role = p.role;
+  if (p.threat) d.threat = Float32Array.from(p.threat);
+  d.prep = p.prep || [];
   return d;
 }
 function loadGame(d) {

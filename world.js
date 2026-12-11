@@ -273,7 +273,7 @@ export function stepWorld(map, W, dt) {
       const d = Math.hypot(e.x - s.x, e.y - s.y);
       if (d < bd) { bd = d; best = e; }
     }
-    if (best && bd <= reachOf(s)) {
+    if (best && bd <= reachOf(s) && !s.retreat) {
       s.fight = best.id;
       s.face = Math.atan2(best.y - s.y, best.x - s.x);
       best.pend += T.dps * count(s) * dt * 0.5 * (1 - TYPES[best.type].armor) * (W.morale ? W.morale[s.owner] : 1);
@@ -281,7 +281,7 @@ export function stepWorld(map, W, dt) {
     }
     s.fight = 0;
     s.chase -= dt;
-    if (!s.path && best && bd <= 150 && s.chase <= 0) {      // свободный отряд сам идёт на врага рядом
+    if (!s.path && best && bd <= 150 && s.chase <= 0 && !s.retreat) {      // свободный отряд сам идёт на врага рядом
       s.chase = 1.2;
       const p = findPath(nav, s.x, s.y, best.x, best.y);
       if (p) { s.path = p; s.pi = 0; s.dest = null; }

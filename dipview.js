@@ -5,7 +5,7 @@ import {
   statusOf, relOf, casusOf, truceLeft, warTime, cooldownLeft, strength, ratio, borderCities, cityName, fmtTime,
   chancePeace, chanceAlliance, chanceVassal, chanceTerritory, chanceTrade,
   startCasus, declareWar, proposePeace, proposeAlliance, breakAlliance, sendAid, demandVassal, demandTerritory, giveTerritory, proposeTrade, breakTrade,
-  STATUS_NAME, CASUS_COST, CASUS_TIME, PEACE_AFTER, ALLY_MIN_REL, VASSAL_RATIO, TRIBUTE, AID_GOLD, AID_RES, AID_REL, GIVE_REL, DAY_SEC, TRADE_GOLD, TRADE_REL,
+  STATUS_NAME, CASUS_COST, CASUS_TIME, PEACE_AFTER, ALLY_MIN_REL, VASSAL_RATIO, TRIBUTE, AID_GOLD, AID_RES, AID_REL, GIVE_REL, DAY_SEC, TRADE_GOLD, TRADE_REL, ROLE_NAME, ROLE_DESC, THREAT_LIM,
 } from './diplomacy.js';
 
 const rgb = id => `rgb(${COLORS[id % COLORS.length].join(',')})`;
@@ -25,13 +25,13 @@ export function createDipView({ $, ctx, toast, onChange }) {
 
   root.innerHTML = `<div class="card dipcard">
     <button class="x" aria-label="Закрыть">✕</button>
-    <div class="dh"><div class="coa"></div><div class="dn"><select class="dsel"></select><span class="dst"></span></div></div>
+    <div class="dh"><div class="coa"></div><div class="dn"><select class="dsel"></select><span class="dst"></span><span class="drole" style="display:block;font-size:12px;opacity:.85;margin-top:2px"></span></div></div>
     <div class="dstats"><span class="sa"></span><span class="sg"></span></div><div class="pw" title="Военная мощь: синяя — ваша, красная — их"><i class="me"></i><i class="them"></i></div>
     <div class="rel"><div class="rbar"><i class="mid"></i><b class="pt"></b></div><div class="rv"><span>−100</span><b class="rn"></b><span>+100</span></div></div>
     <div class="acts">${ROWS.map(([k]) => `<div class="act" data-k="${k}"><div class="at"><b></b><small></small><span class="pick"></span></div><span class="pc"></span><button></button></div>`).join('')}</div>
   </div>`;
   const q = s => root.querySelector(s);
-  Object.assign(el, { coa: q('.coa'), sel: q('.dsel'), st: q('.dst'), sa: q('.sa'), sg: q('.sg'), pt: q('.pt'), rn: q('.rn'), pwMe: q('.pw .me'), pwThem: q('.pw .them') });
+  Object.assign(el, { coa: q('.coa'), sel: q('.dsel'), st: q('.dst'), role: q('.drole'), sa: q('.sa'), sg: q('.sg'), pt: q('.pt'), rn: q('.rn'), pwMe: q('.pw .me'), pwThem: q('.pw .them') });
   for (const [k] of ROWS) {
     const r = root.querySelector(`.act[data-k="${k}"]`);
     el[k] = { row: r, t: r.querySelector('b'), h: r.querySelector('small'), p: r.querySelector('.pc'), b: r.querySelector('button'), pick: r.querySelector('.pick') };
@@ -91,6 +91,10 @@ export function createDipView({ $, ctx, toast, onChange }) {
     const s = statusOf(d, 0, t), rel = Math.round(relOf(d, 0, t));
     el.st.textContent = (relWord(s, rel) === STATUS_NAME[s] ? STATUS_NAME[s] : relWord(s, rel) + ' · ' + STATUS_NAME[s]) + (s === 'truce' ? ' · ' + fmtTime(truceLeft(d, 0, t)) : s === 'war' ? ' · ' + fmtTime(warTime(d, 0, t)) : '') + (d.vassalOf[t] === 0 ? ' (ваш)' : '');
     el.st.className = 'dst s-' + s;
+    const role = d.role[t];
+    const roleText = role ? `Характер: ${ROLE_NAME[role]}` + (d.threat[t] >= THREAT_LIM ? ' · опасается вашей экспансии' : '') : '';
+    if (el.role.textContent !== roleText) el.role.textContent = roleText;
+    el.role.title = role ? ROLE_DESC[role] : '';
     const sa = strength(c, t), sm = strength(c, 0), sq = c.W ? c.W.squads.filter(x => x.owner === t).length : 0;
     el.sa.textContent = `Армия ${sa} · отрядов ${sq} · ×${(sa / sm).toFixed(1)} от вашей`;
     const share = sm / ((sa + sm) || 1) * 100; el.pwMe.style.flexBasis = share.toFixed(0) + '%'; el.pwThem.style.flexBasis = (100 - share).toFixed(0) + '%';
