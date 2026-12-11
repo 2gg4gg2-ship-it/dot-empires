@@ -1,20 +1,20 @@
 // Мир на общей карте: здания в любой точке своих земель, отряды точек, поиск пути по суше и дорогам,
 // бой отрядов и поведение ботов. Чистая логика + правка местности под фундаментом (деревья, земля).
-import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=351';
-import { claimAround } from './strategy.js?v=351';
-import { MOUNT_H } from './mountains.js?v=351';
-import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=351';
-import { planSpurs } from './spur.js?v=351';
-import { CITY_RATIO } from './proportions.js?v=351';
-import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=351';
-import { dropBank } from './water.js?v=351';
-import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=351';
-import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=351';
-import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=351';
+import { WORLD_W, WORLD_H, addCityRoad } from './map.js?v=380';
+import { claimAround } from './strategy.js?v=380';
+import { MOUNT_H } from './mountains.js?v=380';
+import { planBranch, drawBranch, BUILD_ZONE, TREE_GAP } from './roads.js?v=380';
+import { planSpurs } from './spur.js?v=380';
+import { CITY_RATIO } from './proportions.js?v=380';
+import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js?v=380';
+import { dropBank } from './water.js?v=380';
+import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js?v=380';
+import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js?v=380';
+import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js?v=380';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY, troopLock, supplied,
-} from './economy.js?v=351';
+} from './economy.js?v=380';
 
 const TAU = Math.PI * 2;
 export const BUILD_SPACING = BUILD_GAP;       // минимальное расстояние между зданиями города: 40 (допустимо 36–45)

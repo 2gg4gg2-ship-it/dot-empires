@@ -1,7 +1,7 @@
 // Слой владения: полупрозрачная заливка цветами стран (только суша, воду шейдер не красит).
 // Перерисовывается только при изменении владений. Границы рисует render.js, выбор столицы — main.js.
-import { WORLD_W, GRID } from './map.js?v=351';
-import { COLORS } from './strategy.js?v=351';
+import { WORLD_W, GRID } from './map.js?v=380';
+import { COLORS } from './strategy.js?v=380';
 
 export const OVER_SIZE = 2048;
 

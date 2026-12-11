@@ -1,38 +1,51 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=351';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=351';
-import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=351';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=380';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=380';
+import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=380';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
-} from './economy.js?v=351';
-import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=351';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=351';
-import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=351';
-import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=351';
-import { calendarLabel, seasonOf } from './calendar.js?v=351';
-import { drawBuildings, buildingAtScreen } from './worldview.js?v=351';
-import { drawSquads, squadAtScreen } from './units.js?v=351';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=351';
-import { stepSiege, drawHolds } from './siege.js?v=351';
-import { scrollNote } from './ui.js?v=351';
-import { drawBuildingState } from './buildings.js?v=351';
-import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=351';
-import { drawLabels } from './labels.js?v=351';
-import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=351';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=351';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=351';
-import { createCamera } from './camera.js?v=351';
-import { makeSprites } from './sprites.js?v=351';
-import { createWaterFx } from './waterfx.js?v=351';
-import { createFpsMeter } from './fps.js?v=351';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=351';
-import { createDipView } from './dipview.js?v=351';
+} from './economy.js?v=380';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=380';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=380';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=380';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=380';
+import { calendarLabel, seasonOf } from './calendar.js?v=380';
+import { drawBuildings, buildingAtScreen } from './worldview.js?v=380';
+import { drawSquads, squadAtScreen } from './units.js?v=380';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=380';
+import { stepSiege, drawHolds } from './siege.js?v=380';
+import { scrollNote } from './ui.js?v=380';
+import { drawBuildingState } from './buildings.js?v=380';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=380';
+import { drawLabels } from './labels.js?v=380';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=380';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=380';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=380';
+import { createCamera } from './camera.js?v=380';
+import { makeSprites } from './sprites.js?v=380';
+import { createWaterFx } from './waterfx.js?v=380';
+import { createFpsMeter } from './fps.js?v=380';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=380';
+import { createDipView } from './dipview.js?v=380';
 
 const $ = id => document.getElementById(id);
+{ const s2 = document.createElement('style'); s2.textContent = `
+#bcard{box-sizing:border-box;max-width:calc(100vw - 16px);overflow:hidden}
+#bcard .act{flex-wrap:nowrap;gap:6px;align-items:center}
+#bcard .act .chips{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.15;white-space:normal;color:#e6dcc0}
+#bcard .btns{display:flex;flex-wrap:nowrap;gap:6px;flex:none}
+#bcard .btns button{padding:7px 9px;font-size:11px;line-height:1.15;white-space:normal;max-width:none}
+#bcard .why{white-space:normal;font-size:10px;line-height:1.15;word-break:break-word}
+#tools .rs{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;font-size:10px;line-height:1.15}
+#tools .tech-head{flex:0 0 calc(100vw - 24px);max-width:none;min-width:0;flex-direction:row;align-items:center;gap:8px;padding:5px 8px}
+#tools .tech-head .tech-title{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;max-width:45%}
+#tools .tech-head .tech-left{font-size:10px;white-space:nowrap;flex:0 0 auto}
+#tools .tech-head .tech-bar{flex:1 1 auto;min-width:60px}
+`; document.head.appendChild(s2); }
 const canvas = $('game');
 const fx = $('fx');
 const fxc = fx.getContext('2d');
@@ -548,6 +561,7 @@ function renderCard(force) {
   const done = lv >= maxLevelOf(b.kind);
   const cost = chk.cost || {};
   const chipsHtml = o => Object.entries(o).map(([r, v]) => `<span class="chip${econ.res[r] >= v ? '' : ' no'}">${svg(RES_ICON[r])}${v}</span>`).join('');
+  const costLine = o => Object.entries(o).map(([r, v]) => `${v} ${{ food: 'ед', wood: 'дер', gold: 'зол', iron: 'жел' }[r] || r}`).join(' · ');
   const pct = Math.max(0, Math.min(100, hp / mhp * 100));
   box.innerHTML =
     `<button class="x" aria-label="Закрыть">✕</button>` +
@@ -559,10 +573,10 @@ function renderCard(force) {
     (b.upg ? `<div class="hp upg"><div class="bar"><i style="width:${Math.round((1 - b.upg.left / b.upg.total) * 100)}%;background:#4aa8ff"></i></div><span>Улучшение до Ур. ${lv + 1}: ещё ${Math.ceil(b.upg.left)} д.</span></div>` : '') +
     `<div class="ln"><span>Прирост</span><b>${netText(b.kind, lv)}</b></div>` +
     (mineB && !done ? `<div class="ln nx"><span>Ур. ${lv + 1}</span><b>${netText(b.kind, lv + 1)} · ${mhp + (maxHpOf(b.kind, lv + 1) - maxHpOf(b.kind, lv))} HP</b></div>` : '') +
-    (mineB ? `<div class="act"><div class="chips">${done ? '' : chipsHtml(cost)}</div><div class="btns">` +
+    (mineB ? `<div class="act"><div class="chips">${done ? '' : costLine(cost)}</div><div class="btns">` +
       (big ? '' : `<button class="rm">Снести</button>`) +
       `<button class="rp" ${qr ? (qr.need && qr.ok ? '' : 'disabled') : (rp.missing > 0 && rp.units > 0 && !b.fix ? '' : 'disabled')}>${qr ? 'Починить · ' + qr.cost.wood + ' дер + ' + qr.cost.gold + ' зол' : (b.fix ? 'Ремонт идёт' : 'Починить')}</button>` +
-      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : b.build ? 'Стройка' : b.upg ? 'Идёт улучшение' : `Улучшить · Ур. ${lv}→${lv + 1}`}</button></div></div>` +
+      `<button class="go" ${chk.ok ? '' : 'disabled'}>${done ? 'Максимум' : b.build ? 'Стройка' : b.upg ? 'Идёт улучшение' : `Улучшить (Ур. ${lv + 1})`}</button></div></div>` +
       (qr ? (qr.need ? `<div class="why rpc">Быстрый ремонт за ${qr.pct}% стоимости: полное восстановление</div>` : '') : rp.missing > 0 ? `<div class="why rpc">Ремонт: 1 дерево + 1 золото за каждые ${REPAIR_STEP} HP · сейчас ${rp.need} + ${rp.need}</div>` : '') +
       (!chk.ok && !done ? `<div class="why">${cap1(chk.reason)}</div>` : '') : `<div class="why" style="color:#a3a593">Чужая страна</div>`);
   box.classList.add('show');

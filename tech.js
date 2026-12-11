@@ -3,22 +3,22 @@
 // mul — множитель эффекта, add — прибавка, set — подмена значения, unlock — открывает возможность.
 
 export const TECHS = {
-  trefield:       { name: 'Трёхполье',              branch: 'economy',   days: 180, cost: { gold: 120, food: 80 },             mul: { food: 1.10 },                     desc: '+10% еды; улучшение построек до Ур. 2' },
-  guilds:         { name: 'Гильдии ремесленников',  branch: 'economy',   days: 240, cost: { gold: 200, wood: 120 },            mul: { gold: 1.10 },                     desc: '+10% золота; улучшение построек до Ур. 3' },
-  stone_roads:    { name: 'Каменные дороги',        branch: 'economy',   days: 300, cost: { gold: 260, wood: 200 },            mul: { income: 1.08 },                   desc: '+8% ко всему производству и налогам' },
-  mint:           { name: 'Монетный двор',          branch: 'economy',   days: 360, cost: { gold: 340, iron: 120 },            mul: { gold: 1.15 },                     desc: '+15% золота' },
-  standing:       { name: 'Постоянное войско',      branch: 'military',  days: 180, cost: { gold: 120, iron: 60 },             add: { army: 2 },                        desc: '+2 отряда в армии' },
-  chainmail:      { name: 'Кольчужный доспех',      branch: 'military',  days: 240, cost: { gold: 200, iron: 120 },            mul: { morale: 1.5 },                    desc: 'боевой дух восстанавливается в 1.5 раза быстрее' },
-  heavy_cav:      { name: 'Тяжёлая кавалерия',      branch: 'military',  days: 300, cost: { gold: 260, iron: 180 },            desc: 'открывает найм конницы' },
-  prof_army:      { name: 'Профессиональная армия', branch: 'military',  days: 420, cost: { gold: 360, iron: 240 },            add: { army: 2, manpower: 100 },         desc: '+2 отряда и +100 к лимиту людей' },
-  earthworks:     { name: 'Земляные валы',          branch: 'siege',     days: 180, cost: { gold: 120, wood: 120 },            mul: { gate: 1.15 },                     desc: 'прочность ворот +15%' },
-  siege_eng:      { name: 'Осадные инженеры',       branch: 'siege',     days: 240, cost: { gold: 200, wood: 160, iron: 60 },  mul: { siege: 1.15 },                    desc: 'осадный урон +15%' },
-  bastions:       { name: 'Каменные бастионы',      branch: 'siege',     days: 300, cost: { gold: 260, wood: 200, iron: 120 }, mul: { gate: 1.30, keep: 1.20 },         desc: 'ворота +30%, донжон столицы +20%' },
-  heavy_rams:     { name: 'Тяжёлые тараны',         branch: 'siege',     days: 420, cost: { gold: 360, iron: 240, wood: 160 }, mul: { ram: 1.30 },                      desc: 'урон тарана +30%' },
-  embassy:        { name: 'Посольский приказ',      branch: 'diplomacy', days: 180, cost: { gold: 120, food: 80 },            add: { allyRel: -10 },                   desc: 'союз доступен при отношениях на 10 ниже' },
-  trade_charters: { name: 'Торговые хартии',        branch: 'diplomacy', days: 240, cost: { gold: 200, food: 120 },           mul: { trade: 1.5 },                     desc: 'торговые договоры дают ×1.5 золота' },
-  vassal_law:     { name: 'Вассальное право',       branch: 'diplomacy', days: 300, cost: { gold: 260, food: 160 },           set: { vassalRatio: 2.0 },               desc: 'дань требует силу ×2.0 вместо ×2.5' },
-  coalitions:     { name: 'Военные коалиции',       branch: 'diplomacy', days: 420, cost: { gold: 360, food: 200, iron: 120 }, add: { allyChance: 15 },                 desc: 'шанс союза +15' },
+  trefield:       { name: 'Трёхполье',              branch: 'economy',   days: 75, cost: { gold: 120, food: 80 },             mul: { food: 1.10 },                     desc: '+10% еды; улучшение построек до Ур. 2' },
+  guilds:         { name: 'Гильдии ремесленников',  branch: 'economy',   days: 80, cost: { gold: 200, wood: 120 },            mul: { gold: 1.10 },                     desc: '+10% золота; улучшение построек до Ур. 3' },
+  stone_roads:    { name: 'Каменные дороги',        branch: 'economy',   days: 85, cost: { gold: 260, wood: 200 },            mul: { income: 1.08 },                   desc: '+8% ко всему производству и налогам' },
+  mint:           { name: 'Монетный двор',          branch: 'economy',   days: 90, cost: { gold: 340, iron: 120 },            mul: { gold: 1.15 },                     desc: '+15% золота' },
+  standing:       { name: 'Постоянное войско',      branch: 'military',  days: 75, cost: { gold: 120, iron: 60 },             add: { army: 2 },                        desc: '+2 отряда в армии' },
+  chainmail:      { name: 'Кольчужный доспех',      branch: 'military',  days: 80, cost: { gold: 200, iron: 120 },            mul: { morale: 1.5 },                    desc: 'боевой дух восстанавливается в 1.5 раза быстрее' },
+  heavy_cav:      { name: 'Тяжёлая кавалерия',      branch: 'military',  days: 85, cost: { gold: 260, iron: 180 },            desc: 'открывает найм конницы' },
+  prof_army:      { name: 'Профессиональная армия', branch: 'military',  days: 90, cost: { gold: 360, iron: 240 },            add: { army: 2, manpower: 100 },         desc: '+2 отряда и +100 к лимиту людей' },
+  earthworks:     { name: 'Земляные валы',          branch: 'siege',     days: 75, cost: { gold: 120, wood: 120 },            mul: { gate: 1.15 },                     desc: 'прочность ворот +15%' },
+  siege_eng:      { name: 'Осадные инженеры',       branch: 'siege',     days: 80, cost: { gold: 200, wood: 160, iron: 60 },  mul: { siege: 1.15 },                    desc: 'осадный урон +15%' },
+  bastions:       { name: 'Каменные бастионы',      branch: 'siege',     days: 85, cost: { gold: 260, wood: 200, iron: 120 }, mul: { gate: 1.30, keep: 1.20 },         desc: 'ворота +30%, донжон столицы +20%' },
+  heavy_rams:     { name: 'Тяжёлые тараны',         branch: 'siege',     days: 90, cost: { gold: 360, iron: 240, wood: 160 }, mul: { ram: 1.30 },                      desc: 'урон тарана +30%' },
+  embassy:        { name: 'Посольский приказ',      branch: 'diplomacy', days: 75, cost: { gold: 120, food: 80 },            add: { allyRel: -10 },                   desc: 'союз доступен при отношениях на 10 ниже' },
+  trade_charters: { name: 'Торговые хартии',        branch: 'diplomacy', days: 80, cost: { gold: 200, food: 120 },           mul: { trade: 1.5 },                     desc: 'торговые договоры дают ×1.5 золота' },
+  vassal_law:     { name: 'Вассальное право',       branch: 'diplomacy', days: 85, cost: { gold: 260, food: 160 },           set: { vassalRatio: 2.0 },               desc: 'дань требует силу ×2.0 вместо ×2.5' },
+  coalitions:     { name: 'Военные коалиции',       branch: 'diplomacy', days: 90, cost: { gold: 360, food: 200, iron: 120 }, add: { allyChance: 15 },                 desc: 'шанс союза +15' },
 };
 for (const [id, t] of Object.entries(TECHS)) t.id = id;
 

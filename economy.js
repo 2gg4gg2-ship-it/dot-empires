@@ -1,6 +1,6 @@
 // Экономика: у каждой страны общая казна, столица, города и здания на карте. Время непрерывное:
 // доход и расход начисляются каждый тик (ratePerDay / DAY_SECONDS * dt * gameSpeed). Чистая логика, без DOM.
-import { TECHS, hasTech, techMod, techAdd, tickResearch } from './tech.js?v=351';
+import { TECHS, hasTech, techMod, techAdd, tickResearch } from './tech.js?v=380';
 
 export const RESOURCES = ['food', 'wood', 'gold', 'iron', 'manpower'];
 export const RES_NAME = { food: 'Еда', wood: 'Дерево', gold: 'Золото', iron: 'Железо', manpower: 'Люди' };
@@ -10,9 +10,9 @@ export const DAY_SECONDS = 3.0;          // один игровой день н�
 export const MAX_LV = 5;
 export const BUILD_MAX = 3;              // потолок уровня ферм, лесопилок, кузниц, рынков и казарм
 export const CITY_MAX = 4;               // потолок уровня столицы и городов
-export const UPG_DAYS = { 1: 120, 2: 240 };   // улучшение здания: Ур. 1→2 — 120 дней, Ур. 2→3 — 240 дней
-export const CITY_UPG_DAYS = { 1: 240, 2: 360, 3: 480, 4: 600 };   // столица и города: Ур. 1→4 — 240–600 дней
-export const BUILD_DAYS = { farm: 45, sawmill: 45, market: 60, forge: 75, barracks: 90 };   // стройка нового здания: 45–90 дней
+export const UPG_DAYS = { 1: 30, 2: 45 };   // улучшение здания: Ур. 1→2 — 30 дней, Ур. 2→3 — 45 дней
+export const CITY_UPG_DAYS = { 1: 60, 2: 90, 3: 105, 4: 120 };   // столица и города: Ур. 1→4 — 60–120 дней
+export const BUILD_DAYS = { farm: 20, sawmill: 20, market: 20, forge: 20, barracks: 20 };   // стройка нового здания: 20 дней (1 мин на 1×)
 export const UPG_TECH = { 1: 'trefield', 2: 'guilds' };   // улучшение постройки требует технологию: Ур.1→2 — Трёхполье, Ур.2→3 — Гильдии
 export const UP_K = 2.5;      // улучшения дороже в 2.5 раза (здания, столица, города)
 export const PROD_K = 1 / 3.5;   // базовый прирост с построек и городов ÷3.5
