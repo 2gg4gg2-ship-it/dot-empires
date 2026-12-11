@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 const canvas = $('game');
 const fx = $('fx');
 const fxc = fx.getContext('2d');
-const PIX = 1.5;                                                  // пиксель мира: 1.5 экранного px (мелкий HD-пиксель-арт, UI остаётся в полном разрешении)
+const PIX = 1;                                                    // нативное разрешение: без дробного даунскейла, каждый пиксель резкий
 const dpr = Math.min(window.devicePixelRatio || 1, 2) / PIX;
 const cam = createCamera(WORLD_W, WORLD_H);
 cam.setInsets(118, 90);     // под верхней панелью ресурсов и нижней панелью: весь мир помещается между ними
@@ -118,6 +118,7 @@ function resize() {
   canvas.height = Math.round(innerHeight * dpr);
   fx.width = canvas.width;
   fx.height = canvas.height;
+  fxc.imageSmoothingEnabled = false;                              // сброс контекста при смене размера
   cam.setView(innerWidth, innerHeight);
   syncDock();
 }
@@ -872,6 +873,7 @@ function frameBody(now) {
   if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
+  fxc.imageSmoothingEnabled = false;
   if (waterFx && (screen === 'pick' || screen === 'play')) waterFx.draw(fxc, cam, dpr, now / 1000);
   if (screen === 'pick' && selected) drawPick();
   if (st && screen === 'play' && W) {

@@ -117,7 +117,8 @@ function ballista(c, aim) {
 export function smoke(c, t, seed, n, size = 1) {
   for (let i = 0; i < n; i++) {
     const u = (t * 0.22 + i / n + hash(seed, i)) % 1, x = Math.sin(u * 5 + i * 1.7) * 3.5 * size + u * 8, y = -u * 30 * size, r = (3 + u * 7) * size;
-    c.fillStyle = `rgba(${52 + u * 50},${50 + u * 50},${48 + u * 50},${(1 - u) * 0.55})`; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+    const px = Math.round(x / 2) * 2, py = Math.round(y / 2) * 2, sz = Math.max(2, Math.round(r / 2) * 2);
+    c.fillStyle = `rgba(${52 + u * 50},${50 + u * 50},${48 + u * 50},${(1 - u) * 0.55})`; c.fillRect(px - sz / 2, py - sz / 2, sz, sz);
   }
 }
 export function cracks(c, seed, R, n) {

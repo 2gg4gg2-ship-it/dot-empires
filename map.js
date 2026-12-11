@@ -315,6 +315,7 @@ export function generateMap(seed = 12345, res = 2) {
   const mx = (a, b, t) => a + (b - a) * t;
   const F = { h: 0, m: 0, d: 0, f: 0 };
   function colorAt(x, y, o) {
+    x = Math.round(x / 2) * 2; y = Math.round(y / 2) * 2;                   // пиксельная сетка 2×2 мировых px
     T.fieldsAt(x, y, F);                                      // высота, влажность, берег и лес за один проход
     const h = F.h, m = F.m, d = F.d;
     const t = smooth(0.3, 0.7, 0.6 * vnoise(x / 240, y / 240, 1) + 0.4 * vnoise(x / 60, y / 60, 2)), n3 = vnoise(x / 17, y / 17, 3);

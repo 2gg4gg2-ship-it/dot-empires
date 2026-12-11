@@ -312,7 +312,8 @@ function vagon(c, x, y) { box(c, x - 16, y - 10, 32, 20, '#6c6f78', 2.4, 3); for
 function smoke(c, x, y, t, k) {
   for (let i = 0; i < 6; i++) {
     const u = (t * 0.3 + i / 6 + k * .17) % 1;
-    circ(c, x + Math.sin(u * 5 + i) * 6 + u * 22, y - u * 70, 5 + u * 13, `rgba(${70 + u * 90},${70 + u * 90},${75 + u * 90},${(1 - u) * .62})`, 0);
+    const px = Math.round((x + Math.sin(u * 5 + i) * 6 + u * 22) / 2) * 2, py = Math.round((y - u * 70) / 2) * 2, sz = Math.max(2, Math.round((5 + u * 13) / 2) * 2);
+    c.fillStyle = `rgba(${70 + u * 90},${70 + u * 90},${75 + u * 90},${(1 - u) * .62})`; c.fillRect(px - sz / 2, py - sz / 2, sz, sz);
   }
 }
 // кузница без рудника: для столицы (вызывается из capital-town.js)
