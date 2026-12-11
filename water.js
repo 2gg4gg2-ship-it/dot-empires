@@ -6,7 +6,7 @@
 //  — маска воды (белым), по которой шейдер не красит воду цветом стран.
 // Всё рисуется в мировых координатах (0..W, 0..H).
 
-import { chamfer } from './terrain.js?v=350';
+import { chamfer } from './terrain.js?v=351';
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
 // палитра воды — как во рвах замков
@@ -334,6 +334,7 @@ export function paintWater(ctx, mctx, water, bank = []) {
   // песочная кромка (пиксельная): внешняя полоса поверх травы, затем влажная земля и ил
   fillRivers(7.5 * G, '#cbb87e'); fillRivers(6.2 * G, '#b09d66');
   strokeLakes(12 * G, '#cbb87e'); strokeLakes(9.5 * G, '#b09d66');
+  fillRivers(7 * G, '#ab955c'); fillRivers(5.2 * G, '#c9b377');                 // песчаная полоса вдоль русла: 4–6 px
   fillRivers(4.2 * G, 'rgba(92,80,52,0.22)'); fillRivers(2.8 * G, WET); fillRivers(1.6 * G, MUD);
   strokeLakes(9 * G, 'rgba(92,80,52,0.22)'); strokeLakes(6 * G, WET); strokeLakes(3.4 * G, MUD);
   // 2. тонкая пена, поверх неё отмель: от пены остаётся только кромка

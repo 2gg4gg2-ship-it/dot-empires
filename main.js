@@ -1,36 +1,36 @@
 // Точка входа: меню, новый мир, выбор столицы и ОДИН общий экран карты мира:
 // стройка в любой точке своей земли, найм и движение отрядов, экономика, боты.
 // Мир 8192x8192: плитки рисуются лениво (см. streamTiles), общий вид запекается один раз.
-import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=350';
-import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=350';
-import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=350';
+import { generateMap, foundRoads, WORLD_W, WORLD_H, CHUNK_SPAN } from './map.js?v=351';
+import { createStrategy, pickCapital, tick, setSpeed, countryAt, ownedBy, COLORS, DAY_LENGTH } from './strategy.js?v=351';
+import { TECHS, BRANCHES, startResearch, techState, botResearch } from './tech.js?v=351';
 import {
   createEconomy, canUpgrade, upgrade, demolish, dailyIncome, stepEconomy, zoneOutput, zoneUpkeep, buildCost, canPay, lacking, armyCap,
   barracksLevel, BUILDINGS, ORDER, TROOPS, TROOP_ORDER, RESOURCES, RES_NAME, RES_GEN, MAX_LV, CITY, cityCost,
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
-} from './economy.js?v=350';
-import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=350';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=350';
-import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=350';
-import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=350';
-import { calendarLabel, seasonOf } from './calendar.js?v=350';
-import { drawBuildings, buildingAtScreen } from './worldview.js?v=350';
-import { drawSquads, squadAtScreen } from './units.js?v=350';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=350';
-import { stepSiege, drawHolds } from './siege.js?v=350';
-import { scrollNote } from './ui.js?v=350';
-import { drawBuildingState } from './buildings.js?v=350';
-import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=350';
-import { drawLabels } from './labels.js?v=350';
-import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=350';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=350';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=350';
-import { createCamera } from './camera.js?v=350';
-import { makeSprites } from './sprites.js?v=350';
-import { createWaterFx } from './waterfx.js?v=350';
-import { createFpsMeter } from './fps.js?v=350';
-import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=350';
-import { createDipView } from './dipview.js?v=350';
+} from './economy.js?v=351';
+import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js?v=351';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js?v=351';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js?v=351';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js?v=351';
+import { calendarLabel, seasonOf } from './calendar.js?v=351';
+import { drawBuildings, buildingAtScreen } from './worldview.js?v=351';
+import { drawSquads, squadAtScreen } from './units.js?v=351';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=351';
+import { stepSiege, drawHolds } from './siege.js?v=351';
+import { scrollNote } from './ui.js?v=351';
+import { drawBuildingState } from './buildings.js?v=351';
+import { botCampaign, botRetreat, botTactics, botFinance } from './ai.js?v=351';
+import { drawLabels } from './labels.js?v=351';
+import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js?v=351';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=351';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=351';
+import { createCamera } from './camera.js?v=351';
+import { makeSprites } from './sprites.js?v=351';
+import { createWaterFx } from './waterfx.js?v=351';
+import { createFpsMeter } from './fps.js?v=351';
+import { hostile, dayTick as dipDay, statusOf, STATUS_NAME, createDiplomacy } from './diplomacy.js?v=351';
+import { createDipView } from './dipview.js?v=351';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -125,11 +125,11 @@ function syncDock() {
 function resize() {
   canvas.width = Math.round(innerWidth * dpr);
   canvas.height = Math.round(innerHeight * dpr);
-  const pix = RENDER_PIXEL > 1 ? 'pixelated' : 'auto';                  // сглаживание CSS: нативно — гладко, пиксельный режим — резкие блоки
+  const pix = 'pixelated';                                              // резкие края без сглаживания: линии, шрифты и бойцы не мылятся
   canvas.style.imageRendering = pix; fx.style.imageRendering = pix;
   fx.width = canvas.width;
   fx.height = canvas.height;
-  fxc.imageSmoothingEnabled = true;                              // сброс контекста при смене размера
+  fxc.imageSmoothingEnabled = false;                             // сброс контекста при смене размера: без сглаживания
   cam.setView(innerWidth, innerHeight);
   syncDock();
 }
@@ -1050,7 +1050,7 @@ function frameBody(now) {
   if (renderer && map && (screen === 'pick' || screen === 'play')) renderer.draw(cam, now / 1000);
   fxc.setTransform(1, 0, 0, 1, 0, 0);
   fxc.clearRect(0, 0, fx.width, fx.height);
-  fxc.imageSmoothingEnabled = true;
+  fxc.imageSmoothingEnabled = false;
   if (waterFx && (screen === 'pick' || screen === 'play')) waterFx.draw(fxc, cam, dpr, now / 1000);
   if (screen === 'pick' && selected) drawPick();
   if (st && screen === 'play' && W) {

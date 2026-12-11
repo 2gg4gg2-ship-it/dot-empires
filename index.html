@@ -9,7 +9,7 @@
   :root { --bg:#0b1118; --panel:rgba(18,26,36,.88); --line:rgba(255,255,255,.08); --text:#eef4f8; --muted:#8fa3b5; --accent:#4fc3f7; --danger:#e5484d; --top:max(10px, env(safe-area-inset-top)); }
   * { box-sizing: border-box; }
   html, body { margin:0; height:100vh; height:100dvh; overflow:hidden; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; }
-  canvas { position:fixed; left:0; top:0; width:100vw; height:100vh; height:100dvh; visibility:hidden; }
+  canvas { position:fixed; left:0; top:0; width:100vw; height:100vh; height:100dvh; visibility:hidden; image-rendering: pixelated; image-rendering: crisp-edges; }
   body.in-game canvas { visibility:visible; }
   #game { z-index:0; }
   #fx { z-index:1; touch-action:none; }
@@ -267,7 +267,7 @@
 <div id="scrolls"></div>
 <div id="banner"></div>
 <div id="toast"></div>
-<link rel="modulepreload" href="forts.js?v=350">
-<script type="module" src="main.js?v=350"></script>
+<link rel="modulepreload" href="forts.js?v=351">
+<script type="module" src="main.js?v=351"></script>
 </body>
 </html>

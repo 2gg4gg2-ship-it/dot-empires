@@ -1,9 +1,9 @@
-import { makeTerrain, LV } from './terrain.js?v=350';
-import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js?v=350';
-import { buildMountains, drawMountains, drawScree, drawRock, MOUNT_H } from './mountains.js?v=350';
-import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js?v=350';
-import { CASTLE_WATER } from './scale.js?v=350';
-import { installDecorAtlas } from './spriteatlas.js?v=350';
+import { makeTerrain, LV } from './terrain.js?v=351';
+import { makeWater, makeBank, paintWater, paintMask, densify } from './water.js?v=351';
+import { buildMountains, drawMountains, drawScree, drawRock, MOUNT_H } from './mountains.js?v=351';
+import { planRoads, drawRoads, TREE_GAP, CASTLE_HALF } from './roads.js?v=351';
+import { CASTLE_WATER } from './scale.js?v=351';
+import { installDecorAtlas } from './spriteatlas.js?v=351';
 // Мир 8192x8192. Данные (высоты, биомы, деревья) лёгкие и считаются по seed; картинка рисуется лениво:
 // мир режется на плитки CHUNK_SPAN x CHUNK_SPAN (16x16 = 256), каждая плитка рисуется на временном холсте
 // 1024x1024 только когда попала в камеру, запекается видеокартой и холст сразу освобождается (см. render.js, main.js).
@@ -373,9 +373,9 @@ export function generateMap(seed = 12345, res = 2) {
           if (!ok(x, y, 10) || T.heightAt(x, y) >= 0.67) continue;
           drawRock(ctx, x, y, rx * 1.3, r);
         }
-        if (r() < 0.4 && fc < 0.3 && hc < 0.66) {                                       // редкие цветы
+        if (fc < 0.3 && hc < 0.66) for (let q = 3 + ((r() * 3) | 0); q > 0; q--) {     // полевые цветочки 2×2 px: 3–5 штук
           const x = cx + r() * CELL, y = cy + r() * CELL;
-          if (ok(x, y, 14)) { ctx.fillStyle = FL[(r() * 4) | 0]; ctx.beginPath(); ctx.arc(x, y, 1.5 * OBJ_K, 0, TAU); ctx.fill(); ctx.fillStyle = '#e8b830'; ctx.beginPath(); ctx.arc(x, y, 0.55 * OBJ_K, 0, TAU); ctx.fill(); }
+          if (ok(x, y, 14)) { ctx.fillStyle = r() < 0.5 ? '#d9c25f' : '#e6e4dc'; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2); }
         }
         if (fc < 0.55 && hc >= LV.PLAIN_MIN && hc < 0.66) {                             // кусты на опушках и полянах
           for (let k = Math.floor(1.6 + r()); k > 0; k--) {
@@ -395,7 +395,7 @@ export function generateMap(seed = 12345, res = 2) {
       }
     }
     ctx.lineCap = 'round';
-    for (const [list, col] of [[light, 'rgba(98,116,64,0.6)'], [dark, 'rgba(18,30,12,0.75)']]) {   // пучки травы: один путь на цвет
+    for (const [list, col] of [[light, '#628741'], [dark, '#3f5e28']]) {   // пучки травы: один путь на цвет
       ctx.strokeStyle = col; ctx.lineWidth = 1.1 * OBJ_K; ctx.beginPath();
       for (let q = 0; q < list.length; q += 4) {
         const x = list[q], y = list[q + 1], h = list[q + 2];
