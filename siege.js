@@ -2,7 +2,7 @@
 // Восьмиугольник, ворота и донжон рисует capital-town.js (спрайт кэшируется по цвету и уровню). Здесь: прочность,
 // бой у ворот, переход земель и построек победителю, руины ворот, полоски HP и тревожное кольцо.
 import { TYPES, count, orderMove } from './world.js';
-import { GEOM } from './capital-town.js?v=150';
+import { GEOM } from './capital-town.js?v=310';
 import { maxHpOf, maxHpFor, BUILDINGS, TROOPS, canPay, pay } from './economy.js';
 
 const TAU = Math.PI * 2;

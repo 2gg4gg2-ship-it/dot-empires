@@ -9,6 +9,8 @@ import { CITY_RATIO } from './proportions.js';
 import { BUILDING_SCALE, K3, BUILD_WATER, BUILD_GAP, BOT_GAP, BUILD_RING } from './scale.js';
 import { dropBank } from './water.js';
 import { civilWallClash, onRoad, CIVIL_R, ROAD_HALF, PATH_HALF } from './clash.js';
+import { weatherOf, shooterReach, speedWeather, detectMult } from './weather.js';
+import { FORMS, CHARGE_T, PANIC_AT, PANIC_END, initTactics, terrainOf, strike, sideOf, updateMorale } from './tactics.js';
 import {
   BUILDINGS, ORDER, TROOPS, TROOP_ORDER, addBuilding, buildCost, canPay, pay, lacking, countKind, canUpgrade, upgrade,
   barracksLevel, armyCap, dailyIncome, levelCap, addCity, cityCost, CITY, troopLock, supplied,
@@ -260,13 +262,52 @@ export function orderMove(map, W, squads, x, y) {
   return ok;
 }
 
-const reachOf = s => Math.max(36, Math.min(TYPES[s.type].range * 0.8, 110));
+const HUB_R = 60;                 // у своего города, форта или столицы: отряд отдыхает и восстанавливает дух
+const reachOf = (s, wx) => Math.max(24, Math.min(TYPES[s.type].range * 0.8, 110)) * shooterReach(wx.kind, s.type);
+// скорость: строй, лес и брод, погода
+function speedMult(s, wx) {
+  let m = speedWeather(wx.kind, s.type) * (FORMS[s.formation] ? FORMS[s.formation].speed : 1);
+  if (s.terr.forest && s.type === 'cavalry') m *= 0.65;      // конница в лесу −35%
+  if (s.terr.ford) m *= 0.6;                                 // брод: −40%
+  return m;
+}
+// свои точки отдыха (столица, города, форты) для каждой страны; обновляет main.js раз в кадр
+export function refreshHubs(W, econs) {
+  W.hubs = econs.map((e, i) => {
+    const out = [];
+    const cap = W.caps[i];
+    if (cap) out.push({ x: cap.x, y: cap.y });
+    for (const c of e.cities || []) out.push({ x: c.x, y: c.y });
+    for (const b of e.buildings) if (b.kind === 'fort' && !b.ruined) out.push({ x: b.x, y: b.y });
+    return out;
+  });
+}
+const hubNear = (W, s) => ((W.hubs && W.hubs[s.owner]) || []).some(h => Math.hypot(h.x - s.x, h.y - s.y) <= HUB_R);
+// паника: бегство к ближайшей своей точке отдыха; у неё отряд стоит и восстанавливает дух
+function startPanic(map, W, s) {
+  s.panic = true;
+  const hubs = (W.hubs && W.hubs[s.owner]) || [];
+  let best = null, bd = Infinity;
+  for (const h of hubs) { const d = Math.hypot(h.x - s.x, h.y - s.y); if (d < bd) { bd = d; best = h; } }
+  if (best && bd > HUB_R) { orderMove(map, W, [s], best.x, best.y); s.retreat = true; }
+  else { s.path = null; s.dest = null; }
+}
+function endPanic(s) { s.panic = false; s.retreat = false; s.path = null; s.dest = null; }
 
-// Один шаг мира: движение, бой. Возвращает id погибших отрядов.
+// Один шаг мира: строй, натиск, фланги и тыл, контр-пики, лес и брод, боевой дух, паника. Возвращает id погибших.
 export function stepWorld(map, W, dt) {
   const sq = W.squads, nav = map.nav;
   const hostile = W.hostile || ((a, b) => a !== b);
-  for (const s of sq) s.pend = 0;
+  const wx = weatherOf(W);
+  for (const s of sq) {
+    initTactics(s);
+    s.pend = 0; s.pendMor = 0;
+    s.terrT -= dt;
+    if (s.terrT <= 0) { s.terr = terrainOf(map, s.x, s.y); s.terrT = 0.3; }
+    if (s.chargeT > 0) s.chargeT = Math.max(0, s.chargeT - dt);
+    if (s.formChange > 0) s.formChange = Math.max(0, s.formChange - dt);
+    if (s.terr.forest && s.type === 'cavalry') s.chargeT = 0;      // конница в лесу не разгоняется
+  }
   for (const s of sq) {
     const T = TYPES[s.type];
     let best = null, bd = Infinity;
@@ -275,15 +316,20 @@ export function stepWorld(map, W, dt) {
       const d = Math.hypot(e.x - s.x, e.y - s.y);
       if (d < bd) { bd = d; best = e; }
     }
-    if (best && bd <= reachOf(s) && !s.retreat) {
+    if (best && bd <= reachOf(s, wx) && !s.retreat && !s.panic) {
+      if (!s.fight) s.chargeT = CHARGE_T;                          // начало столкновения: натиск
       s.fight = best.id;
+      const side = sideOf(Math.atan2(s.y - best.y, s.x - best.x), best.face || 0);
+      const base = T.dps * count(s) * dt * 0.5 * (1 - TYPES[best.type].armor) * (W.morale ? W.morale[s.owner] : 1);
+      const hit = strike(s, best, dt, base, wx, side);
+      best.pend += hit.dmg;
+      best.pendMor += hit.drop;
       s.face = Math.atan2(best.y - s.y, best.x - s.x);
-      best.pend += T.dps * count(s) * dt * 0.5 * (1 - TYPES[best.type].armor) * (W.morale ? W.morale[s.owner] : 1);
       continue;
     }
     s.fight = 0;
     s.chase -= dt;
-    if (!s.path && best && bd <= 150 && s.chase <= 0 && !s.retreat) {      // свободный отряд сам идёт на врага рядом
+    if (!s.path && best && bd <= 150 * detectMult(wx.kind) && s.chase <= 0 && !s.retreat && !s.panic) {   // туман сужает обзор
       s.chase = 1.2;
       const p = findPath(nav, s.x, s.y, best.x, best.y);
       if (p) { s.path = p; s.pi = 0; s.dest = null; }
@@ -292,7 +338,7 @@ export function stepWorld(map, W, dt) {
     const tgt = s.path[s.pi];
     const dx = tgt[0] - s.x, dy = tgt[1] - s.y, d = Math.hypot(dx, dy);
     const onRoad = nav.road[nav.cellOf(s.x, s.y)];
-    const step = T.speed * SPEED_K * (onRoad ? 1.4 : 1) * dt;
+    const step = T.speed * SPEED_K * (onRoad ? 1.4 : 1) * speedMult(s, wx) * dt;
     const arrive = d <= step, nx = arrive ? tgt[0] : s.x + (dx / d) * step, ny = arrive ? tgt[1] : s.y + (dy / d) * step;
     if (W.wallCheck && W.wallCheck(s, s.x, s.y, nx, ny, dt)) { s.face = Math.atan2(dy, dx); continue; }   // вражеская стена (forts.js)
     s.x = nx; s.y = ny;
@@ -300,8 +346,18 @@ export function stepWorld(map, W, dt) {
   }
   if (W.fortStep) W.fortStep(dt);                           // обстрел фортов (forts.js)
   const dead = [];
-  for (const s of sq) { s.hp -= s.pend; if (s.hp <= 0) dead.push(s.id); }
+  for (const s of sq) {
+    s.morale -= s.pendMor;
+    if (!s.bannerDown && s.hp - s.pend <= s.maxHp * 0.5) { s.bannerDown = true; s.morale -= 12; }   // знаменосец пал
+    s.hp -= s.pend;
+    if (s.hp <= 0) dead.push(s.id);
+  }
   if (dead.length) { if (W.onLost) for (const s of sq) if (s.hp <= 0) W.onLost(s.owner); W.squads = sq.filter(s => s.hp > 0); }
+  for (const s of W.squads) {
+    updateMorale(s, dt, hubNear(W, s));
+    if (!s.panic && s.morale <= PANIC_AT) startPanic(map, W, s);
+    else if (s.panic && s.morale >= PANIC_END) endPanic(s);
+  }
   return dead;
 }
 

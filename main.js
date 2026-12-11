@@ -9,18 +9,20 @@ import {
   levelOf, hpOf, maxHpFor, maxHpOf, repair, repairInfo, maxManpower, incomeMult, REPAIR_STEP, quickRepair, quickRepairInfo,
 } from './economy.js';
 import { troopLock, supplied, armyUpkeep, incomeBreakdown, maxLevelOf, TAX_NAME, INVEST } from './economy.js';
-import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
+import { createWorld, placeBuilding, hireSquad, orderMove, stepWorld, refreshHubs, botDay, squadCount, TYPES, count, foundCity, cityCheck, restoreSites, CITY_RING, CITY_FOE_GAP, CITY_K } from './world.js';
+import { FORMS, FORM_KEYS, drawTacticsFx } from './tactics.js';
+import { weatherOf, tickWeather, drawWeather, stepWeatherFx, WEATHER_NAME, WEATHER_ICON } from './weather.js';
 import { drawBuildings, buildingAtScreen } from './worldview.js';
 import { drawSquads, squadAtScreen } from './units.js';
-import { drawCastles, drawCities, castleSizePx } from './city.js?v=150';
+import { drawCastles, drawCities, castleSizePx } from './city.js?v=310';
 import { stepSiege, drawHolds } from './siege.js';
 import { scrollNote } from './ui.js';
 import { drawBuildingState } from './buildings.js';
-import { botCampaign, botRetreat } from './ai.js';
+import { botCampaign, botRetreat, botTactics } from './ai.js';
 import { drawLabels } from './labels.js';
 import { paintOverlay, borderSegments, OVER_SIZE } from './overlay.js';
-import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=150';
-import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=150';
+import { createRenderer, drawWalls, drawWallPreview, drawFortFx, drawWallReach } from './render.js?v=310';
+import { attachForts, placeFort, wallPlan, buildWall, manualWall, removeFortCascade, removeWall, placeGate, GATE_COST, fortPlan, placeFortWall, openGate, FORT, WALL, FORT_LV, fortLv, wallStats, wallUpCost, upgradeWall, wallRepairInfo, repairWall } from './forts.js?v=310';
 import { createCamera } from './camera.js';
 import { makeSprites } from './sprites.js';
 import { createWaterFx } from './waterfx.js';
@@ -243,6 +245,8 @@ document.querySelectorAll('#speed button').forEach(b => { b.onclick = () => setS
 // доход идёт непрерывно в кадре (stepEconomy); раз в день только решения ботов
 function onNewDay(day) {
   if (!econs.length) return;
+  const wch = tickWeather(W, 1);                                  // погода: смена каждые 8–14 дней
+  if (wch) toast(`Погода: ${WEATHER_NAME[wch]}`, wch !== 'clear');
   for (let i = 1; i < econs.length; i++) { botDay(map, st, econs, W, i, botRand, day); if (!econs[i].out) botCampaign(map, st, econs, W, i, botRand, day, st.dip); }
   if (st.dip) dipDay(st.dip, dctx(), day);
 }
@@ -264,6 +268,9 @@ const ICONS = {
   battering_ram: '<rect x="3" y="10" width="14" height="5" rx="2" fill="currentColor"/><path d="M17 9l4.5 3.5-4.5 3.5z" fill="currentColor"/><circle cx="8" cy="18.5" r="2.4" fill="currentColor"/><circle cx="14" cy="18.5" r="2.4" fill="currentColor"/>',
   tank: '<rect x="2.5" y="13" width="19" height="6" rx="3" fill="currentColor"/><rect x="6" y="8.5" width="9" height="5" rx="1.5" fill="currentColor"/><path d="M14 11h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   dip: '<path d="M3 12l4-4 4 2 4-2 6 4M3 12l5 6 3-2M21 12l-5 6-3-2M8 18l2 2M16 18l-2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  line: '<path d="M3 9h18M3 15h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="18" cy="5" r="1.6" fill="currentColor"/>',
+  wedge: '<path d="M12 3l8 17-8-4-8 4z" fill="currentColor"/>',
+  square: '<rect x="4" y="4" width="16" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M4 12h16M12 4v16" stroke="currentColor" stroke-width="1.6"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   build: '<path d="M14 4l6 6-3 3-6-6zM12 9L4 17l3 3 8-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
   army: '<path d="M4 20L18 6M20 20L6 6M17 4h3v3M4 4h3v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
@@ -365,6 +372,10 @@ function renderCityTools(tools, block) {
 
 let towerBtns = [];
 function el(tag, cls, html = '') { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; }
+function setFormation(list, k) {
+  for (const s of list) { s.formation = k; s.formChange = 2; }
+  toast(`Строй: ${FORMS[k].name} · отрядов ${list.length}`);
+}
 function renderTools() {
   const tools = $('tools');
   tools.innerHTML = '';
@@ -402,6 +413,14 @@ function renderTools() {
       ['stop', 'Стоп', () => { for (const s of W.squads) if (sel.has(s.id)) { s.path = null; s.dest = null; } }],
     ].map(([i, n, f]) => { const c = el('button', 'tc' + (n.startsWith('Рамка ✓') ? ' sel' : ''), `${svg(i)}<span>${n}</span>`); c.onclick = f; return c; });
     tools.appendChild(block('Управление', ctl));
+    const mineSel = W.squads.filter(q => sel.has(q.id) && q.owner === 0);
+    const fm = FORM_KEYS.map(k => {
+      const on = mineSel.length > 0 && mineSel.every(q => q.formation === k);
+      const c = el('button', 'tc' + (on ? ' sel' : ''), `${svg(k)}<span>${FORMS[k].name}</span><span class="price">${FORMS[k].hint.split(' ')[0]}</span>`);
+      c.onclick = () => { if (!mineSel.length) { toast('Сначала выбери отряды', true); return; } setFormation(mineSel, k); renderTools(); };
+      return c;
+    });
+    tools.appendChild(block(`Строй · выбрано ${mineSel.length}`, fm));
     const hire = TROOP_ORDER.map(k => {
       const T = TROOPS[k], lock = troopLock(me(), k) || (supplied(me()) ? '' : 'нет снабжения'), locked = !!lock;
       const c = el('button', 'tc' + (locked ? ' lock' : ''), locked
@@ -629,7 +648,7 @@ function onTap(sx, sy) {
     return;
   }
   const mineSq = squadAtScreen(W, cam, sx, sy, 0);
-  if (mineSq) { sel = sel.has(mineSq.id) && sel.size === 1 ? new Set() : new Set([mineSq.id]); selB = null; renderCard(); return; }
+  if (mineSq) { sel = sel.has(mineSq.id) && sel.size === 1 ? new Set() : new Set([mineSq.id]); selB = null; renderCard(); if (tab === 'army') renderTools(); return; }
   const foe = squadAtScreen(W, cam, sx, sy);
   if (foe && foe.owner !== 0) {
     const mine = W.squads.filter(s => sel.has(s.id));
@@ -875,7 +894,8 @@ function hudUpdate() {
   if (!st || screen === 'menu' || screen === 'newgame') return;
   if (screen === 'pick') { $('hudTitle').textContent = 'Выбор столицы'; $('hudSub').textContent = 'Время остановлено'; return; }
   const c = countryAt(st, map.provinceAt(cam.x, cam.y));
-  $('hudTitle').textContent = `День ${st.day} · ${c ? c.name : 'Ничья земля'}`;
+  const wk = W ? weatherOf(W).kind : 'clear';
+  $('hudTitle').textContent = `День ${st.day} · ${WEATHER_ICON[wk]} ${WEATHER_NAME[wk]} · ${c ? c.name : 'Ничья земля'}`;
   $('hudSub').textContent = `Земли ${ownedBy(st, 0)} · отряды ${squadCount(W, 0)}/${armyCap(me())} · дух ${Math.round(me().morale)}% · стран ${st.countries.length}`;
   document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.speed) === st.speed));
 }
@@ -959,6 +979,7 @@ function frameBody(now) {
   }
   if (W && screen === 'play' && st.speed > 0) {
     const secs = real * st.speed, days = secs / DAY_LENGTH;      // непрерывно: ratePerDay / 5.0 * dt * gameSpeed
+    refreshHubs(W, econs);
     econs.forEach((e, i) => { e.armyUpkeep = armyUpkeep(W.squads.filter(s => s.owner === i && s.hp > 0)); });   // содержание армии
     for (const e of econs) if (!e.out) stepEconomy(e, days, secs);
     W.morale = econs.map(e => e.morale / 100);
@@ -967,6 +988,7 @@ function frameBody(now) {
     while (acc >= STEP && guard--) {
       const dead = stepWorld(map, W, STEP);
       botRetreat(map, st, econs, W, STEP);
+      botTactics(W, STEP);
       if (dead.length) for (const id of dead) sel.delete(id);
       const sg = stepSiege(map, st, econs, W, STEP, st.dip);
       for (const id of sg.dead) sel.delete(id);
@@ -1002,6 +1024,7 @@ function frameBody(now) {
       fxc.restore();
     }
     drawSquads(fxc, cam, dpr, W, sel, sprites, t);
+    drawTacticsFx(fxc, cam, dpr, W, sel, t);
     drawFortFx(fxc, cam, dpr, W.shots, selB && selB.kind === 'fort' ? selB : null, selB && selB.kind === 'fort' ? fortLv(selB).range : FORT.range);
     if (placeKind === 'fort' && fortB && fortInfo && fortInfo.anchor) drawWallPreview(fxc, cam, dpr, fortInfo.anchor, fortB, fortInfo.wall, fortInfo.ok ? costText(fortInfo.wall.cost) + ' · тап ещё раз' : fortInfo.reason);
     drawLabels(fxc, cam, dpr, st, econs.map(e => e.castle));
@@ -1014,6 +1037,7 @@ function frameBody(now) {
     }
   }
   postFx(fxc, fx.width, fx.height);
+  if (W && screen === 'play') { stepWeatherFx(W, real); drawWeather(fxc, W, now / 1000, fx.width, fx.height, dpr); }
   hudUpdate();
   updateRes();
   if (W && screen === 'play' && now - lastSave > 4000) { lastSave = now; saveGame(); }

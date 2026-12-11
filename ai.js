@@ -7,6 +7,8 @@ import { holdsOf, gateOut, ALARM_R } from './siege.js';
 import { placeFort } from './forts.js';
 import { barracksLevel, quickRepair, maxHpFor, TROOPS, dailyIncome, upgrade, canUpgrade } from './economy.js';
 import { EARLY_DAYS, armyPower, defensePower, warsOf } from './diplomacy.js';
+import { initTactics } from './tactics.js';
+import { SHOOTERS } from './weather.js';
 
 const CAMPAIGN_FROM_DAY = 6;      // первые походы — не раньше этого дня (раньше бьют только в ответ на войну)
 const CAMPAIGN_CHANCE = 0.35;     // шанс похода в день, если армия готова
@@ -210,5 +212,33 @@ export function botRetreat(map, st, econs, W, dt) {
     if (!best) continue;
     orderMove(map, W, [s], best[0], best[1]);
     s.retreat = true;
+  }
+}
+
+// тактика ботов: строй по составу врага рядом, раз в секунду игрового времени
+let tacT = 0;
+export function botTactics(W, dt) {
+  tacT += dt;
+  if (tacT < 1) return;
+  tacT = 0;
+  for (const s of W.squads) {
+    if (s.owner <= 0 || s.hp <= 0 || s.panic || s.retreat) continue;
+    initTactics(s);
+    s.formLock = Math.max(0, s.formLock - 1);
+    let n = 0, ranged = 0, cav = 0;
+    for (const e of W.squads) {
+      if (e === s || e.hp <= 0) continue;
+      const foe = W.hostile ? W.hostile(s.owner, e.owner) : e.owner !== s.owner;
+      if (!foe || Math.hypot(e.x - s.x, e.y - s.y) > 220) continue;
+      n++;
+      if (SHOOTERS.has(e.type)) ranged++;
+      if (e.type === 'cavalry') cav++;
+    }
+    let want = 'line';
+    if (n) {
+      if (cav / n >= 0.35 || ranged / n >= 0.4) want = 'square';        // обстрел или конница врага: каре
+      else if (s.type === 'cavalry' && s.fight) want = 'wedge';        // своя конница в атаке: клин
+    }
+    if (want !== s.formation && s.formLock <= 0) { s.formation = want; s.formChange = 2; s.formLock = 4; }
   }
 }
